@@ -445,6 +445,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/teacher-view', [ResultsPageController::class, 'teacherView'])->name('teacher_view');
         // «نسب إنجاز إدخال الدرجات» (2026-11-29): classes, subjects, teachers and section counts (read only; no marks).
         Route::get('/entry-progress', [ResultsPageController::class, 'entryProgress'])->name('entry_progress');
+        // «النتائج» (2026-11-29): one section's students and subjects (read only; marks are not read).
+        Route::get('/sheet', [ResultsPageController::class, 'sheet'])->name('sheet');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');

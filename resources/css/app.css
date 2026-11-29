@@ -12928,6 +12928,71 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     max-height: none !important;
 }
 
+/*
+ * «النتائج» (/results/sheet, 2026-11-29): the table as wide as its content, the name sticky; each subject's column in
+ * its own light hue (--tile-hue): the heading in the darker shade, the cells light. Grab to glide left / right.
+ */
+.sis-results-sheet__scroller {
+    cursor: grab;
+}
+
+.sis-results-sheet__scroller:active {
+    cursor: grabbing;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table th.sis-results-sheet__subject {
+    background: hsl(var(--tile-hue, 212) 45% 36%) !important;
+    color: #ffffff !important;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table td.sis-results-sheet__subject {
+    background: hsl(var(--tile-hue, 212) 80% 95%) !important;
+    border-color: hsl(var(--tile-hue, 212) 45% 80%) !important;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table table {
+    width: max-content !important;
+    min-width: 100% !important;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table th,
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table td {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    white-space: nowrap;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table td.sis-admission-drafts-table__num {
+    text-align: center;
+}
+
+.sis-students-page .sis-results-sheet__table.sis-admission-drafts-table.sis-admission-periods-table td.sis-results-sheet__name-col {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: #ffffff;
+    text-align: start;
+}
+
+.sis-results-sheet__table .sis-admission-drafts-table__scroller {
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+    max-height: none !important;
+}
+
+.sis-results-sheet__later {
+    font-size: 0.7rem;
+    color: var(--sis-steel);
+}
+
+@media print {
+    .sis-results-sheet-page {
+        overflow: visible !important;
+        height: auto !important;
+    }
+}
+
 .sis-results-access-form__hint {
     margin: 0;
     font-size: 0.7rem;

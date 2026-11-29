@@ -18,8 +18,10 @@ use App\Application\Results\Queries\ListOfficialTermResultsHandler;
 use App\Application\Results\Queries\ListOfficialTermResultsQuery;
 use App\Application\Teachers\Queries\GetTeacherRosterHandler;
 use App\Application\Teachers\Queries\GetTeacherRosterQuery;
+use App\Domain\Enrollment\ValueObjects\EnrollmentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Support\AcademicYearContextResolver;
+use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
 use App\Infrastructure\Persistence\Eloquent\TermResultRecord;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
 use App\Security\Audit\SecurityEventType;
@@ -290,6 +292,101 @@ final class ResultsPageController extends Controller
         return Inertia::render('results/entry-progress', [
             'stages' => $stages,
             'can_view_teachers' => $canViewTeachers,
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
+    }
+
+    /**
+     * «النتائج» (owner's request, 2026-11-29): the cyber_security results page in SIS — one section of the year at a
+     * time: a row per student, a column per subject, then the total, %, failed subjects, absences, rank and grade.
+     * Owner's choice: the students and the subjects are read, the marks are not (every mark shows «—»). The sections
+     * come from the year's structure; the subjects from the class's teaching assignments (no teacher is sent); the
+     * names from the section's active enrollments, and only to a user who may view the enrollments.
+     */
+    public function sheet(
+        Request $request,
+        EnrollmentReadRepositoryInterface $enrollmentReads,
+        GetTeacherRosterHandler $roster,
+    ): Response {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+
+        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+        $canViewStudents = $user->can('viewAny', EnrollmentRecord::class);
+
+        $places = [];
+        $sectionId = null;
+        $subjects = [];
+        $students = [];
+        if ($academicYearId !== null) {
+            $options = $enrollmentReads->listFilterOptions($schoolId, $academicYearId);
+            $classes = $options['classes'] ?? [];
+            usort($classes, static fn (array $a, array $b): int => [$a['grade_level_id'] ?? 0, $a['id']] <=> [$b['grade_level_id'] ?? 0, $b['id']]);
+            $sectionsByClass = [];
+            foreach ($options['sections'] ?? [] as $section) {
+                $sectionsByClass[$section['class_id']][] = $section;
+            }
+            foreach ($classes as $class) {
+                $own = $sectionsByClass[$class['id']] ?? [];
+                usort($own, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+                foreach ($own as $section) {
+                    $places[] = [
+                        'section_id' => $section['id'],
+                        'class_id' => $class['id'],
+                        'class' => $class['name'],
+                        'section' => $section['name'],
+                    ];
+                }
+            }
+
+            $requested = $request->filled('section_id') ? (int) $request->query('section_id') : null;
+            $place = null;
+            foreach ($places as $candidate) {
+                if ($candidate['section_id'] === $requested) {
+                    $place = $candidate;
+                }
+            }
+            $place ??= $places[0] ?? null;
+
+            if ($place !== null) {
+                $sectionId = $place['section_id'];
+
+                $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
+                foreach ($result->assignmentsByTeacher as $rows) {
+                    foreach ($rows as $row) {
+                        if ($row['class_id'] === $place['class_id'] && ($row['section_id'] === null || $row['section_id'] === $sectionId)) {
+                            $subjects[$row['subject_id']] = ['id' => $row['subject_id'], 'name' => $row['subject_name']];
+                        }
+                    }
+                }
+                usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+                if ($canViewStudents) {
+                    $page = $enrollmentReads->paginate(
+                        schoolId: $schoolId,
+                        academicYearId: $academicYearId,
+                        page: 1,
+                        perPage: 500,
+                        status: EnrollmentStatus::ACTIVE,
+                        sectionId: $sectionId,
+                    );
+                    foreach ($page['items'] as $enrollment) {
+                        $students[] = ['id' => $enrollment->id, 'name' => (string) $enrollment->studentFullName];
+                    }
+                    usort($students, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+                }
+            }
+        }
+
+        return Inertia::render('results/sheet', [
+            'places' => $places,
+            'section_id' => $sectionId,
+            'subjects' => array_values($subjects),
+            'students' => $students,
+            'can_view_students' => $canViewStudents,
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }

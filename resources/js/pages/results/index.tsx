@@ -44,7 +44,7 @@ export default function ResultsIndex() {
         { key: 'card', lines: [b.card], icon: FileCog, href: '/results/card-settings' },
         { key: 'teacher-view', lines: [b.teacherView], icon: Eye, href: '/results/teacher-view' },
         { key: 'subjects', lines: [b.subjects], icon: ChartPie, href: '/results/entry-progress' },
-        { key: 'results', lines: [b.results], icon: ScrollText },
+        { key: 'results', lines: [b.results], icon: ScrollText, href: '/results/sheet' },
         { key: 'reports', lines: [b.reports], icon: FileChartColumn },
     ];
     const cards: OverviewCard[] = items.map((item, index) => ({
