@@ -36,7 +36,7 @@ export default function ResultsIndex() {
     const breadcrumbs: BreadcrumbItem[] = [{ title: i18n.modules.results, href: '/results' }];
     const items: Array<{ key: string; lines: string[]; icon: LucideIcon; href?: string }> = [
         { key: 'entry', lines: [b.entry, b.entrySubtitle], icon: ClipboardPen, href: '/results/entry-window' },
-        { key: 'links', lines: [b.links], icon: Link2 },
+        { key: 'links', lines: [b.links], icon: Link2, href: '/results/links' },
         { key: 'teachers', lines: [b.teachers], icon: UserCog },
         { key: 'students', lines: [b.students], icon: GraduationCap },
         { key: 'permissions', lines: [b.permissions], icon: ShieldCheck },

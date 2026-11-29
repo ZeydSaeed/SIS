@@ -55,4 +55,25 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
                 ->missing('results')
                 ->missing('students'));
     }
+
+    #[Test]
+    public function results_viewer_opens_the_sign_in_links_page_with_the_three_links_only(): void
+    {
+        $this->get('/results/links')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-LN', 'Results links');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «روابط الدخول للمدرسين والطلاب» (2026-11-29): the teachers', students' and administration's addresses only.
+        $this->get('/results/links')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/links')
+                ->where('links.teacher', route('grades.enter'))
+                ->where('links.student', route('portal.results'))
+                ->where('links.admin', route('results.index'))
+                ->missing('results')
+                ->missing('students'));
+    }
 }

@@ -71,6 +71,25 @@ final class ResultsPageController extends Controller
         ]);
     }
 
+    /**
+     * «روابط الدخول للمدرسين والطلاب» (owner's request, 2026-11-29): the cyber_security «?tab=links» page in SIS —
+     * the addresses handed to the teachers (mark entry), the students («نتائجي») and the administration («النتائج»),
+     * on the current host. It reads no results, grades or students, so there is no results-data access to record.
+     */
+    public function links(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/links', [
+            'links' => [
+                'teacher' => route('grades.enter'),
+                'student' => route('portal.results'),
+                'admin' => route('results.index'),
+            ],
+        ]);
+    }
+
     public function show(
         Request $request,
         ListOfficialTermResultsHandler $listHandler,
