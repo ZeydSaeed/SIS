@@ -14,6 +14,8 @@ use App\Application\Results\Queries\GetOfficialYearGpaHandler;
 use App\Application\Results\Queries\GetOfficialYearGpaQuery;
 use App\Application\Results\Queries\ListOfficialTermResultsHandler;
 use App\Application\Results\Queries\ListOfficialTermResultsQuery;
+use App\Application\Teachers\Queries\GetTeacherRosterHandler;
+use App\Application\Teachers\Queries\GetTeacherRosterQuery;
 use App\Http\Controllers\Controller;
 use App\Http\Support\AcademicYearContextResolver;
 use App\Infrastructure\Persistence\Eloquent\TermResultRecord;
@@ -114,6 +116,53 @@ final class ResultsPageController extends Controller
         $this->schoolContext->requireId();
 
         return Inertia::render('results/student-view');
+    }
+
+    /**
+     * «الصلاحيات الفردية لمدرس» (owner's request, 2026-11-29): the cyber_security «?tab=permissions» page in SIS — the
+     * school's teachers of the year (the teachers page's roster query, read only) with the subjects and sections each
+     * teaches. Only a name, a status and the places are sent, and only to a user who may view the teachers; each
+     * teacher's own access is set on the page and is not stored yet (as the other results pages).
+     */
+    public function teacherPermissions(Request $request, GetTeacherRosterHandler $roster): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+
+        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+        $canViewTeachers = $user->can('viewTeachers');
+
+        $teachers = [];
+        if ($canViewTeachers && $academicYearId !== null) {
+            $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
+            foreach ($result->teachers as $teacher) {
+                $teachers[] = [
+                    'id' => $teacher['id'],
+                    'name' => $teacher['full_name'],
+                    'active' => $teacher['status'] === 1,
+                    'sections' => array_map(
+                        static fn (array $row): array => [
+                            'id' => $row['id'],
+                            'subject' => $row['subject_name'],
+                            'branch' => $row['branch_name'],
+                            'department' => $row['department_name'] ?? null,
+                            'class' => $row['class_name'] ?? null,
+                            'section' => $row['section_name'] ?? null,
+                        ],
+                        $result->assignmentsByTeacher[$teacher['id']] ?? [],
+                    ),
+                ];
+            }
+        }
+
+        return Inertia::render('results/teacher-permissions', [
+            'teachers' => $teachers,
+            'can_view_teachers' => $canViewTeachers,
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
     }
 
     public function show(

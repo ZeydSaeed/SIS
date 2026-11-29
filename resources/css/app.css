@@ -12423,6 +12423,148 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     background: color-mix(in srgb, var(--sis-curriculum-chrome) 82%, var(--sis-pearl));
 }
 
+/*
+ * «الصلاحيات الفردية لمدرس» (/results/teacher-permissions, 2026-11-29): the sheet fills the page under its heading;
+ * the teachers' table scrolls inside its section (thin bar), so the page itself never scrolls.
+ */
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-permissions {
+    flex: 1 1 auto;
+    min-height: 0 !important;
+}
+
+.sis-results-permissions .sis-admission-sheet__section:last-child {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+}
+
+.sis-results-permissions .sis-admission-sheet__section:last-child > .sis-admission-sheet__body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    display: flex;
+    flex-direction: column;
+}
+
+.sis-results-permissions__table {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sis-results-permissions__table .sis-admission-drafts-table__scroller {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.sis-results-permissions__table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.sis-results-permissions__table tbody tr {
+    cursor: pointer;
+}
+
+/* The students-page table rules size the table to its content and hide its overflow: here it fills the section. */
+.sis-results-permissions .sis-admission-drafts-table.sis-results-permissions__table {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+}
+
+.sis-results-permissions .sis-admission-drafts-table__scroller.sis-results-permissions__scroller {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+}
+
+/* The table is the page's scroller: the vertical bar on the left (RTL), very thin; grabbing the content scrolls it. */
+.sis-results-permissions__scroller {
+    direction: rtl;
+    overscroll-behavior: contain;
+    cursor: grab;
+}
+
+.sis-results-permissions__scroller:active {
+    cursor: grabbing;
+}
+
+/* «إجراءات» heading over the row buttons, at the table's left end. */
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th.sis-results-permissions__actions-head {
+    text-align: center !important;
+    padding-inline: 0.5rem !important;
+}
+
+.sis-results-permissions__table td:last-child {
+    text-align: center;
+}
+
+/* Fit the section's width (the students-page tables fix each heading at 240px): shares of 100%. */
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed;
+}
+
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+}
+
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(1) { width: 26% !important; }
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(2) { width: 22% !important; }
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(3) { width: 11% !important; }
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(4) { width: 13% !important; }
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(5) { width: 14% !important; }
+.sis-students-page .sis-results-permissions__table.sis-admission-drafts-table.sis-admission-periods-table th:nth-child(6) { width: 14% !important; }
+
+.sis-results-permissions__badge {
+    margin-inline-start: 0.4rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sis-mist) 35%, var(--sis-pearl));
+    color: var(--sis-oxford);
+    font-size: 0.66rem;
+    font-weight: 700;
+}
+
+.sis-results-permissions__note {
+    display: block;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--sis-steel);
+}
+
+.sis-results-permissions__blocked {
+    color: #a1262b;
+    font-weight: 700;
+}
+
+.sis-results-permissions__open {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.6rem;
+    border: 0;
+    border-radius: var(--sis-field-radius);
+    background: var(--sis-curriculum-chrome);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sis-results-permissions__open:hover,
+.sis-results-permissions__open:focus-visible {
+    background: color-mix(in srgb, var(--sis-curriculum-chrome) 82%, var(--sis-pearl));
+}
+
 .sis-results-access-form__hint {
     margin: 0;
     font-size: 0.7rem;

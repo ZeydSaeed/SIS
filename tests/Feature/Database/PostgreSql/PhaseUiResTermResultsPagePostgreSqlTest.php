@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Database\PostgreSql;
 
+use App\Models\User;
+use Database\Seeders\SecurityPermissionSeeder;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithSecurity;
 use Tests\Support\Database\PostgreSqlIntegrationTestCase;
@@ -113,5 +116,46 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
                 ->missing('students')
                 ->missing('results')
                 ->missing('appeals'));
+    }
+
+    #[Test]
+    public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
+    {
+        $this->get('/results/teacher-permissions')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-TP', 'Results teacher permissions');
+        $otherSchool = $this->createSchool('SCH-RES-TP2', 'Other school');
+        $yearId = $this->createAcademicYear();
+        $teacher = function (string $code, int $school, int $status = 1) use ($yearId): void {
+            $id = (int) DB::table('teachers.teachers')->insertGetId(['employee_code' => $code, 'first_name' => 'T', 'last_name' => $code, 'full_name' => 'T '.$code, 'status' => $status]);
+            DB::table('teachers.teacher_schools')->insert(['teacher_id' => $id, 'school_id' => $school, 'academic_year_id' => $yearId, 'is_primary' => true]);
+        };
+        $teacher('TP-1', $schoolId);
+        $teacher('TP-2', $schoolId, 2);
+        $teacher('TP-X', $otherSchool);
+
+        // A results viewer who may not view the teachers: the page opens, without any teacher.
+        $this->actingAsResultsViewerForSchool($schoolId);
+        $this->get('/results/teacher-permissions')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/teacher-permissions')
+                ->where('can_view_teachers', false)
+                ->has('teachers', 0));
+
+        // Who may view the teachers too: this school's teachers only, with a name, a status and their places.
+        $viewer = User::factory()->create();
+        app(SecurityPermissionSeeder::class)->grantResultsViewer($viewer, $schoolId);
+        $this->actingAsTeachersViewerForSchool($schoolId, $viewer);
+        $this->get('/results/teacher-permissions')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('can_view_teachers', true)
+                ->has('teachers', 2)
+                ->where('teachers.0.name', 'T TP-1')
+                ->where('teachers.0.active', true)
+                ->where('teachers.1.active', false)
+                ->has('teachers.0', fn ($row) => $row->hasAll(['id', 'name', 'active', 'sections']))
+                ->missing('results'));
     }
 }
