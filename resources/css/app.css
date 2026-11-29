@@ -12763,6 +12763,171 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     color: #a1262b;
 }
 
+/* «نسب إنجاز إدخال الدرجات»: one folding block per class; the scroller is the sheet (thin bar on the left). */
+.sis-results-progress .sis-admission-sheet__section {
+    flex: 0 0 auto !important;
+}
+
+/*
+ * A clear break between classes (owner's request, 2026-11-29): each class its own framed card, a gap between. No outer
+ * frame and no inner scroller — the page scrolls (`.sis-results-progress-page`), so nothing crosses a card.
+ */
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-progress {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    gap: 0.85rem;
+    padding: 0.15rem 0 0.6rem;
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+/* The sheet draws its frame with ::after (1px, rounded): none here — only the classes' tables show (owner's report). */
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-progress::after,
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-progress::before {
+    content: none !important;
+    display: none !important;
+    border: 0 !important;
+}
+
+.sis-results-progress-page.sis-results-progress-page {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    direction: rtl;
+    overscroll-behavior: contain;
+    cursor: grab;
+}
+
+.sis-results-progress-page.sis-results-progress-page:active {
+    cursor: grabbing;
+}
+
+.sis-results-progress > .sis-admission-sheet__section > .sis-admission-sheet__banner {
+    padding-block: 0.35rem;
+}
+
+/*
+ * No cards — only the tables (owner's request, 2026-11-29): each class is its heading bar and its table, both in the
+ * class's own hue (--tile-hue): the bar and the column headings in the darker shade, light cells, borders between.
+ */
+.sis-results-progress > .sis-admission-sheet__section.sis-results-progress__stage {
+    overflow: visible;
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.sis-results-progress__stage > .sis-admission-sheet__body {
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+.sis-results-progress > .sis-results-progress__stage > .sis-admission-sheet__banner.sis-admission-sheet__banner--accent {
+    border-radius: 0.5rem 0.5rem 0 0;
+    background: hsl(var(--tile-hue, 212) 45% 30%) !important;
+    color: #ffffff;
+}
+
+.sis-results-progress__stage > .sis-admission-sheet__body > .sis-results-access-form__hint {
+    padding: 0.4rem 0.6rem;
+    border: 1px solid hsl(var(--tile-hue, 212) 45% 75%);
+    border-top: 0;
+    border-radius: 0 0 0.5rem 0.5rem;
+    background: hsl(var(--tile-hue, 212) 75% 95%);
+}
+
+.sis-students-page .sis-results-progress__stage .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table {
+    margin: 0 !important;
+    border-color: hsl(var(--tile-hue, 212) 45% 70%) !important;
+    border-radius: 0 0 0.5rem 0.5rem !important;
+    background: hsl(var(--tile-hue, 212) 75% 95%) !important;
+}
+
+.sis-students-page .sis-results-progress__stage .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table th {
+    background: hsl(var(--tile-hue, 212) 45% 38%) !important;
+    color: #ffffff !important;
+    border-color: hsl(var(--tile-hue, 212) 45% 55%) !important;
+}
+
+.sis-students-page .sis-results-progress__stage .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table td {
+    background: hsl(var(--tile-hue, 212) 75% 95%) !important;
+    border-color: hsl(var(--tile-hue, 212) 45% 78%) !important;
+}
+
+.sis-students-page .sis-results-progress__stage .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table tbody tr:hover td {
+    background: hsl(var(--tile-hue, 212) 75% 90%) !important;
+}
+
+.sis-results-progress__note {
+    padding: 0.5rem 0.75rem;
+}
+
+.sis-results-progress__toggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem 0.75rem;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.sis-results-progress__sections {
+    font-weight: 600;
+    opacity: 0.85;
+}
+
+.sis-results-progress__teacher {
+    display: block;
+    white-space: nowrap;
+}
+
+.sis-results-progress__inline {
+    display: inline;
+}
+
+.sis-results-progress__missing {
+    display: inline-block;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: #fbe4e5;
+    color: #a1262b;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+/* Fit the width (the students-page tables fix each heading at 240px). */
+.sis-students-page .sis-results-progress__table.sis-admission-drafts-table table {
+    width: 100% !important;
+    min-width: 0 !important;
+}
+
+.sis-students-page .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table th {
+    width: auto !important;
+    min-width: 6rem !important;
+    max-width: none !important;
+}
+
+.sis-students-page .sis-results-progress__table.sis-admission-drafts-table.sis-admission-periods-table td.sis-admission-drafts-table__num {
+    white-space: nowrap;
+    text-align: center;
+}
+
+.sis-results-progress .sis-admission-drafts-table__scroller {
+    overflow-y: visible !important;
+    max-height: none !important;
+}
+
 .sis-results-access-form__hint {
     margin: 0;
     font-size: 0.7rem;

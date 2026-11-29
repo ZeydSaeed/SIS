@@ -443,6 +443,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/card-settings', [ResultsPageController::class, 'cardSettings'])->name('card_settings');
         // «ما يراه المدرسون من نتائج طلابهم» (2026-11-29): the cyber_security teacher-view tab's layout — reads nothing, saves nothing yet.
         Route::get('/teacher-view', [ResultsPageController::class, 'teacherView'])->name('teacher_view');
+        // «نسب إنجاز إدخال الدرجات» (2026-11-29): classes, subjects, teachers and section counts (read only; no marks).
+        Route::get('/entry-progress', [ResultsPageController::class, 'entryProgress'])->name('entry_progress');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');

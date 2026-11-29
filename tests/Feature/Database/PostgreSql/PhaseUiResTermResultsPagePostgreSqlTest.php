@@ -176,6 +176,27 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
     }
 
     #[Test]
+    public function the_entry_progress_page_shows_the_classes_sections_and_counts_without_marks(): void
+    {
+        $this->get('/results/entry-progress')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-EP', 'Results entry progress');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «نسب إنجاز إدخال الدرجات» (2026-11-29): classes and section counts; no teachers without `viewTeachers`; no marks.
+        $this->get('/results/entry-progress')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/entry-progress')
+                ->has('stages')
+                ->where('can_view_teachers', false)
+                ->has('filters.academic_year_id')
+                ->missing('grades')
+                ->missing('results'));
+    }
+
+    #[Test]
     public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
     {
         $this->get('/results/teacher-permissions')->assertRedirect('/login');

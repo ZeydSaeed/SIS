@@ -43,7 +43,7 @@ export default function ResultsIndex() {
         { key: 'appeals', lines: [b.appeals], icon: MessageCircleQuestion, href: '/results/appeals' },
         { key: 'card', lines: [b.card], icon: FileCog, href: '/results/card-settings' },
         { key: 'teacher-view', lines: [b.teacherView], icon: Eye, href: '/results/teacher-view' },
-        { key: 'subjects', lines: [b.subjects], icon: ChartPie },
+        { key: 'subjects', lines: [b.subjects], icon: ChartPie, href: '/results/entry-progress' },
         { key: 'results', lines: [b.results], icon: ScrollText },
         { key: 'reports', lines: [b.reports], icon: FileChartColumn },
     ];
