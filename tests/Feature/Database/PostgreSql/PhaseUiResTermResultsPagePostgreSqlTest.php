@@ -76,4 +76,42 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
                 ->missing('results')
                 ->missing('students'));
     }
+
+    #[Test]
+    public function results_viewer_opens_the_teacher_access_page_without_any_data(): void
+    {
+        $this->get('/results/teacher-access')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-TA', 'Results teacher access');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «صلاحيات المدرسين» (2026-11-29): the cyber_security teachers tab's layout — no teachers, grades or results.
+        $this->get('/results/teacher-access')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/teacher-access')
+                ->missing('teachers')
+                ->missing('results')
+                ->missing('students'));
+    }
+
+    #[Test]
+    public function results_viewer_opens_the_student_view_page_without_any_data(): void
+    {
+        $this->get('/results/student-view')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-SV', 'Results student view');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «ما يراه الطالب في النتيجة» (2026-11-29): the cyber_security students tab's layout — no students or results.
+        $this->get('/results/student-view')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/student-view')
+                ->missing('students')
+                ->missing('results')
+                ->missing('appeals'));
+    }
 }

@@ -37,8 +37,8 @@ export default function ResultsIndex() {
     const items: Array<{ key: string; lines: string[]; icon: LucideIcon; href?: string }> = [
         { key: 'entry', lines: [b.entry, b.entrySubtitle], icon: ClipboardPen, href: '/results/entry-window' },
         { key: 'links', lines: [b.links], icon: Link2, href: '/results/links' },
-        { key: 'teachers', lines: [b.teachers], icon: UserCog },
-        { key: 'students', lines: [b.students], icon: GraduationCap },
+        { key: 'teachers', lines: [b.teachers], icon: UserCog, href: '/results/teacher-access' },
+        { key: 'students', lines: [b.students], icon: GraduationCap, href: '/results/student-view' },
         { key: 'permissions', lines: [b.permissions], icon: ShieldCheck },
         { key: 'appeals', lines: [b.appeals], icon: MessageCircleQuestion },
         { key: 'card', lines: [b.card], icon: FileCog },

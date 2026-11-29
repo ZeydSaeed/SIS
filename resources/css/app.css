@@ -12296,6 +12296,151 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     max-height: var(--sis-sheet-h, min(92vh, 100%)) !important;
 }
 
+/*
+ * «صلاحيات المدرسين» (/results/teacher-access, 2026-11-29): the form on the page in the system's sheet colours, as the
+ * «معلومات التسجيل» sheet — navy section banners and buttons, white body, Mist field borders.
+ */
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form {
+    --sheet-accent: var(--sis-curriculum-chrome);
+    --sheet-dark: var(--sis-curriculum-chrome);
+    --sheet-btn: var(--sis-curriculum-chrome);
+    --sheet-btn-hover: color-mix(in srgb, var(--sis-curriculum-chrome) 82%, var(--sis-pearl));
+    --sheet-surface: #ffffff;
+    flex: 0 0 auto;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: hidden;
+    border: 1px solid var(--sis-powder-blue);
+    border-radius: 0.375rem;
+    background: #ffffff;
+}
+
+.sis-results-access-form .sis-admission-sheet__banner {
+    padding-block: 0.3rem;
+    font-size: 0.8rem;
+}
+
+.sis-results-access-form .sis-admission-sheet__section,
+.sis-results-access-form .sis-admission-sheet__body {
+    flex: 0 0 auto !important;
+    min-height: 0 !important;
+}
+
+.sis-results-access-form .sis-admission-sheet__body {
+    padding: 0.5rem 0.75rem 0.65rem;
+    row-gap: 0.4rem;
+    align-content: start;
+}
+
+.sis-results-access-form .sis-admission-sheet__control:disabled {
+    background: color-mix(in srgb, var(--sis-mist) 22%, var(--sis-pearl)) !important;
+    color: var(--sis-steel) !important;
+    cursor: not-allowed;
+}
+
+/* Fit the page's width and the content's height (owner's request, 2026-11-29): four fields a line across the whole
+   width, the device field with its hint beside it — the page shows whole, without scrolling. */
+.sis-results-access-form .sis-admission-sheet__row > .sis-admission-sheet__field {
+    grid-column: span 30 !important;
+}
+
+.sis-results-access-form .sis-admission-sheet__body > .sis-results-access-form__hint--inline {
+    grid-column: span 90;
+    align-self: end;
+    padding-block-end: 0.2rem;
+}
+
+@container sis-sheet (max-width: 40rem) {
+    .sis-results-access-form .sis-admission-sheet__row > .sis-admission-sheet__field {
+        grid-column: span 60 !important;
+    }
+
+    .sis-results-access-form .sis-admission-sheet__body > .sis-results-access-form__hint--inline {
+        grid-column: 1 / -1;
+    }
+}
+
+/* «ما يراه الطالب في النتيجة»: the parts of the result as ticks, five a line across the width (two when narrow). */
+.sis-results-access-form__ticks {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    padding: 0.15rem 0;
+    border: 0;
+}
+
+@container sis-sheet (max-width: 40rem) {
+    .sis-results-access-form__ticks {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.sis-results-access-form__tick {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--sis-night);
+    cursor: pointer;
+}
+
+.sis-results-access-form__tick input {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex-shrink: 0;
+    accent-color: var(--sis-curriculum-chrome);
+    cursor: pointer;
+}
+
+.sis-results-access-form__line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--sis-night);
+}
+
+.sis-results-access-form__line button {
+    padding: 0.2rem 0.75rem;
+    border: 0;
+    border-radius: var(--sis-field-radius);
+    background: var(--sis-curriculum-chrome);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sis-results-access-form__line button:hover,
+.sis-results-access-form__line button:focus-visible {
+    background: color-mix(in srgb, var(--sis-curriculum-chrome) 82%, var(--sis-pearl));
+}
+
+.sis-results-access-form__hint {
+    margin: 0;
+    font-size: 0.7rem;
+    color: var(--sis-steel);
+}
+
+.sis-results-access-form__warning {
+    margin: 0;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--sis-oxford);
+}
+
+.sis-results-access-form .sis-admission-sheet__actions {
+    justify-content: flex-start;
+    padding: 0.5rem 0.75rem;
+}
+
 /* «نشر النتائج؟» (/results/entry-window, 2026-11-28): the sheets' window, not modal (no overlay). */
 .sis-admission-draft-dialog.sis-results-publish-dialog,
 .sis-admission-sheet-dialog.sis-results-publish-dialog {

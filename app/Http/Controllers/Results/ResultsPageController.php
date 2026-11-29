@@ -90,6 +90,32 @@ final class ResultsPageController extends Controller
         ]);
     }
 
+    /**
+     * «صلاحيات المدرسين» (owner's request, 2026-11-29): the cyber_security «?tab=teachers» page laid out in SIS — the
+     * teachers' sign-in limits, what they may do with marks, how long a mark stays changeable and how long a device
+     * is remembered. Like «إدخال الدرجات» it saves nothing yet and reads no teachers, grades or results.
+     */
+    public function teacherAccess(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/teacher-access');
+    }
+
+    /**
+     * «ما يراه الطالب في النتيجة» (owner's request, 2026-11-29): the cyber_security «?tab=students» page («دخول الطلاب
+     * وما يرونه في النتيجة») laid out in SIS — the students' sign-in limits, whether they may sign in, and the parts of
+     * the result they see. Like the other results pages it saves nothing yet and reads no students, grades or results.
+     */
+    public function studentView(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/student-view');
+    }
+
     public function show(
         Request $request,
         ListOfficialTermResultsHandler $listHandler,

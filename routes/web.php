@@ -431,6 +431,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/entry-window', [ResultsPageController::class, 'entryWindow'])->name('entry_window');
         // «روابط الدخول للمدرسين والطلاب» (2026-11-29): the cyber_security links tab — the addresses only, reads nothing.
         Route::get('/links', [ResultsPageController::class, 'links'])->name('links');
+        // «صلاحيات المدرسين» (2026-11-29): the cyber_security teachers tab's layout — reads nothing, saves nothing yet.
+        Route::get('/teacher-access', [ResultsPageController::class, 'teacherAccess'])->name('teacher_access');
+        // «ما يراه الطالب في النتيجة» (2026-11-29): the cyber_security students tab's layout — reads nothing, saves nothing yet.
+        Route::get('/student-view', [ResultsPageController::class, 'studentView'])->name('student_view');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');
