@@ -178,6 +178,19 @@ final class ResultsPageController extends Controller
         return Inertia::render('results/appeals');
     }
 
+    /**
+     * «إعدادات نتائج الطلبة» (owner's request, 2026-11-29): the cyber_security «?tab=card» page («بطاقة النتيجة») laid
+     * out in SIS — pass and exemption percentages, the absence flag, the grade bands and the colours of marks. It
+     * reads no students, grades or results and saves nothing yet (as the other results pages).
+     */
+    public function cardSettings(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/card-settings');
+    }
+
     public function show(
         Request $request,
         ListOfficialTermResultsHandler $listHandler,

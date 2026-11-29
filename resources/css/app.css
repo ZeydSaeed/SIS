@@ -12569,7 +12569,8 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
  * «اعتراضات الطلاب» (/results/appeals, 2026-11-29): the sheet fills the page and scrolls itself when the screen is
  * short (thin bar on the left, RTL); the five counts as tiles; «من يجيب» as two choice cards.
  */
-.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-appeals {
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-appeals,
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-card {
     flex: 1 1 auto;
     min-height: 0 !important;
     overflow-x: hidden;
@@ -12689,6 +12690,45 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
 .sis-results-appeals__choices:disabled .sis-results-appeals__choice {
     opacity: 0.6;
     cursor: not-allowed;
+}
+
+/* «إعدادات نتائج الطلبة»: three fields a line in «النجاح والإعفاء», five in the grades, four colour pickers. */
+.sis-results-card .sis-admission-sheet__row.sis-results-card__row-3 > .sis-admission-sheet__field {
+    grid-column: span 40 !important;
+}
+
+.sis-results-card .sis-admission-sheet__row.sis-results-card__row-5 > .sis-admission-sheet__field {
+    grid-column: span 24 !important;
+}
+
+@container sis-sheet (max-width: 40rem) {
+    .sis-results-card .sis-admission-sheet__row.sis-results-card__row-3 > .sis-admission-sheet__field,
+    .sis-results-card .sis-admission-sheet__row.sis-results-card__row-5 > .sis-admission-sheet__field {
+        grid-column: span 60 !important;
+    }
+}
+
+/* A mark sample in its tone (always with words): the design system's status colours. */
+.sis-results-card__sample {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--sis-night);
+}
+
+.sis-results-card__sample[data-tone='success'] {
+    color: #1f7a3d;
+}
+
+.sis-results-card__sample[data-tone='warning'] {
+    color: #9a5b00;
+}
+
+.sis-results-card__sample[data-tone='info'] {
+    color: #1d5fa8;
+}
+
+.sis-results-card__sample[data-tone='danger'] {
+    color: #a1262b;
 }
 
 .sis-results-access-form__hint {

@@ -41,7 +41,7 @@ export default function ResultsIndex() {
         { key: 'students', lines: [b.students], icon: GraduationCap, href: '/results/student-view' },
         { key: 'permissions', lines: [b.permissions], icon: ShieldCheck, href: '/results/teacher-permissions' },
         { key: 'appeals', lines: [b.appeals], icon: MessageCircleQuestion, href: '/results/appeals' },
-        { key: 'card', lines: [b.card], icon: FileCog },
+        { key: 'card', lines: [b.card], icon: FileCog, href: '/results/card-settings' },
         { key: 'teacher-view', lines: [b.teacherView], icon: Eye },
         { key: 'subjects', lines: [b.subjects], icon: ChartPie },
         { key: 'results', lines: [b.results], icon: ScrollText },

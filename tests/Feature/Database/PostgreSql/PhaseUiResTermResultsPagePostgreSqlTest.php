@@ -138,6 +138,25 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
     }
 
     #[Test]
+    public function results_viewer_opens_the_card_settings_page_without_any_data(): void
+    {
+        $this->get('/results/card-settings')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-CS', 'Results card settings');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «إعدادات نتائج الطلبة» (2026-11-29): the cyber_security result card tab's layout — no students or results.
+        $this->get('/results/card-settings')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/card-settings')
+                ->missing('settings')
+                ->missing('students')
+                ->missing('results'));
+    }
+
+    #[Test]
     public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
     {
         $this->get('/results/teacher-permissions')->assertRedirect('/login');
