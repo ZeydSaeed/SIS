@@ -157,6 +157,25 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
     }
 
     #[Test]
+    public function results_viewer_opens_the_teacher_view_page_without_any_data(): void
+    {
+        $this->get('/results/teacher-view')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-TV', 'Results teacher view');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «ما يراه المدرسون من نتائج طلابهم» (2026-11-29): the cyber_security tab's layout — no teachers or results.
+        $this->get('/results/teacher-view')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/teacher-view')
+                ->missing('teachers')
+                ->missing('students')
+                ->missing('results'));
+    }
+
+    #[Test]
     public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
     {
         $this->get('/results/teacher-permissions')->assertRedirect('/login');

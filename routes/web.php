@@ -441,6 +441,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/appeals', [ResultsPageController::class, 'appeals'])->name('appeals');
         // «إعدادات نتائج الطلبة» (2026-11-29): the cyber_security result card tab's layout — reads nothing, saves nothing yet.
         Route::get('/card-settings', [ResultsPageController::class, 'cardSettings'])->name('card_settings');
+        // «ما يراه المدرسون من نتائج طلابهم» (2026-11-29): the cyber_security teacher-view tab's layout — reads nothing, saves nothing yet.
+        Route::get('/teacher-view', [ResultsPageController::class, 'teacherView'])->name('teacher_view');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');

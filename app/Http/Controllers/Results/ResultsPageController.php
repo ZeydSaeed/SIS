@@ -191,6 +191,19 @@ final class ResultsPageController extends Controller
         return Inertia::render('results/card-settings');
     }
 
+    /**
+     * «ما يراه المدرسون من نتائج طلابهم» (owner's request, 2026-11-29): the cyber_security «?tab=teacher-view» page
+     * laid out in SIS — when teachers may read their students' results and which parts they see. It reads no
+     * teachers, students, grades or results and saves nothing yet (as the other results pages).
+     */
+    public function teacherView(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/teacher-view');
+    }
+
     public function show(
         Request $request,
         ListOfficialTermResultsHandler $listHandler,

@@ -12570,7 +12570,8 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
  * short (thin bar on the left, RTL); the five counts as tiles; «من يجيب» as two choice cards.
  */
 .sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-appeals,
-.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-card {
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-card,
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-teacher-view {
     flex: 1 1 auto;
     min-height: 0 !important;
     overflow-x: hidden;
@@ -12648,6 +12649,22 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     border: 0;
 }
 
+/* «ما يراه المدرسون»: three choices a line. */
+.sis-results-appeals__choices.sis-results-appeals__choices--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container sis-sheet (max-width: 40rem) {
+    .sis-results-appeals__choices.sis-results-appeals__choices--3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.sis-results-access-form__ticks:disabled .sis-results-access-form__tick {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 .sis-results-appeals__choices > legend {
     margin-bottom: 0.2rem;
 }
@@ -12666,6 +12683,21 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
 .sis-results-appeals__choice:has(input:checked) {
     border-color: var(--sis-curriculum-chrome);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--sis-curriculum-chrome) 25%, transparent);
+}
+
+/* A choice card in its own light colour (--tile-hue); the chosen one framed in the same hue, darker. */
+.sis-results-appeals__choice.sis-results-appeals__choice--tinted {
+    border-color: hsl(var(--tile-hue, 212) 55% 78%);
+    background: hsl(var(--tile-hue, 212) 80% 96%);
+}
+
+.sis-results-appeals__choice.sis-results-appeals__choice--tinted:has(input:checked) {
+    border-color: hsl(var(--tile-hue, 212) 60% 38%);
+    box-shadow: 0 0 0 2px hsl(var(--tile-hue, 212) 60% 38% / 0.3);
+}
+
+.sis-results-appeals__choice.sis-results-appeals__choice--tinted input {
+    accent-color: hsl(var(--tile-hue, 212) 60% 38%);
 }
 
 .sis-results-appeals__choice input {
