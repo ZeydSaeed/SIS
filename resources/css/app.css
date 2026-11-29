@@ -12565,6 +12565,132 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     background: color-mix(in srgb, var(--sis-curriculum-chrome) 82%, var(--sis-pearl));
 }
 
+/*
+ * «اعتراضات الطلاب» (/results/appeals, 2026-11-29): the sheet fills the page and scrolls itself when the screen is
+ * short (thin bar on the left, RTL); the five counts as tiles; «من يجيب» as two choice cards.
+ */
+.sis-admission-draft-form.sis-admission-sheet.sis-results-access-form.sis-results-appeals {
+    flex: 1 1 auto;
+    min-height: 0 !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    direction: rtl;
+    overscroll-behavior: contain;
+}
+
+.sis-results-appeals .sis-admission-sheet__row.sis-results-appeals__row-6 > .sis-admission-sheet__field {
+    grid-column: span 20 !important;
+}
+
+@container sis-sheet (max-width: 48rem) {
+    .sis-results-appeals .sis-admission-sheet__row.sis-results-appeals__row-6 > .sis-admission-sheet__field {
+        grid-column: span 40 !important;
+    }
+}
+
+.sis-results-appeals__tiles {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.15rem 0;
+    list-style: none;
+}
+
+@container sis-sheet (max-width: 40rem) {
+    .sis-results-appeals__tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.sis-results-appeals__tile {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 0.5rem;
+    padding: 0.35rem 0.6rem;
+    /* Its own light colour (--tile-hue, set per tile). */
+    border: 1px solid hsl(var(--tile-hue, 212) 55% 78%);
+    border-radius: 0.375rem;
+    background: hsl(var(--tile-hue, 212) 80% 96%);
+}
+
+.sis-results-appeals__tile-icon {
+    grid-row: 1 / span 2;
+    width: 1.25rem;
+    height: 1.25rem;
+    /* The icon's outline in the tile's hue, darker. */
+    color: hsl(var(--tile-hue, 212) 65% 36%);
+}
+
+.sis-results-appeals__tile-count {
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--sis-night);
+    font-variant-numeric: tabular-nums;
+}
+
+.sis-results-appeals__tile-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--sis-steel);
+}
+
+.sis-results-appeals__choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.sis-results-appeals__choices > legend {
+    margin-bottom: 0.2rem;
+}
+
+.sis-results-appeals__choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--sis-powder-blue);
+    border-radius: 0.375rem;
+    background: #ffffff;
+    cursor: pointer;
+}
+
+.sis-results-appeals__choice:has(input:checked) {
+    border-color: var(--sis-curriculum-chrome);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--sis-curriculum-chrome) 25%, transparent);
+}
+
+.sis-results-appeals__choice input {
+    margin-top: 0.15rem;
+    width: 0.9rem;
+    height: 0.9rem;
+    accent-color: var(--sis-curriculum-chrome);
+    cursor: pointer;
+}
+
+.sis-results-appeals__choice > span {
+    display: grid;
+    gap: 0.15rem;
+}
+
+.sis-results-appeals__choice-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--sis-night);
+}
+
+.sis-results-appeals__choices:disabled .sis-results-appeals__choice {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 .sis-results-access-form__hint {
     margin: 0;
     font-size: 0.7rem;

@@ -165,6 +165,19 @@ final class ResultsPageController extends Controller
         ]);
     }
 
+    /**
+     * «اعتراضات الطلاب» (owner's request, 2026-11-29): the cyber_security «?tab=appeals» page laid out in SIS — the
+     * appeals at a glance, their settings (allowed, who answers, when, who may appeal) and those waiting. SIS has no
+     * appeals yet, so the counts are 0; it reads no students, grades or results and saves nothing yet.
+     */
+    public function appeals(): Response
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
+
+        return Inertia::render('results/appeals');
+    }
+
     public function show(
         Request $request,
         ListOfficialTermResultsHandler $listHandler,

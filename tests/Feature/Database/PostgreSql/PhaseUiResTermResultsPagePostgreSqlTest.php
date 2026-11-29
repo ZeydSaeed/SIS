@@ -119,6 +119,25 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
     }
 
     #[Test]
+    public function results_viewer_opens_the_appeals_page_without_any_data(): void
+    {
+        $this->get('/results/appeals')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-AP', 'Results appeals');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «اعتراضات الطلاب» (2026-11-29): the cyber_security appeals tab's layout — no appeals, students or results.
+        $this->get('/results/appeals')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/appeals')
+                ->missing('appeals')
+                ->missing('students')
+                ->missing('results'));
+    }
+
+    #[Test]
     public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
     {
         $this->get('/results/teacher-permissions')->assertRedirect('/login');
