@@ -196,4 +196,30 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
                 ->has('marks', 1)
                 ->where('marks.0.score', '55.00'));
     }
+
+    #[Test]
+    public function the_entry_window_lists_only_the_places_that_hold_students(): void
+    {
+        ['graph' => $g, 'section_id' => $sectionId] = $this->sheetGraph();
+        $this->actingAsSheetManager($g['school_id']);
+        $branch = fn (string $code) => (int) DB::table(SchemaHelper::qualified('organization', 'branches'))->insertGetId([
+            'school_id' => $g['school_id'], 'code' => $code, 'name' => $code, 'status' => 1,
+        ]);
+        $department = fn (int $branchId, string $code) => (int) DB::table(SchemaHelper::qualified('organization', 'departments'))->insertGetId([
+            'school_id' => $g['school_id'], 'branch_id' => $branchId, 'code' => $code, 'name' => $code, 'department_type' => 1, 'status' => 1,
+        ]);
+        $used = $branch('BR-USED');
+        $usedDepartment = $department($used, 'DEP-USED');
+        $department($used, 'DEP-EMPTY');
+        $department($branch('BR-EMPTY'), 'DEP-ELSE');
+        DB::table(SchemaHelper::qualified('enrollment', 'enrollments'))->where('id', $g['enrollment_id'])
+            ->update(['branch_id' => $used, 'department_id' => $usedDepartment]);
+
+        // Owner's request (2026-11-30): no made-up branch × specialization × grade × section rows — only where students are.
+        $this->get('/results/entry-window')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/entry-window')
+                ->where('structure.places', [['branch_id' => $used, 'department_id' => $usedDepartment, 'section_id' => $sectionId]]));
+    }
 }

@@ -61,4 +61,12 @@ interface ResultsSheetMarksReadRepositoryInterface
      * @return array{session_id: ?int, session_status: ?int, seat_id: ?int}
      */
     public function slot(int $schoolId, int $examId, int $subjectId, int $enrollmentId): array;
+
+    /**
+     * The year's places that hold active students: branch, specialization (department) and section — «إدخال الدرجات»
+     * lists these only, never every branch × specialization × grade × section (owner's request, 2026-11-30).
+     *
+     * @return list<array{branch_id: int, department_id: ?int, section_id: int}>
+     */
+    public function occupiedPlaces(int $schoolId, int $academicYearId): array;
 }

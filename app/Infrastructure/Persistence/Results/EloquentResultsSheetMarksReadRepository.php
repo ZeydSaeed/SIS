@@ -4,6 +4,7 @@ namespace App\Infrastructure\Persistence\Results;
 
 use App\Application\Results\Contracts\ResultsSheetMarksReadRepositoryInterface;
 use App\Database\SchemaHelper;
+use App\Domain\Enrollment\ValueObjects\EnrollmentStatus;
 use App\Domain\Exams\Events\StudentGradeCorrected;
 use App\Domain\Exams\Events\StudentGradeVoided;
 use App\Domain\Exams\ValueObjects\ExamEnrollmentStatus;
@@ -276,5 +277,26 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             static fn (ExamEnrollmentStatus $s): int => $s->value,
             array_filter(ExamEnrollmentStatus::cases(), static fn (ExamEnrollmentStatus $s): bool => $s->isActiveSeat()),
         ));
+    }
+
+    public function occupiedPlaces(int $schoolId, int $academicYearId): array
+    {
+        return DB::table(SchemaHelper::qualified('enrollment', 'enrollments'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->where('status', EnrollmentStatus::ACTIVE)
+            ->whereNotNull('branch_id')
+            ->whereNotNull('section_id')
+            ->distinct()
+            ->orderBy('branch_id')
+            ->orderBy('department_id')
+            ->orderBy('section_id')
+            ->get(['branch_id', 'department_id', 'section_id'])
+            ->map(static fn (object $r): array => [
+                'branch_id' => (int) $r->branch_id,
+                'department_id' => $r->department_id === null ? null : (int) $r->department_id,
+                'section_id' => (int) $r->section_id,
+            ])
+            ->all();
     }
 }

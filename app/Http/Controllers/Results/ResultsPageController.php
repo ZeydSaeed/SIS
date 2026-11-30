@@ -70,8 +70,11 @@ final class ResultsPageController extends Controller
      * year, the curriculum pages' filter options). Opening entry and publishing save nothing yet (owner's choice: no
      * grades, students or results are read), so there is no results-data access to record.
      */
-    public function entryWindow(Request $request, EnrollmentReadRepositoryInterface $enrollmentReads): Response
-    {
+    public function entryWindow(
+        Request $request,
+        EnrollmentReadRepositoryInterface $enrollmentReads,
+        ResultsSheetMarksReadRepositoryInterface $marksRead,
+    ): Response {
         $this->authorize('viewOfficial', TermResultRecord::class);
         $schoolId = $this->schoolContext->requireId();
 
@@ -85,6 +88,8 @@ final class ResultsPageController extends Controller
                 'departments' => $options['departments'] ?? [],
                 'classes' => $options['classes'] ?? [],
                 'sections' => $options['sections'] ?? [],
+                // Only the places that hold students (owner's request, 2026-11-30: no made-up combinations).
+                'places' => $academicYearId !== null ? $marksRead->occupiedPlaces($schoolId, $academicYearId) : [],
             ],
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
@@ -328,7 +333,6 @@ final class ResultsPageController extends Controller
                         }
                     }
                 }
-                usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
 
                 if ($canViewStudents) {
                     $page = $enrollmentReads->paginate(
@@ -365,7 +369,6 @@ final class ResultsPageController extends Controller
                             $subjects[$row['subject_id']] ??= ['id' => $row['subject_id'], 'name' => $row['subject_name']];
                             $marks[] = $row;
                         }
-                        usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
                         $this->securityAudit->record(
                             SecurityEventType::GradeDataAccess,
                             'results.web.sheet',
@@ -376,6 +379,10 @@ final class ResultsPageController extends Controller
                         );
                     }
                 }
+
+                // One column per subject: keyed by id until here (sorting earlier re-indexed the list, so a marked
+                // subject was added a second time — owner's report, 2026-11-30), then by name.
+                usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
             }
         }
 

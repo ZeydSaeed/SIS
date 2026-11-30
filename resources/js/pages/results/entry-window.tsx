@@ -33,6 +33,12 @@ import type { BreadcrumbItem } from "@/types";
 
 type Structure = {
     branches: Array<{ id: number; code: string; name: string }>;
+    /** The places that hold students: only these are listed (owner's request, 2026-11-30). */
+    places: Array<{
+        branch_id: number;
+        department_id: number | null;
+        section_id: number;
+    }>;
     departments: Array<{
         id: number;
         branch_id: number | null;
@@ -117,7 +123,7 @@ function EntryWindowContent({ structure, filters }: Props) {
         section: [] as string[],
     });
 
-    // الفرع · الاختصاص · الصف (grade order) · الشعبة (A, B, …) — every section of every specialization's class.
+    // الفرع · الاختصاص · الصف (grade order) · الشعبة (A, B, …) — only the places that hold students.
     const all: Row[] = useMemo(() => {
         const list: Row[] = [];
         let id = 0;
@@ -131,7 +137,17 @@ function EntryWindowContent({ structure, filters }: Props) {
             for (const department of own.length > 0 ? own : [null]) {
                 for (const klass of classes) {
                     for (const section of structure.sections
-                        .filter((row) => row.class_id === klass.id)
+                        .filter(
+                            (row) =>
+                                row.class_id === klass.id &&
+                                structure.places.some(
+                                    (place) =>
+                                        place.branch_id === branch.id &&
+                                        place.department_id ===
+                                            (department?.id ?? null) &&
+                                        place.section_id === row.id,
+                                ),
+                        )
                         .sort((a, b) => a.name.localeCompare(b.name, "en"))) {
                         list.push({
                             id: ++id,
@@ -534,7 +550,9 @@ function EntryWindowContent({ structure, filters }: Props) {
     );
     const departments = structure.departments.filter(
         (row) =>
-            row.branch_id !== null && pass(place.branch, String(row.branch_id)),
+            row.branch_id !== null &&
+            pass(place.branch, String(row.branch_id)) &&
+            structure.places.some((at) => at.department_id === row.id),
     );
     const sectionNames = [
         ...new Set(structure.sections.map((row) => row.name)),
@@ -549,10 +567,14 @@ function EntryWindowContent({ structure, filters }: Props) {
                 label: w.branch,
                 allLabel: w.allBranches,
                 values: place.branch,
-                options: structure.branches.map((row) => ({
-                    value: String(row.id),
-                    label: row.name,
-                })),
+                options: structure.branches
+                    .filter((row) =>
+                        structure.places.some((at) => at.branch_id === row.id),
+                    )
+                    .map((row) => ({
+                        value: String(row.id),
+                        label: row.name,
+                    })),
                 onChange: (values: string[]) =>
                     setPlace({ ...place, branch: values, department: [] }),
             },
