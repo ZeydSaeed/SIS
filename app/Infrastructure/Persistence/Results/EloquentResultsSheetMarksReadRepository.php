@@ -299,4 +299,24 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             ])
             ->all();
     }
+
+    public function subjectOrder(int $schoolId, int $academicYearId, int $classId): array
+    {
+        $order = [];
+        DB::table(SchemaHelper::qualified('curriculum', 'curriculum_subjects').' as cs')
+            ->join(SchemaHelper::qualified('curriculum', 'curricula').' as c', 'c.id', '=', 'cs.curriculum_id')
+            ->where('c.school_id', $schoolId)
+            ->where('c.academic_year_id', $academicYearId)
+            ->where('c.class_id', $classId)
+            ->where('c.status', 1)
+            ->where('cs.status', 1)
+            ->orderBy('cs.subject_order')
+            ->orderBy('cs.id')
+            ->get(['cs.subject_id'])
+            ->each(static function (object $r) use (&$order): void {
+                $order[(int) $r->subject_id] ??= count($order);
+            });
+
+        return $order;
+    }
 }

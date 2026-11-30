@@ -381,8 +381,10 @@ final class ResultsPageController extends Controller
                 }
 
                 // One column per subject: keyed by id until here (sorting earlier re-indexed the list, so a marked
-                // subject was added a second time — owner's report, 2026-11-30), then by name.
-                usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+                // subject was added a second time — owner's report, 2026-11-30), then in the class's curriculum
+                // order (owner's request, 2026-12-01); a subject outside the curriculum goes last, by name.
+                $order = $marksRead->subjectOrder($schoolId, $academicYearId, $place['class_id']);
+                usort($subjects, static fn (array $a, array $b): int => [$order[$a['id']] ?? PHP_INT_MAX, $a['name']] <=> [$order[$b['id']] ?? PHP_INT_MAX, $b['name']]);
             }
         }
 

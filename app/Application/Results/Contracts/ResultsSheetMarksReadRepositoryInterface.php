@@ -69,4 +69,12 @@ interface ResultsSheetMarksReadRepositoryInterface
      * @return list<array{branch_id: int, department_id: ?int, section_id: int}>
      */
     public function occupiedPlaces(int $schoolId, int $academicYearId): array;
+
+    /**
+     * The class's curriculum order of its subjects (owner's request, 2026-12-01: the sheet's columns follow the
+     * curriculum — «التربية الإسلامية», «اللغة العربية», … — not the alphabet).
+     *
+     * @return array<int, int> subject id => position
+     */
+    public function subjectOrder(int $schoolId, int $academicYearId, int $classId): array;
 }

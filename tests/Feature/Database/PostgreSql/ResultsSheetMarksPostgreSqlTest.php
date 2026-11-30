@@ -222,4 +222,43 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
                 ->component('results/entry-window')
                 ->where('structure.places', [['branch_id' => $used, 'department_id' => $usedDepartment, 'section_id' => $sectionId]]));
     }
+
+    #[Test]
+    public function the_sheet_columns_follow_the_class_curriculum_order(): void
+    {
+        ['graph' => $g, 'section_id' => $sectionId] = $this->sheetGraph();
+        $this->actingAsSheetManager($g['school_id']);
+        $tt = $this->termAndType($g);
+        $classId = (int) DB::table(SchemaHelper::qualified('enrollment', 'sections'))->where('id', $sectionId)->value('class_id');
+        $gradeLevelId = (int) DB::table(SchemaHelper::qualified('enrollment', 'classes'))->where('id', $classId)->value('grade_level_id');
+        $subject = fn (string $name) => (int) DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->insertGetId([
+            'code' => 'ORD'.substr(uniqid(), -5), 'name' => $name, 'subject_type' => 1, 'status' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        // Alphabetically «ب…» comes before «ي…»; the curriculum puts «ي…» first.
+        $first = $subject('يسبق في المنهج');
+        $second = $subject('بعده في المنهج');
+        $curriculumId = (int) DB::table(SchemaHelper::qualified('curriculum', 'curricula'))->insertGetId([
+            'school_id' => $g['school_id'], 'academic_year_id' => $g['year_id'], 'grade_level_id' => $gradeLevelId,
+            'class_id' => $classId, 'name' => 'Order', 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        foreach ([$first => 0, $second => 1] as $subjectId => $position) {
+            DB::table(SchemaHelper::qualified('curriculum', 'curriculum_subjects'))->insert([
+                'curriculum_id' => $curriculumId, 'subject_id' => $subjectId, 'subject_order' => $position, 'status' => 1,
+            ]);
+        }
+        foreach ([$second, $first] as $subjectId) {
+            $this->withHeader('X-Idempotency-Key', (string) Str::uuid())
+                ->post('/results/sheet/marks', $this->direct($g, $subjectId, 70, $tt))
+                ->assertRedirect();
+        }
+
+        // Owner's request (2026-12-01): the columns follow the curriculum; a subject outside it comes after, by name.
+        $this->get('/results/sheet?section_id='.$sectionId.'&term_id='.$tt['term_id'].'&exam_type_id='.$tt['exam_type_id'])
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('subjects.0.id', $first)
+                ->where('subjects.1.id', $second)
+                ->where('subjects.2.id', $g['subject_id']));
+    }
 }
