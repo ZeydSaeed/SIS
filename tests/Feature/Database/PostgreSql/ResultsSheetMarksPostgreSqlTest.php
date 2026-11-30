@@ -36,6 +36,28 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         return ['graph' => $graph, 'section_id' => $sectionId];
     }
 
+    /** The graph's term and mark type (its exam's). */
+    private function termAndType(array $g): array
+    {
+        $exam = DB::table(SchemaHelper::qualified('exams', 'exams'))->where('id', $g['exam_id'])->first(['term_id', 'exam_type_id']);
+
+        return ['term_id' => (int) $exam->term_id, 'exam_type_id' => (int) $exam->exam_type_id];
+    }
+
+    /** A direct mark (DEC-061): the student, the subject, the term and the mark type — no seat, no exam. */
+    private function direct(array $g, int $subjectId, int|string|null $score, array $termType): array
+    {
+        return [
+            'academic_year_id' => $g['year_id'],
+            'term_id' => $termType['term_id'],
+            'exam_type_id' => $termType['exam_type_id'],
+            'enrollment_id' => $g['enrollment_id'],
+            'subject_id' => $subjectId,
+            'score' => $score,
+            'is_absent' => false,
+        ];
+    }
+
     private function actingAsSheetManager(int $schoolId): User
     {
         $user = User::factory()->create();
@@ -53,12 +75,15 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
     {
         ['graph' => $g, 'section_id' => $sectionId] = $this->sheetGraph();
         $this->actingAsSheetManager($g['school_id']);
-        $url = '/results/sheet?section_id='.$sectionId;
+        $tt = $this->termAndType($g);
+        $url = '/results/sheet?section_id='.$sectionId.'&term_id='.$tt['term_id'].'&exam_type_id='.$tt['exam_type_id'];
 
         $this->get($url)
             ->assertSuccessful()
             ->assertInertia(fn ($page) => $page
                 ->component('results/sheet')
+                ->where('term_id', $tt['term_id'])
+                ->where('exam_type_id', $tt['exam_type_id'])
                 ->where('exam_id', $g['exam_id'])
                 ->where('can_view_grades', true)
                 ->where('can_enter_grades', true)
@@ -69,7 +94,7 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         // Enter: the official command, back to the sheet.
         $this->from($url)
             ->withHeader('X-Idempotency-Key', (string) Str::uuid())
-            ->post('/results/sheet/marks', ['exam_enrollment_id' => $g['exam_enrollment_id'], 'score' => 77, 'is_absent' => false])
+            ->post('/results/sheet/marks', $this->direct($g, $g['subject_id'], 77, $tt))
             ->assertRedirect($url);
         $first = DB::table(SchemaHelper::qualified('exams', 'student_grades'))
             ->where('exam_enrollment_id', $g['exam_enrollment_id'])->where('is_current', true)->first();
@@ -118,11 +143,57 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
                 ->where('can_view_grades', false)
                 ->where('can_enter_grades', false)
                 ->where('marks', [])
-                ->where('exams', []));
+                ->where('exam_id', null));
 
         $this->withHeader('X-Idempotency-Key', (string) Str::uuid())
-            ->post('/results/sheet/marks', ['exam_enrollment_id' => $g['exam_enrollment_id'], 'score' => 50, 'is_absent' => false])
+            ->post('/results/sheet/marks', $this->direct($g, $g['subject_id'], 50, $this->termAndType($g)))
             ->assertForbidden();
         $this->assertSame(0, DB::table(SchemaHelper::qualified('exams', 'student_grades'))->where('exam_enrollment_id', $g['exam_enrollment_id'])->count());
+    }
+
+    #[Test]
+    public function a_mark_is_entered_directly_without_any_exam_the_seat_is_made_behind_it(): void
+    {
+        ['graph' => $g, 'section_id' => $sectionId] = $this->sheetGraph();
+        $this->actingAsSheetManager($g['school_id']);
+        $tt = $this->termAndType($g);
+        // A subject with no session at all, and a mark type with no exam in the term.
+        $subjectId = (int) DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->insertGetId([
+            'code' => 'DIR'.substr(uniqid(), -4), 'name' => 'Direct subject', 'subject_type' => 1, 'status' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $typeId = (int) DB::table(SchemaHelper::qualified('exams', 'exam_types'))->insertGetId([
+            'school_id' => $g['school_id'], 'code' => 'FIN'.substr(uniqid(), -4), 'name' => 'Final', 'weight_percentage' => 60,
+        ]);
+
+        // Same exam (term + type), new subject: a session is made and opened, the student seated, the mark entered.
+        $this->withHeader('X-Idempotency-Key', (string) Str::uuid())
+            ->post('/results/sheet/marks', $this->direct($g, $subjectId, 64, $tt))
+            ->assertRedirect();
+        $session = DB::table(SchemaHelper::qualified('exams', 'exam_sessions'))
+            ->where('exam_id', $g['exam_id'])->where('subject_id', $subjectId)->first();
+        $this->assertNotNull($session);
+        $this->assertSame(2, (int) $session->status); // InProgress
+        $seat = DB::table(SchemaHelper::qualified('exams', 'exam_enrollments'))
+            ->where('exam_session_id', $session->id)->where('enrollment_id', $g['enrollment_id'])->value('id');
+        $this->assertSame(64.0, (float) DB::table(SchemaHelper::qualified('exams', 'student_grades'))
+            ->where('exam_enrollment_id', $seat)->where('is_current', true)->value('score'));
+
+        // A new mark type: the term's exam «Final — <term>» is made too (once), with the session and the seat.
+        $other = ['term_id' => $tt['term_id'], 'exam_type_id' => $typeId];
+        $this->withHeader('X-Idempotency-Key', (string) Str::uuid())
+            ->post('/results/sheet/marks', $this->direct($g, $subjectId, 55, $other))
+            ->assertRedirect();
+        $exams = DB::table(SchemaHelper::qualified('exams', 'exams'))
+            ->where('term_id', $tt['term_id'])->where('exam_type_id', $typeId)->get(['id', 'name']);
+        $this->assertCount(1, $exams);
+        $this->assertStringStartsWith('Final — ', (string) $exams[0]->name);
+
+        $this->get('/results/sheet?section_id='.$sectionId.'&term_id='.$tt['term_id'].'&exam_type_id='.$typeId)
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('exam_id', (int) $exams[0]->id)
+                ->has('marks', 1)
+                ->where('marks.0.score', '55.00'));
     }
 }

@@ -15,7 +15,6 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import {
     AttendanceTable,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -27,6 +26,7 @@ import {
 } from "@/components/attendance/attendance-chrome";
 import {
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
@@ -495,12 +495,20 @@ function ReportsContent({
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-reports-selection",
                 selection.targets,
                 viewer.open,
-                null,
-                { editTitle: c.readOnly },
+                {
+                    inline: {
+                        active: false,
+                        start: null,
+                        save: () => undefined,
+                        cancel: () => undefined,
+                    },
+                    modify: null,
+                    readOnlyTitle: t().results.editing.reportsReadOnly,
+                },
             ),
             {
                 id: "results-reports-types",

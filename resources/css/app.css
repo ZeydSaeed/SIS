@@ -22053,6 +22053,25 @@ td.sis-admission-periods-table__num {
     background: color-mix(in srgb, var(--sidebar-accent-foreground) 14%, transparent);
 }
 
+/*
+ * The rail always shows every section, top to bottom (owner's request, 2026-11-30 — «النتائج» and «الحضور»): when the
+ * ribbon opens it moves the rail down, and on a short screen the rows and the space between them shrink to fit instead
+ * of the last sections dropping out of view. Full size whenever there is room.
+ */
+.sis-att-board__rail.sis-rail-card .sis-rail-card__list {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: clamp(0.1rem, 1vh, 0.55rem);
+}
+
+.sis-att-board__rail.sis-rail-card .sis-rail-card__list > .sis-rail-row {
+    flex: 0 1 2rem;
+    height: auto;
+    min-height: 1.3rem;
+    max-height: 2rem;
+    padding-block: 0.15rem;
+}
+
 /* ═══ Rail refinements: as wide as its longest name, flush with the page edge and with the content (no empty strip), a small
    fold button, and when folded only the section icons stay. ═══ */
 .sis-att-board__rail.sis-rail-card {

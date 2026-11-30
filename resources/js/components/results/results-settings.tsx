@@ -4,7 +4,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
     AttendanceTable,
     AttendanceWindow,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -20,7 +19,10 @@ import {
     RegistryTextField,
 } from "@/components/organization/registry-sheet";
 import {
+    ResultsCellInput,
+    ResultsCellSelect,
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
     type ResultsSection,
 } from "@/components/results/results-chrome";
@@ -113,9 +115,11 @@ export function ResultsSettingsPage({
         onValuesChange?.(next);
     };
     const [groupFilter, setGroupFilter] = useState<string[]>([]);
+    // «تعديل» edits in the window; «تحرير» (inline) the same form in the table's value cells.
     const [edit, setEdit] = useState<{
         keys: string[];
         form: SettingValues;
+        inline?: boolean;
     } | null>(null);
 
     // The pages build their definitions on every render: the rows (and so the selection and the ribbon) follow a
@@ -207,17 +211,22 @@ export function ResultsSettingsPage({
             id: "value",
             header: r.value,
             kind: "text",
-            cell: (row) => (
-                <span
-                    dir={
-                        row.kind === "number" || row.kind === "date"
-                            ? "ltr"
-                            : undefined
-                    }
-                >
-                    {display(row, values)}
-                </span>
-            ),
+            cell: (row) =>
+                edit?.inline && edit.keys.includes(row.key) ? (
+                    inlineField(row, edit.form, (form) =>
+                        setEdit({ ...edit, form }),
+                    )
+                ) : (
+                    <span
+                        dir={
+                            row.kind === "number" || row.kind === "date"
+                                ? "ltr"
+                                : undefined
+                        }
+                    >
+                        {display(row, values)}
+                    </span>
+                ),
             text: (row) => display(row, values),
         },
         {
@@ -230,15 +239,64 @@ export function ResultsSettingsPage({
     const viewer = useRowViewer(columns, (row) => row.label);
     const editable = (rowsToEdit: Row[]) =>
         rowsToEdit.filter((row) => row.kind !== "info");
-    const openEdit = (targets: Row[]) => {
+    const openEdit = (targets: Row[], inline = false) => {
         const keys = editable(targets).map((row) => row.key);
         if (keys.length === 0) {
             showInfo(r.factsOnly);
 
             return;
         }
-        setEdit({ keys, form: { ...values } });
+        setEdit({ keys, form: { ...values }, inline });
     };
+
+    /** «تحرير»: a setting's value as a control in its table cell (read-only while its condition does not hold). */
+    function inlineField(
+        def: SettingDef,
+        form: SettingValues,
+        set: (form: SettingValues) => void,
+    ): ReactNode {
+        if (def.enabledWhen && !def.enabledWhen(form)) {
+            return display(def, form);
+        }
+        if (def.kind === "list" || def.kind === "bool") {
+            return (
+                <ResultsCellSelect
+                    label={def.label}
+                    value={
+                        def.kind === "bool"
+                            ? form[def.key]
+                                ? "1"
+                                : "0"
+                            : String(form[def.key] ?? "")
+                    }
+                    options={
+                        def.kind === "bool"
+                            ? [
+                                  { value: "1", label: def.yes ?? r.yes },
+                                  { value: "0", label: def.no ?? r.no },
+                              ]
+                            : (def.options ?? [])
+                    }
+                    onChange={(next) =>
+                        set({
+                            ...form,
+                            [def.key]:
+                                def.kind === "bool" ? next === "1" : next,
+                        })
+                    }
+                />
+            );
+        }
+
+        return (
+            <ResultsCellInput
+                label={def.label}
+                type={def.kind === "date" ? "date" : "number"}
+                value={String(form[def.key] ?? "")}
+                onChange={(next) => set({ ...form, [def.key]: next })}
+            />
+        );
+    }
 
     const save = () => {
         if (edit === null) {
@@ -294,11 +352,19 @@ export function ResultsSettingsPage({
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 `results-${storageKey}-selection`,
                 selection.targets,
                 viewer.open,
-                openEdit,
+                {
+                    inline: {
+                        active: edit?.inline === true,
+                        start: (targets) => openEdit(targets, true),
+                        save,
+                        cancel: () => setEdit(null),
+                    },
+                    modify: openEdit,
+                },
             ),
             {
                 id: `results-${storageKey}-actions`,
@@ -310,6 +376,7 @@ export function ResultsSettingsPage({
                         icon: ClipboardPen,
                         iconTone: "amber",
                         onSelect: () => openEdit(allRows),
+                        disabled: edit?.inline === true,
                     },
                     {
                         id: `results-${storageKey}-defaults`,
@@ -344,7 +411,7 @@ export function ResultsSettingsPage({
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [selection.targets, groupFilter, values, actionsSignature],
+        [selection.targets, groupFilter, values, actionsSignature, edit],
     );
     useResultsEditRibbon(current, editGroups);
 
@@ -441,13 +508,17 @@ export function ResultsSettingsPage({
                 emptyText="—"
                 selection={selection}
                 onOpen={(row) =>
-                    row.kind === "info" ? viewer.open([row]) : openEdit([row])
+                    edit?.inline
+                        ? undefined
+                        : row.kind === "info"
+                          ? viewer.open([row])
+                          : openEdit([row])
                 }
             />
 
             {viewer.element}
 
-            {edit !== null ? (
+            {edit !== null && !edit.inline ? (
                 <AttendanceWindow
                     title={
                         edit.keys.length === editable(allRows).length

@@ -10,13 +10,13 @@ import {
 import { useMemo } from "react";
 import {
     AttendanceTable,
-    selectionGroup,
     useAttendanceSelection,
     useRowViewer,
     type AttendanceColumn,
 } from "@/components/attendance/attendance-chrome";
 import {
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
@@ -173,13 +173,19 @@ function LinksContent({ links }: Props) {
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-links-selection",
                 selection.targets,
                 viewer.open,
-                null,
                 {
-                    editTitle: c.readOnly,
+                    inline: {
+                        active: false,
+                        start: null,
+                        save: () => undefined,
+                        cancel: () => undefined,
+                    },
+                    modify: null,
+                    readOnlyTitle: t().results.editing.linksReadOnly,
                     extra: [
                         {
                             id: "results-links-copy",

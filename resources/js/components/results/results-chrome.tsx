@@ -9,17 +9,21 @@ import {
     Layers,
     Link2,
     MessageCircleQuestion,
+    PencilLine,
     Percent,
     Rows3,
+    Save,
     ScrollText,
     ShieldCheck,
     UserCog,
     UsersRound,
+    X,
     type LucideIcon,
 } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import {
     orderedGroups,
+    selectionGroup,
     useAttendanceZoom,
     zoomGroup,
 } from "@/components/attendance/attendance-chrome";
@@ -324,6 +328,167 @@ export function ResultsPage({
                 </div>
             </div>
         </>
+    );
+}
+
+/** The in-table editing of a page: whether it is on, how it starts on the selected rows, saves and cancels. */
+export type ResultsInlineEdit<T> = {
+    active: boolean;
+    /** null = nothing of this table is edited here (the reason in `readOnlyTitle`). */
+    start: ((rows: T[]) => void) | null;
+    save: () => void;
+    cancel: () => void;
+};
+
+/**
+ * «المحدد» of every «النتائج» page (owner's request, 2026-11-30): «عرض», «تحرير» — the selected rows' cells become
+ * editable in the table, then «حفظ» / «إلغاء» — and «تعديل» — the same rows in the page's window. Both end in the
+ * page's own save (its checks and requests), so neither path bypasses them.
+ */
+export function resultsSelectionGroup<T>(
+    id: string,
+    targets: T[],
+    onView: (rows: T[]) => void,
+    options: {
+        inline: ResultsInlineEdit<T>;
+        modify: ((rows: T[]) => void) | null;
+        readOnlyTitle?: string;
+        editLabel?: string;
+        modifyLabel?: string;
+        extra?: PageRibbonCommand[];
+    },
+): PageRibbonGroup {
+    const e = t().results.editing;
+    const c = t().attendanceSystem.chrome;
+    const { inline, modify } = options;
+    const none = targets.length === 0;
+    const base = selectionGroup(id, targets, onView, inline.start, {
+        editLabel: options.editLabel ?? e.edit,
+        editTitle:
+            inline.start === null
+                ? (options.readOnlyTitle ?? c.readOnly)
+                : e.editTitle,
+    });
+    const [view, edit] = base.commands ?? [];
+    const editing: PageRibbonCommand = inline.active
+        ? {
+              ...edit,
+              disabled: false,
+              pressed: true,
+              title: e.editingTitle,
+              onSelect: inline.save,
+          }
+        : edit;
+    const modifyCommand: PageRibbonCommand = {
+        id: `${id}-modify`,
+        label: options.modifyLabel ?? e.modify,
+        icon: PencilLine,
+        iconTone: "education",
+        disabled: none || modify === null || inline.active,
+        title: none
+            ? c.needsSelection
+            : modify === null
+              ? (options.readOnlyTitle ?? c.readOnly)
+              : e.modifyTitle,
+        onSelect: () => !none && !inline.active && modify?.(targets),
+    };
+    const inlineCommands: PageRibbonCommand[] = inline.active
+        ? [
+              {
+                  id: `${id}-inline-save`,
+                  label: e.save,
+                  icon: Save,
+                  iconTone: "ok",
+                  title: e.saveTitle,
+                  onSelect: inline.save,
+              },
+              {
+                  id: `${id}-inline-cancel`,
+                  label: e.cancel,
+                  icon: X,
+                  iconTone: "danger",
+                  title: e.cancelTitle,
+                  onSelect: inline.cancel,
+              },
+          ]
+        : [];
+
+    return {
+        ...base,
+        commands: [
+            view,
+            editing,
+            modifyCommand,
+            ...inlineCommands,
+            ...(options.extra ?? []),
+        ],
+    };
+}
+
+/** Keeps the table's row click / double-click / Enter from acting while a cell's control is used. */
+const keepInCell = {
+    onClick: (event: { stopPropagation: () => void }) =>
+        event.stopPropagation(),
+    onDoubleClick: (event: { stopPropagation: () => void }) =>
+        event.stopPropagation(),
+    onKeyDown: (event: { stopPropagation: () => void }) =>
+        event.stopPropagation(),
+};
+
+/** An editable cell (text / number / date) — the attendance sheet's in-cell input. */
+export function ResultsCellInput({
+    value,
+    onChange,
+    label,
+    type = "text",
+    width,
+}: {
+    value: string;
+    onChange: (value: string) => void;
+    label: string;
+    type?: "text" | "number" | "date";
+    width?: string;
+}) {
+    return (
+        <input
+            type={type}
+            dir={type === "text" ? undefined : "ltr"}
+            className="sis-att-cell-input"
+            style={width ? { width } : undefined}
+            aria-label={label}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            {...keepInCell}
+        />
+    );
+}
+
+/** An editable cell with a list of choices — the same in-cell control. */
+export function ResultsCellSelect({
+    value,
+    onChange,
+    label,
+    options,
+}: {
+    value: string;
+    onChange: (value: string) => void;
+    label: string;
+    options: Array<{ value: string; label: string }>;
+}) {
+    return (
+        <select
+            className="sis-att-cell-input"
+            aria-label={label}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            {...keepInCell}
+        >
+            {options.map((option) => (
+                <option key={option.value} value={option.value}>
+                    {option.label}
+                </option>
+            ))}
+        </select>
     );
 }
 

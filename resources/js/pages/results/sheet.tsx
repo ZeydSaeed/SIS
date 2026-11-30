@@ -5,7 +5,6 @@ import {
     AttendanceTable,
     AttendanceWindow,
     postEach,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -20,7 +19,9 @@ import {
     RegistryTextField,
 } from "@/components/organization/registry-sheet";
 import {
+    ResultsCellInput,
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
@@ -102,7 +103,10 @@ type Props = {
     subjects: Array<{ id: number; name: string }>;
     students: Array<{ id: number; name: string }>;
     can_view_students: boolean;
-    exams: Array<{ id: number; name: string }>;
+    terms: Array<{ id: number; name: string }>;
+    exam_types: Array<{ id: number; name: string }>;
+    term_id: number | null;
+    exam_type_id: number | null;
     exam_id: number | null;
     marks: Mark[];
     can_view_grades: boolean;
@@ -157,7 +161,10 @@ function SheetContent({
     subjects,
     students,
     can_view_students: canView,
-    exams,
+    terms,
+    exam_types: examTypes,
+    term_id: termId,
+    exam_type_id: examTypeId,
     exam_id: examId,
     marks,
     can_view_grades: canViewGrades,
@@ -170,12 +177,15 @@ function SheetContent({
     const { showSuccess, showError, showInfo, showInertiaErrors } =
         usePageError();
     const place = places.find((row) => row.section_id === sectionId) ?? null;
-    const exam = exams.find((row) => row.id === examId) ?? null;
+    // Direct entry (DEC-061): a term and a mark type; the exam behind them is the system's business.
+    const term = terms.find((row) => row.id === termId) ?? null;
+    const examType = examTypes.find((row) => row.id === examTypeId) ?? null;
+    const ready = term !== null && examType !== null;
     const rows: Row[] = students;
     const selection = useAttendanceSelection(
         rows,
         (row) => row.id,
-        `results-sheet-${sectionId ?? 0}-${examId ?? 0}`,
+        `results-sheet-${sectionId ?? 0}-${termId ?? 0}-${examTypeId ?? 0}`,
     );
 
     // enrollment id → subject id → its seat and current mark.
@@ -191,6 +201,15 @@ function SheetContent({
     }, [marks]);
     const markOf = (row: Row, subjectId: number) =>
         byStudent.get(row.id)?.get(subjectId);
+    // «تعديل» edits the marks in the window; «تحرير» (inline) the same values in the table's cells.
+    const [edit, setEdit] = useState<{
+        rows: Row[];
+        values: Record<string, string>;
+        reason: string;
+        inline?: boolean;
+    } | null>(null);
+    const cellKey = (rowId: number, subjectId: number) =>
+        `${rowId}:${subjectId}`;
 
     const columns: AttendanceColumn<Row>[] = [
         {
@@ -204,7 +223,33 @@ function SheetContent({
             id: `subject-${subject.id}`,
             header: subject.name,
             kind: "num",
-            cell: (row) => markText(markOf(row, subject.id), s.absent),
+            cell: (row) => {
+                const key = cellKey(row.id, subject.id);
+
+                return edit?.inline && key in edit.values ? (
+                    <ResultsCellInput
+                        label={`${row.name} — ${subject.name}`}
+                        width="4.5rem"
+                        value={edit.values[key] ?? ""}
+                        onChange={(value) =>
+                            setEdit((now) =>
+                                now === null
+                                    ? now
+                                    : {
+                                          ...now,
+                                          values: {
+                                              ...now.values,
+                                              [key]: value,
+                                          },
+                                      },
+                            )
+                        }
+                    />
+                ) : (
+                    markText(markOf(row, subject.id), s.absent)
+                );
+            },
+            text: (row) => markText(markOf(row, subject.id), s.absent),
         })),
         { id: "total", header: s.total, kind: "num", cell: () => "—" },
         { id: "percent", header: s.percent, kind: "num", cell: () => "—" },
@@ -216,15 +261,8 @@ function SheetContent({
     const viewer = useRowViewer(columns, (row) => row.name);
 
     // ── «تحرير الدرجات»: the selected students' marks in one window ────────────────────────────────────────────
-    const [edit, setEdit] = useState<{
-        rows: Row[];
-        values: Record<string, string>;
-        reason: string;
-    } | null>(null);
     const [busy, setBusy] = useState(false);
-    const cellKey = (rowId: number, subjectId: number) =>
-        `${rowId}:${subjectId}`;
-    const openEdit = (targets: Row[]) => {
+    const openEdit = (targets: Row[], inline = false) => {
         if (!canEnter) {
             showInfo(s.noEnterRight);
 
@@ -240,29 +278,37 @@ function SheetContent({
                         : markText(mark, "غ").replace("—", "");
             }
         }
-        setEdit({ rows: targets, values, reason: "" });
+        setEdit({ rows: targets, values, reason: "", inline });
     };
 
     const save = () => {
         if (edit === null) {
             return;
         }
-        type Change = { mark: Mark; score: string | null; absent: boolean };
+        type Change = {
+            row: Row;
+            subjectId: number;
+            mark: Mark | undefined;
+            score: string | null;
+            absent: boolean;
+        };
         const changes: Change[] = [];
         const problems: string[] = [];
         for (const row of edit.rows) {
             for (const subject of subjects) {
                 const mark = markOf(row, subject.id);
-                if (mark === undefined) {
-                    continue;
-                }
+                const max = mark?.max_grade ?? 100;
                 const text = (
                     edit.values[cellKey(row.id, subject.id)] ?? ""
                 ).trim();
-                const before = markText(mark, "غ").replace("—", "");
+                const before =
+                    mark === undefined
+                        ? ""
+                        : markText(mark, "غ").replace("—", "");
                 if (
                     text === before ||
-                    (text === "" && mark.grade_id === null)
+                    (text === "" &&
+                        (mark === undefined || mark.grade_id === null))
                 ) {
                     continue;
                 }
@@ -270,10 +316,7 @@ function SheetContent({
                 const n = Number(text);
                 if (
                     !absent &&
-                    (text === "" ||
-                        Number.isNaN(n) ||
-                        n < 0 ||
-                        n > mark.max_grade)
+                    (text === "" || Number.isNaN(n) || n < 0 || n > max)
                 ) {
                     problems.push(
                         s.outOfRange
@@ -281,11 +324,13 @@ function SheetContent({
                                 ":subject",
                                 `${row.name} — ${subject.name}`,
                             )
-                            .replace(":max", String(mark.max_grade)),
+                            .replace(":max", String(max)),
                     );
                     continue;
                 }
                 changes.push({
+                    row,
+                    subjectId: subject.id,
                     mark,
                     score: absent ? null : String(n),
                     absent,
@@ -293,9 +338,16 @@ function SheetContent({
             }
         }
         if (
-            changes.some((one) => one.mark.grade_id !== null) &&
+            changes.some((one) => (one.mark?.grade_id ?? null) !== null) &&
             edit.reason.trim().length < 3
         ) {
+            if (edit.inline && problems.length === 0) {
+                // A changed official mark needs its reason: the same draft continues in the window.
+                setEdit({ ...edit, inline: false });
+                showInfo(s.reasonRequired);
+
+                return;
+            }
             problems.unshift(s.reasonRequired);
         }
         if (problems.length > 0) {
@@ -316,11 +368,15 @@ function SheetContent({
         postEach(
             changes,
             (one) =>
-                one.mark.grade_id === null
+                one.mark === undefined || one.mark.grade_id === null
                     ? {
                           url: "/results/sheet/marks",
                           data: {
-                              exam_enrollment_id: one.mark.exam_enrollment_id,
+                              academic_year_id: filters.academic_year_id,
+                              term_id: termId,
+                              exam_type_id: examTypeId,
+                              enrollment_id: one.row.id,
+                              subject_id: one.subjectId,
                               score: one.score,
                               is_absent: one.absent,
                           },
@@ -415,7 +471,7 @@ function SheetContent({
         const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
-        link.download = `${s.title} - ${place ? `${place.class} ${place.section}` : ""}${exam ? ` - ${exam.name}` : ""}.csv`;
+        link.download = `${s.title} - ${place ? `${place.class} ${place.section}` : ""}${ready ? ` - ${examType.name} ${term.name}` : ""}.csv`;
         link.click();
         URL.revokeObjectURL(link.href);
         showSuccess(s.exported);
@@ -423,18 +479,22 @@ function SheetContent({
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-sheet-selection",
                 selection.targets,
                 viewer.open,
-                canEnter && examId !== null ? openEdit : null,
                 {
-                    editLabel: s.editMarks,
-                    editTitle: !canEnter
-                        ? s.noEnterRight
-                        : examId === null
-                          ? s.noExam
-                          : s.editMarks,
+                    inline: {
+                        active: edit?.inline === true,
+                        start:
+                            canEnter && ready
+                                ? (targets) => openEdit(targets, true)
+                                : null,
+                        save,
+                        cancel: () => setEdit(null),
+                    },
+                    modify: canEnter && ready ? openEdit : null,
+                    readOnlyTitle: !canEnter ? s.noEnterRight : s.noTermType,
                     extra: [
                         {
                             id: "results-sheet-history",
@@ -463,7 +523,10 @@ function SheetContent({
                         icon: PencilLine,
                         iconTone: "amber",
                         disabled:
-                            !canEnter || examId === null || rows.length === 0,
+                            !canEnter ||
+                            !ready ||
+                            rows.length === 0 ||
+                            edit?.inline === true,
                         title: !canEnter ? s.noEnterRight : s.editMarks,
                         onSelect: () => openEdit(rows),
                     },
@@ -488,11 +551,15 @@ function SheetContent({
         [
             selection.targets,
             sectionId,
+            termId,
+            examTypeId,
             examId,
             marks,
             students.length,
             subjects.length,
             canEnter,
+            edit,
+            busy,
         ],
     );
     useResultsEditRibbon("results", editGroups);
@@ -520,11 +587,11 @@ function SheetContent({
                     }),
             },
             {
-                key: "exam",
+                key: "term",
                 type: "single",
-                label: s.exam,
-                value: examId === null ? "" : String(examId),
-                options: exams.map((row) => ({
+                label: s.term,
+                value: termId === null ? "" : String(termId),
+                options: terms.map((row) => ({
                     value: String(row.id),
                     label: row.name,
                 })),
@@ -533,7 +600,26 @@ function SheetContent({
                     visitWith("/results/sheet", {
                         academic_year_id: filters.academic_year_id,
                         section_id: sectionId,
-                        exam_id: value,
+                        term_id: value,
+                        exam_type_id: examTypeId,
+                    }),
+            },
+            {
+                key: "type",
+                type: "single",
+                label: s.markType,
+                value: examTypeId === null ? "" : String(examTypeId),
+                options: examTypes.map((row) => ({
+                    value: String(row.id),
+                    label: row.name,
+                })),
+                onChange: (value: string) =>
+                    value !== "" &&
+                    visitWith("/results/sheet", {
+                        academic_year_id: filters.academic_year_id,
+                        section_id: sectionId,
+                        term_id: termId,
+                        exam_type_id: value,
                     }),
             },
         ],
@@ -541,9 +627,11 @@ function SheetContent({
         [
             filters.academic_year_id,
             sectionId,
-            examId,
+            termId,
+            examTypeId,
             places.length,
-            exams.length,
+            terms.length,
+            examTypes.length,
             yearSpec.options.length,
         ],
     );
@@ -566,11 +654,11 @@ function SheetContent({
                   },
               ]
             : []),
-        ...(canViewGrades && exams.length === 0 && places.length > 0
+        ...(canViewGrades && !ready && places.length > 0
             ? [
                   {
-                      key: "results-sheet-no-exam",
-                      text: s.noExam,
+                      key: "results-sheet-no-term-type",
+                      text: s.noTermType,
                       tone: "info" as const,
                   },
               ]
@@ -589,7 +677,7 @@ function SheetContent({
     const titleText = [
         s.title,
         place ? `${place.class} ${place.section}` : null,
-        exam?.name ?? null,
+        ready ? `${examType.name} — ${term.name}` : null,
     ]
         .filter(Boolean)
         .join(" — ");
@@ -612,15 +700,17 @@ function SheetContent({
                 }
                 selection={selection}
                 onOpen={(row) =>
-                    canEnter && examId !== null
-                        ? openEdit([row])
-                        : viewer.open([row])
+                    edit?.inline
+                        ? undefined
+                        : canEnter && ready
+                          ? openEdit([row])
+                          : viewer.open([row])
                 }
             />
 
             {viewer.element}
 
-            {edit !== null ? (
+            {edit !== null && !edit.inline ? (
                 <AttendanceWindow
                     title={
                         edit.rows.length === 1
@@ -640,7 +730,7 @@ function SheetContent({
                             id: `results-sheet-edit-${row.id}`,
                             title:
                                 edit.rows.length === 1
-                                    ? `${exam?.name ?? ""} — ${s.markHint}`
+                                    ? `${ready ? `${examType.name} — ${term.name}` : ""} — ${s.markHint}`
                                     : row.name,
                             content: (
                                 <>
@@ -651,12 +741,8 @@ function SheetContent({
                                         return (
                                             <RegistryTextField
                                                 key={key}
-                                                label={
-                                                    mark
-                                                        ? `${subject.name} (0–${mark.max_grade})`
-                                                        : `${subject.name} — ${s.noSeat}`
-                                                }
-                                                editing={mark !== undefined}
+                                                label={`${subject.name} (0–${mark?.max_grade ?? 100})`}
+                                                editing
                                                 dir="ltr"
                                                 value={edit.values[key] ?? ""}
                                                 onChange={(value) =>

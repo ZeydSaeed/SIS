@@ -10,7 +10,6 @@ import { useMemo, useState } from "react";
 import {
     AttendanceTable,
     AttendanceWindow,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -19,8 +18,11 @@ import {
     visitWith,
     type AttendanceColumn,
 } from "@/components/attendance/attendance-chrome";
+import { RegistryListField } from "@/components/organization/registry-sheet";
 import {
+    ResultsCellSelect,
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
@@ -70,6 +72,9 @@ type Row = {
 
 type Status = "published" | "unpublished";
 
+/** A place's state while it is edited («تحرير» in the table / «تعديل» in the window). */
+type Draft = Record<number, { published: boolean; open: boolean }>;
+
 /**
  * «إدخال الدرجات / إعلان النتائج للطلبة» (owner's request, 2026-11-28; the attendance layout since 2026-11-30): the
  * school's places (الفرع · الاختصاص · الصف · الشعبة, from the year's structure) as the shared table with each one's
@@ -93,11 +98,17 @@ export default function ResultsEntryWindow(props: Props) {
 function EntryWindowContent({ structure, filters }: Props) {
     const w = t().results.entryWindow;
     const c = t().attendanceSystem.chrome;
-    const { showInfo, showSuccess } = usePageError();
+    const e = t().results.editing;
+    const { showInfo, showSuccess, showError } = usePageError();
     // Mark entry is open or closed per place (owner's request, 2026-11-30): only the selected rows change.
     const [openRows, setOpenRows] = useState<Set<number>>(() => new Set());
     const [published, setPublished] = useState<Set<number>>(() => new Set());
     const [confirming, setConfirming] = useState<Row[] | null>(null);
+    const [edit, setEdit] = useState<{
+        rows: Row[];
+        draft: Draft;
+        inline: boolean;
+    } | null>(null);
     const [statuses, setStatuses] = useState<Status[]>([]);
     const [place, setPlace] = useState({
         branch: [] as string[],
@@ -194,7 +205,25 @@ function EntryWindowContent({ structure, filters }: Props) {
             header: c.statuses,
             kind: "status",
             tone: (row) => (published.has(row.id) ? 1 : 2),
-            cell: (row) =>
+            cell: (row) => {
+                const draft = inlineDraft(row);
+
+                return draft ? (
+                    <ResultsCellSelect
+                        label={`${c.statuses}: ${placeName(row)}`}
+                        value={draft.published ? "1" : "0"}
+                        options={publishedOptions}
+                        onChange={(value) =>
+                            setDraft([row], { published: value === "1" })
+                        }
+                    />
+                ) : published.has(row.id) ? (
+                    w.statusPublished
+                ) : (
+                    w.statusUnpublished
+                );
+            },
+            text: (row) =>
                 published.has(row.id) ? w.statusPublished : w.statusUnpublished,
         },
         {
@@ -202,13 +231,119 @@ function EntryWindowContent({ structure, filters }: Props) {
             header: w.entryTitle,
             kind: "status",
             tone: (row) => (openRows.has(row.id) ? 3 : 0),
-            cell: (row) => (openRows.has(row.id) ? w.open : w.close),
+            cell: (row) => {
+                const draft = inlineDraft(row);
+
+                return draft ? (
+                    <ResultsCellSelect
+                        label={`${w.entryTitle}: ${placeName(row)}`}
+                        value={draft.open ? "1" : "0"}
+                        options={entryOptions}
+                        onChange={(value) =>
+                            setDraft([row], { open: value === "1" })
+                        }
+                    />
+                ) : openRows.has(row.id) ? (
+                    w.stateOpen
+                ) : (
+                    w.stateClosed
+                );
+            },
+            text: (row) => (openRows.has(row.id) ? w.stateOpen : w.stateClosed),
         },
     ];
-    const viewer = useRowViewer(
-        columns,
-        (row) => `${row.className} ${row.section} — ${row.branch}`,
-    );
+    const viewer = useRowViewer(columns, placeName);
+
+    // ── «تحرير» / «تعديل»: the selected places' state, saved under the page's rules ─────────────────────────────
+    function placeName(row: Row): string {
+        return `${row.className} ${row.section} — ${row.branch}`;
+    }
+    function inlineDraft(row: Row) {
+        return edit?.inline ? edit.draft[row.id] : undefined;
+    }
+    const publishedOptions = [
+        { value: "1", label: w.statusPublished },
+        { value: "0", label: w.statusUnpublished },
+    ];
+    const entryOptions = [
+        { value: "1", label: w.stateOpen },
+        { value: "0", label: w.stateClosed },
+    ];
+    const startEdit = (targets: Row[], inline: boolean) => {
+        const draft: Draft = {};
+        targets.forEach((row) => {
+            draft[row.id] = {
+                published: published.has(row.id),
+                open: openRows.has(row.id),
+            };
+        });
+        setEdit({ rows: targets, draft, inline });
+    };
+    const setDraft = (
+        targets: Row[],
+        change: Partial<{ published: boolean; open: boolean }>,
+    ) =>
+        setEdit((now) => {
+            if (now === null) {
+                return now;
+            }
+            const draft = { ...now.draft };
+            targets.forEach((row) => {
+                draft[row.id] = { ...draft[row.id], ...change };
+            });
+
+            return { ...now, draft };
+        });
+    const saveEdit = () => {
+        if (edit === null) {
+            return;
+        }
+        const { rows: edited, draft } = edit;
+        // cyber_security's rules: a place is never published while its mark entry is open.
+        const clash = edited.filter(
+            (row) => draft[row.id].published && draft[row.id].open,
+        );
+        if (clash.length > 0) {
+            showError({
+                title: t().results.settingsTable.invalid,
+                description: e.clash,
+                details: clash.map(placeName),
+            });
+
+            return;
+        }
+        const changed = edited.filter(
+            (row) =>
+                draft[row.id].published !== published.has(row.id) ||
+                draft[row.id].open !== openRows.has(row.id),
+        );
+        setEdit(null);
+        if (changed.length === 0) {
+            showInfo(e.nothingChanged);
+
+            return;
+        }
+        const apply = (now: Set<number>, key: "published" | "open") => {
+            const next = new Set(now);
+            changed.forEach((row) =>
+                draft[row.id][key] ? next.add(row.id) : next.delete(row.id),
+            );
+
+            return next;
+        };
+        setPublished((now) => apply(now, "published"));
+        setOpenRows((now) => apply(now, "open"));
+        showSuccess(e.saved);
+    };
+    /** The window's value for several places: theirs when they agree, else «بلا تغيير». */
+    const common = (key: "published" | "open"): string => {
+        if (edit === null) {
+            return "";
+        }
+        const seen = new Set(edit.rows.map((row) => edit.draft[row.id][key]));
+
+        return seen.size === 1 ? ([...seen][0] ? "1" : "0") : "";
+    };
 
     // cyber_security's rules, per place: publish only where entry is closed; open entry only where nothing is published.
     const publish = (targets: Row[]) => {
@@ -264,13 +399,18 @@ function EntryWindowContent({ structure, filters }: Props) {
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-entry-window-selection",
                 selection.targets,
                 viewer.open,
-                null,
                 {
-                    editTitle: c.readOnly,
+                    inline: {
+                        active: edit?.inline === true,
+                        start: (targets) => startEdit(targets, true),
+                        save: saveEdit,
+                        cancel: () => setEdit(null),
+                    },
+                    modify: (targets) => startEdit(targets, false),
                     extra: [
                         {
                             id: "results-entry-window-open",
@@ -385,7 +525,7 @@ function EntryWindowContent({ structure, filters }: Props) {
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [selection.targets, openRows, published, statuses, rows],
+        [selection.targets, openRows, published, statuses, rows, edit],
     );
     useResultsEditRibbon("entry", editGroups);
 
@@ -490,10 +630,85 @@ function EntryWindowContent({ structure, filters }: Props) {
                 columns={columns}
                 emptyText={w.noPlaces}
                 selection={selection}
-                onOpen={(row) => viewer.open([row])}
+                onOpen={(row) =>
+                    edit?.inline ? undefined : viewer.open([row])
+                }
             />
 
             {viewer.element}
+
+            {edit !== null && !edit.inline ? (
+                <AttendanceWindow
+                    title={
+                        edit.rows.length === 1
+                            ? placeName(edit.rows[0])
+                            : `${e.modify} (${edit.rows.length})`
+                    }
+                    columns={2}
+                    confirmLabel={e.save}
+                    onConfirm={saveEdit}
+                    onClose={() => setEdit(null)}
+                    sections={[
+                        {
+                            id: "results-entry-window-modify",
+                            title: w.places,
+                            content: (
+                                <>
+                                    {(
+                                        [
+                                            [
+                                                "published",
+                                                c.statuses,
+                                                publishedOptions,
+                                            ],
+                                            [
+                                                "open",
+                                                w.entryTitle,
+                                                entryOptions,
+                                            ],
+                                        ] as const
+                                    ).map(([key, label, options]) => {
+                                        const value = common(key);
+                                        const choices = [
+                                            ...(value === ""
+                                                ? [
+                                                      {
+                                                          value: "",
+                                                          label: e.unchanged,
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...options,
+                                        ];
+
+                                        return (
+                                            <RegistryListField
+                                                key={key}
+                                                label={label}
+                                                editing
+                                                value={value}
+                                                display={
+                                                    choices.find(
+                                                        (one) =>
+                                                            one.value === value,
+                                                    )?.label ?? "—"
+                                                }
+                                                options={choices}
+                                                onChange={(next) =>
+                                                    next !== "" &&
+                                                    setDraft(edit.rows, {
+                                                        [key]: next === "1",
+                                                    })
+                                                }
+                                            />
+                                        );
+                                    })}
+                                </>
+                            ),
+                        },
+                    ]}
+                />
+            ) : null}
 
             {confirming !== null ? (
                 <AttendanceWindow

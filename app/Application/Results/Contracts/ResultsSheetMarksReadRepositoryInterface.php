@@ -37,4 +37,28 @@ interface ResultsSheetMarksReadRepositoryInterface
      *     requested_at: ?string, decided_by: ?string, decided_at: ?string, decision_note: ?string}>}
      */
     public function history(int $schoolId, int $academicYearId, int $examEnrollmentId): array;
+
+    /**
+     * The year's terms (direct entry, 2026-11-30: marks are entered per term and mark type, the exam is behind it).
+     *
+     * @return list<array{id: int, name: string, start_date: string, end_date: string}>
+     */
+    public function terms(int $academicYearId): array;
+
+    /**
+     * The school's mark types (the exam types: their weights make the term result).
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    public function examTypes(int $schoolId): array;
+
+    /** The non-cancelled exam of the term and type (the oldest when several), or null. */
+    public function examFor(int $schoolId, int $academicYearId, int $termId, int $examTypeId): ?int;
+
+    /**
+     * The exam's non-cancelled session of the subject (the oldest) and the enrollment's active seat in it.
+     *
+     * @return array{session_id: ?int, session_status: ?int, seat_id: ?int}
+     */
+    public function slot(int $schoolId, int $examId, int $subjectId, int $enrollmentId): array;
 }

@@ -201,6 +201,72 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
         ];
     }
 
+    public function terms(int $academicYearId): array
+    {
+        return DB::table(SchemaHelper::qualified('academic', 'terms'))
+            ->where('academic_year_id', $academicYearId)
+            ->orderBy('term_order')
+            ->orderBy('id')
+            ->get(['id', 'name', 'start_date', 'end_date'])
+            ->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'name' => (string) $r->name,
+                'start_date' => substr((string) $r->start_date, 0, 10),
+                'end_date' => substr((string) $r->end_date, 0, 10),
+            ])
+            ->all();
+    }
+
+    public function examTypes(int $schoolId): array
+    {
+        return DB::table(SchemaHelper::qualified('exams', 'exam_types'))
+            ->where('school_id', $schoolId)
+            ->orderBy('id')
+            ->get(['id', 'name'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name])
+            ->all();
+    }
+
+    public function examFor(int $schoolId, int $academicYearId, int $termId, int $examTypeId): ?int
+    {
+        $id = DB::table(SchemaHelper::qualified('exams', 'exams'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->where('term_id', $termId)
+            ->where('exam_type_id', $examTypeId)
+            ->where('status', '<>', ExamStatus::Cancelled->value)
+            ->orderBy('id')
+            ->value('id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
+    public function slot(int $schoolId, int $examId, int $subjectId, int $enrollmentId): array
+    {
+        $session = DB::table(SchemaHelper::qualified('exams', 'exam_sessions'))
+            ->where('school_id', $schoolId)
+            ->where('exam_id', $examId)
+            ->where('subject_id', $subjectId)
+            ->where('status', '<>', ExamSessionStatus::Cancelled->value)
+            ->orderBy('id')
+            ->first(['id', 'status']);
+        if ($session === null) {
+            return ['session_id' => null, 'session_status' => null, 'seat_id' => null];
+        }
+        $seat = DB::table(SchemaHelper::qualified('exams', 'exam_enrollments'))
+            ->where('school_id', $schoolId)
+            ->where('exam_session_id', $session->id)
+            ->where('enrollment_id', $enrollmentId)
+            ->whereIn('status', $this->activeSeats())
+            ->value('id');
+
+        return [
+            'session_id' => (int) $session->id,
+            'session_status' => (int) $session->status,
+            'seat_id' => $seat !== null ? (int) $seat : null,
+        ];
+    }
+
     /**
      * @return list<int>
      */

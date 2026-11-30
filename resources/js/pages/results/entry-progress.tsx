@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { UserX } from "lucide-react";
 import {
     AttendanceTable,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -13,6 +12,7 @@ import {
 } from "@/components/attendance/attendance-chrome";
 import {
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
@@ -165,12 +165,20 @@ function EntryProgressContent({
 
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-entry-progress-selection",
                 selection.targets,
                 viewer.open,
-                null,
-                { editTitle: c.readOnly },
+                {
+                    inline: {
+                        active: false,
+                        start: null,
+                        save: () => undefined,
+                        cancel: () => undefined,
+                    },
+                    modify: null,
+                    readOnlyTitle: t().results.editing.progressReadOnly,
+                },
             ),
             {
                 id: "results-entry-progress-view",

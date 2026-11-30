@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import {
     AttendanceTable,
     AttendanceWindow,
-    selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -18,7 +17,9 @@ import {
     RegistryTextField,
 } from "@/components/organization/registry-sheet";
 import {
+    ResultsCellSelect,
     ResultsPage,
+    resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
@@ -123,6 +124,9 @@ function TeacherPermissionsContent({
     const [edit, setEdit] = useState<{ ids: number[]; form: Setting } | null>(
         null,
     );
+    // «تحرير»: each selected teacher's own mode, chosen in the «الصلاحية» cell.
+    const [inline, setInline] = useState<Record<number, TeacherMode | "">>({});
+    const inlineOn = Object.keys(inline).length > 0;
     const settingOf = (id: number) => settings[id] ?? EMPTY;
     const modeLabel = (mode: TeacherMode) =>
         ({
@@ -184,9 +188,38 @@ function TeacherPermissionsContent({
                         ? 2
                         : 1;
             },
+            text: (row) => {
+                const setting = settingOf(row.id);
+                const mode = setting.mode || DEPARTMENT_MODE;
+
+                return setting.mode === ""
+                    ? `${modeLabel(mode)} · ${p.asDepartment}`
+                    : modeLabel(mode);
+            },
             cell: (row) => {
                 const setting = settingOf(row.id);
                 const mode = setting.mode || DEPARTMENT_MODE;
+                if (row.id in inline) {
+                    return (
+                        <ResultsCellSelect
+                            label={`${p.access}: ${row.name}`}
+                            value={inline[row.id]}
+                            options={[
+                                { value: "", label: p.asDepartment },
+                                ...MODES.map((one) => ({
+                                    value: one,
+                                    label: modeLabel(one),
+                                })),
+                            ]}
+                            onChange={(value) =>
+                                setInline((now) => ({
+                                    ...now,
+                                    [row.id]: value as TeacherMode | "",
+                                }))
+                            }
+                        />
+                    );
+                }
 
                 return setting.mode === ""
                     ? `${modeLabel(mode)} · ${p.asDepartment}`
@@ -270,15 +303,48 @@ function TeacherPermissionsContent({
         showSuccess(p.saved);
     };
 
+    const startInline = (targets: TeacherRow[]) =>
+        setInline(
+            Object.fromEntries(
+                targets.map((row) => [row.id, settingOf(row.id).mode]),
+            ),
+        );
+    const saveInline = () => {
+        const changed = Object.entries(inline).filter(
+            ([id, mode]) => settingOf(Number(id)).mode !== mode,
+        );
+        setInline({});
+        if (changed.length === 0) {
+            showInfo(t().results.editing.nothingChanged);
+
+            return;
+        }
+        setSettings((now) => {
+            const next = { ...now };
+            for (const [id, mode] of changed) {
+                next[Number(id)] = { ...(now[Number(id)] ?? EMPTY), mode };
+            }
+
+            return next;
+        });
+        showSuccess(p.saved);
+    };
+
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
-            selectionGroup(
+            resultsSelectionGroup(
                 "results-teacher-permissions-selection",
                 selection.targets,
                 viewer.open,
-                canView ? openEdit : null,
                 {
-                    editLabel: p.access,
+                    inline: {
+                        active: inlineOn,
+                        start: canView ? startInline : null,
+                        save: saveInline,
+                        cancel: () => setInline({}),
+                    },
+                    modify: canView ? openEdit : null,
+                    readOnlyTitle: p.noPermission,
                 },
             ),
             {
@@ -308,7 +374,7 @@ function TeacherPermissionsContent({
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [selection.targets, settings, canView],
+        [selection.targets, settings, canView, inline],
     );
     useResultsEditRibbon("permissions", editGroups);
 
@@ -376,7 +442,11 @@ function TeacherPermissionsContent({
                 emptyText={teachers.length === 0 ? p.noTeachers : p.noneInView}
                 selection={selection}
                 onOpen={(row) =>
-                    canView ? openEdit([row]) : viewer.open([row])
+                    inlineOn
+                        ? undefined
+                        : canView
+                          ? openEdit([row])
+                          : viewer.open([row])
                 }
             />
 
