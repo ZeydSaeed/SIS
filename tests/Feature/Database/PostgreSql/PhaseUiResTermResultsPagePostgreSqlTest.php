@@ -219,6 +219,29 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
     }
 
     #[Test]
+    public function the_academic_reports_page_sends_the_structure_without_marks_or_names(): void
+    {
+        $this->get('/results/reports')->assertRedirect('/login');
+
+        $schoolId = $this->createSchool('SCH-RES-RP', 'Results reports');
+        $this->createAcademicYear();
+        $this->actingAsResultsViewerForSchool($schoolId);
+
+        // «التقارير الأكاديمية» (2026-11-30): classes, sections, counts; no teachers without `viewTeachers`; no marks, no students.
+        $this->get('/results/reports')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->component('results/reports')
+                ->has('stages')
+                ->where('teachers', [])
+                ->where('can_view_teachers', false)
+                ->has('generated_at')
+                ->missing('students')
+                ->missing('marks')
+                ->missing('results'));
+    }
+
+    #[Test]
     public function the_teacher_permissions_page_lists_the_schools_teachers_only_to_who_may_view_them(): void
     {
         $this->get('/results/teacher-permissions')->assertRedirect('/login');

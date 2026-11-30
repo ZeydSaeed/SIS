@@ -229,65 +229,10 @@ final class ResultsPageController extends Controller
         $academicYearId = $this->academicYears->resolve($requestedYear);
         $canViewTeachers = $user->can('viewTeachers');
 
-        $stages = [];
-        if ($academicYearId !== null) {
-            $classes = $structure->handle(new GetClassStructureQuery($schoolId, $academicYearId));
-
-            $names = [];
-            $assignments = [];
-            if ($canViewTeachers) {
-                $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
-                foreach ($result->teachers as $teacher) {
-                    $names[$teacher['id']] = $teacher['full_name'];
-                }
-                foreach ($result->assignmentsByTeacher as $rows) {
-                    foreach ($rows as $row) {
-                        // The main teacher only (role 1); an assistant does not enter the marks.
-                        if ($row['role'] === 1 && $row['class_id'] !== null) {
-                            $assignments[$row['class_id']][] = $row;
-                        }
-                    }
-                }
-            }
-
-            foreach ($classes->classes as $class) {
-                if ($class->status !== 1) {
-                    continue;
-                }
-                $sections = [];
-                foreach ($classes->sectionsByClass[$class->id] ?? [] as $section) {
-                    if ($section->status === 1) {
-                        $sections[] = [
-                            'id' => $section->id,
-                            'name' => $section->name,
-                            'students' => $classes->enrolledBySection[$section->id] ?? 0,
-                        ];
-                    }
-                }
-                usort($sections, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
-
-                $subjects = [];
-                foreach ($assignments[$class->id] ?? [] as $row) {
-                    $subject = $subjects[$row['subject_id']] ?? ['id' => $row['subject_id'], 'name' => $row['subject_name'], 'teachers' => []];
-                    $teacher = $names[$row['teacher_id']] ?? null;
-                    // An assignment without a section covers every section of the class.
-                    foreach ($row['section_id'] !== null ? [$row['section_id']] : array_column($sections, 'id') as $sectionId) {
-                        $subject['teachers'][(string) $sectionId] ??= $teacher;
-                    }
-                    $subjects[$row['subject_id']] = $subject;
-                }
-                usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
-
-                $stages[] = [
-                    'id' => $class->id,
-                    'name' => $class->name,
-                    'grade_level_id' => $class->gradeLevelId,
-                    'sections' => $sections,
-                    'subjects' => array_values($subjects),
-                ];
-            }
-            usort($stages, static fn (array $a, array $b): int => [$a['grade_level_id'], $a['id']] <=> [$b['grade_level_id'], $b['id']]);
-        }
+        $progress = $academicYearId !== null
+            ? $this->schoolProgress($schoolId, $academicYearId, $canViewTeachers, $structure, $roster)
+            : ['stages' => [], 'teachers' => []];
+        $stages = $progress['stages'];
 
         return Inertia::render('results/entry-progress', [
             'stages' => $stages,
@@ -387,6 +332,127 @@ final class ResultsPageController extends Controller
             'subjects' => array_values($subjects),
             'students' => $students,
             'can_view_students' => $canViewStudents,
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
+    }
+
+    /**
+     * The year's active classes with their active sections (active enrollments each) and, for a user who may view
+     * the teachers, each subject taught in the class with its main teacher per section (role 1; an assignment without
+     * a section covers every section), plus every teacher of the year with their subject sections. Two existing
+     * queries (the class structure, the teachers' roster), no N+1; marks are not read.
+     *
+     * @return array{stages: list<array<string, mixed>>, teachers: list<array{id: int, name: string, active: bool, subject_sections: int}>}
+     */
+    private function schoolProgress(
+        int $schoolId,
+        int $academicYearId,
+        bool $withTeachers,
+        GetClassStructureHandler $structure,
+        GetTeacherRosterHandler $roster,
+    ): array {
+        $classes = $structure->handle(new GetClassStructureQuery($schoolId, $academicYearId));
+
+        $names = [];
+        $assignments = [];
+        $teachers = [];
+        if ($withTeachers) {
+            $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
+            foreach ($result->teachers as $teacher) {
+                $names[$teacher['id']] = $teacher['full_name'];
+            }
+            foreach ($result->assignmentsByTeacher as $rows) {
+                foreach ($rows as $row) {
+                    // The main teacher only (role 1); an assistant does not enter the marks.
+                    if ($row['role'] === 1 && $row['class_id'] !== null) {
+                        $assignments[$row['class_id']][] = $row;
+                    }
+                }
+            }
+            foreach ($result->teachers as $teacher) {
+                $teachers[$teacher['id']] = [
+                    'id' => $teacher['id'],
+                    'name' => $teacher['full_name'],
+                    'active' => $teacher['status'] === 1,
+                    'subject_sections' => 0,
+                ];
+            }
+        }
+
+        $stages = [];
+        foreach ($classes->classes as $class) {
+            if ($class->status !== 1) {
+                continue;
+            }
+            $sections = [];
+            foreach ($classes->sectionsByClass[$class->id] ?? [] as $section) {
+                if ($section->status === 1) {
+                    $sections[] = [
+                        'id' => $section->id,
+                        'name' => $section->name,
+                        'students' => $classes->enrolledBySection[$section->id] ?? 0,
+                    ];
+                }
+            }
+            usort($sections, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+            $subjects = [];
+            foreach ($assignments[$class->id] ?? [] as $row) {
+                $subject = $subjects[$row['subject_id']] ?? ['id' => $row['subject_id'], 'name' => $row['subject_name'], 'teachers' => []];
+                $teacher = $names[$row['teacher_id']] ?? null;
+                // An assignment without a section covers every section of the class.
+                foreach ($row['section_id'] !== null ? [$row['section_id']] : array_column($sections, 'id') as $sectionId) {
+                    if (! isset($subject['teachers'][(string) $sectionId]) && isset($teachers[$row['teacher_id']])) {
+                        $teachers[$row['teacher_id']]['subject_sections']++;
+                    }
+                    $subject['teachers'][(string) $sectionId] ??= $teacher;
+                }
+                $subjects[$row['subject_id']] = $subject;
+            }
+            usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+            $stages[] = [
+                'id' => $class->id,
+                'name' => $class->name,
+                'grade_level_id' => $class->gradeLevelId,
+                'sections' => $sections,
+                'subjects' => array_values($subjects),
+            ];
+        }
+        usort($stages, static fn (array $a, array $b): int => [$a['grade_level_id'], $a['id']] <=> [$b['grade_level_id'], $b['id']]);
+
+        return ['stages' => $stages, 'teachers' => array_values($teachers)];
+    }
+
+    /**
+     * «التقارير الأكاديمية» (owner's request, 2026-11-30): the cyber_security academic reports in SIS — eight tabs
+     * (summary, results, subjects, teachers, students' sign-ins, appeals, marks' history, recommendations). As on
+     * «نسب إنجاز إدخال الدرجات» (the owner's choice for these pages): the structure, the teachers and the counts are
+     * read, marks are not, so every result figure is empty; no student is named. Teachers only for who may view them.
+     */
+    public function reports(
+        Request $request,
+        GetClassStructureHandler $structure,
+        GetTeacherRosterHandler $roster,
+    ): Response {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+
+        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+        $canViewTeachers = $user->can('viewTeachers');
+
+        $progress = $academicYearId !== null
+            ? $this->schoolProgress($schoolId, $academicYearId, $canViewTeachers, $structure, $roster)
+            : ['stages' => [], 'teachers' => []];
+
+        return Inertia::render('results/reports', [
+            'stages' => $progress['stages'],
+            'teachers' => $progress['teachers'],
+            'can_view_teachers' => $canViewTeachers,
+            'generated_at' => now()->toIso8601String(),
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }
