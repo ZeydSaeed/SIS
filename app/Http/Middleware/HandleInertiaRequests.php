@@ -59,6 +59,10 @@ class HandleInertiaRequests extends Middleware
             'attendanceShell' => fn () => $request->is('attendance', 'attendance/*') ? app(\App\Http\Support\AttendanceShellData::class)->build($request) : null,
             // Leave pages: the side calendar + day card + leave-rate card share one server payload.
             'leaveShell' => fn () => $request->is('leave', 'leave/*') ? app(\App\Http\Support\LeaveShellData::class)->build($request) : null,
+            // «النتائج» sub-pages (2026-11-30): the attendance layout — day card + calendar + results summary, and the rail.
+            'resultsShell' => fn () => $request->is('results/entry-window', 'results/links', 'results/teacher-access', 'results/student-view', 'results/teacher-permissions', 'results/appeals', 'results/card-settings', 'results/teacher-view', 'results/entry-progress', 'results/sheet', 'results/reports')
+                ? app(\App\Http\Support\ResultsShellData::class)->build($request)
+                : null,
             // EXAMIS U-02: the «نتائجي» sidebar entry only for viewers the portal results gate admits (the page re-checks).
             // R-09: a portal-only account (student / guardian) sees no staff modules in the sidebar.
             'portalNav' => fn () => [

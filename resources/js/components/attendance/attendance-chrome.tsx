@@ -221,7 +221,7 @@ export function useAttendanceZoom(): number {
     );
 }
 
-function zoomGroup(zoom: number): PageRibbonGroup {
+export function zoomGroup(zoom: number): PageRibbonGroup {
     const c = t().attendanceSystem.chrome;
     const index = ZOOM_STEPS.indexOf(zoom);
 
@@ -265,7 +265,7 @@ function zoomGroup(zoom: number): PageRibbonGroup {
  * Same order as the other pages: «عرض» / «تحرير» first, then the page's actions — the «المحدد» commands open the
  * page's actions group (one group «الإجراءات»).
  */
-function orderedGroups(groups: PageRibbonGroup[]): PageRibbonGroup[] {
+export function orderedGroups(groups: PageRibbonGroup[]): PageRibbonGroup[] {
     const c = t().attendanceSystem.chrome;
     const selection = groups.find((g) => g.id.endsWith('-selection'));
     if (selection === undefined) {

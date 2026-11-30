@@ -3139,6 +3139,36 @@ export const ar = {
             current: 'الطالب',
         },
         // «النتائج» overview (2026-11-28): the cyber_security control panel's items, laid out like «المناهج»; no data.
+        // The «النتائج» settings pages as «إعدادات الحضور» (2026-11-30): the shared settings table and its window.
+        settingsTable: {
+            group: 'المجموعة',
+            groups: 'المجموعات',
+            allGroups: 'كل المجموعات',
+            setting: 'الإعداد',
+            value: 'القيمة',
+            unit: 'الوحدة',
+            yes: 'نعم',
+            no: 'لا',
+            yesNo: 'نعم / لا',
+            choice: 'اختيار',
+            date: 'تاريخ',
+            fact: 'معلومة',
+            save: 'حفظ',
+            required: 'هذا الحقل مطلوب.',
+            outOfRange: 'القيمة بين :min و:max.',
+            invalid: 'راجع القيم',
+            factsOnly: 'هذه الصفوف معلومات للعرض فقط.',
+            notStored: 'تُحفظ هذه الإعدادات في الصفحة فقط، ولا تُخزَّن في النظام بعد.',
+        },
+        // The «النتائج» sub-pages' side panel (2026-11-30, the attendance layout): the results summary card.
+        shell: {
+            side: 'اليوم وملخص النتائج',
+            summary: 'ملخص النتائج',
+            published: 'الشعب المنشورة',
+            classes: 'الصفوف',
+            sections: 'الشعب',
+            students: 'الطلاب',
+        },
         board: {
             entry: 'إدخال الدرجات',
             entrySubtitle: 'إعلان النتائج للطلبة',
@@ -3232,6 +3262,8 @@ export const ar = {
             copyAll: 'نسخ كل الروابط',
             open: 'فتح',
             ribbonLinks: 'الروابط',
+            address: 'العنوان',
+            opens: 'ما يفتحه',
             ribbonActions: 'إجراءات',
         },
         // «صلاحيات المدرسين» page (2026-11-29): the cyber_security «?tab=teachers» page in SIS (its wording).
@@ -3318,6 +3350,8 @@ export const ar = {
             clearAll: 'إلغاء التحديد',
             ribbonAccess: 'دخول الطلاب',
             ribbonSees: 'ما يراه الطالب',
+            shown: 'يظهر',
+            hidden: 'لا يظهر',
             ribbonActions: 'إجراءات',
         },
         // «الصلاحيات الفردية لمدرس» page (2026-11-29): the cyber_security «?tab=permissions» page in SIS (its wording).
@@ -3385,6 +3419,10 @@ export const ar = {
             ribbonView: 'عرض',
             ribbonActions: 'إجراءات',
             noneInView: 'لا يوجد مدرسون في هذا العرض.',
+            state: 'الحالة',
+            active: 'نشط',
+            apart: 'شعب بإعداد خاص',
+            subjectSections: 'شعب المواد',
         },
         // «اعتراضات الطلاب» page (2026-11-29): the cyber_security «?tab=appeals» page in SIS (its wording).
         appeals: {
@@ -3526,6 +3564,8 @@ export const ar = {
             clearAll: 'إلغاء التحديد',
             ribbonAccess: 'الاطلاع',
             ribbonSees: 'ما يرونه',
+            shown: 'يظهر',
+            hidden: 'لا يظهر',
             ribbonActions: 'إجراءات',
         },
         // «نسب إنجاز إدخال الدرجات» page (2026-11-29): the cyber_security «?tab=subjects» page in SIS (its wording).
@@ -3551,6 +3591,8 @@ export const ar = {
             collapseAll: 'طي الكل',
             ribbonView: 'عرض',
             ribbonClasses: 'الصفوف',
+            studentsHead: 'الطلاب',
+            enteredHead: 'الدرجات المُدخلة',
             ribbonActions: 'إجراءات',
         },
         // «النتائج» page (2026-11-29): the cyber_security results page in SIS (its wording).
@@ -3681,6 +3723,9 @@ export const ar = {
             refresh: 'تحديث الأرقام',
             refreshed: 'حُدّثت الأرقام.',
             ribbonTabs: 'التقارير',
+            item: 'المؤشر',
+            valueHead: 'القيمة',
+            level: 'المستوى',
             ribbonActions: 'إجراءات',
         },
         title: 'النتائج الرسمية للفصل',

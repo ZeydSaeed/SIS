@@ -1,26 +1,26 @@
-import { Head } from "@inertiajs/react";
 import {
-    Check,
     ClipboardCopy,
     Copy,
     ExternalLink,
     GraduationCap,
-    Link2,
     ShieldCheck,
     UserCog,
     type LucideIcon,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
-import { usePageError } from "@/components/sis/page-error-context";
-import { sisListPageClass } from "@/components/sis/page-theme";
+import { useMemo } from "react";
 import {
-    useRegisterPageRibbon,
-    type PageRibbonCommand,
-    type PageRibbonGroup,
-} from "@/components/sis/page-ribbon-context";
-import { useRegisterPageTitlebarHome } from "@/components/sis/page-titlebar-home-context";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+    AttendanceTable,
+    selectionGroup,
+    useAttendanceSelection,
+    useRowViewer,
+    type AttendanceColumn,
+} from "@/components/attendance/attendance-chrome";
+import {
+    ResultsPage,
+    useResultsEditRibbon,
+} from "@/components/results/results-chrome";
+import { usePageError } from "@/components/sis/page-error-context";
+import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
 import AppLayout from "@/layouts/app-layout";
 import { t } from "@/i18n";
 import type { BreadcrumbItem } from "@/types";
@@ -31,41 +31,15 @@ type Props = {
     links: Record<LinkKey, string>;
 };
 
-/**
- * The three links, in the cyber_security page's order. Each has its own colour (owner's request, 2026-11-29): the
- * icon in the strong shade, its field framed in it on a light wash of the same hue.
- */
-const ORDER: Array<{
+type Row = {
+    id: number;
     key: LinkKey;
+    label: string;
+    hint: string;
+    href: string;
     icon: LucideIcon;
-    color: string;
-    wash: string;
-}> = [
-    {
-        key: "teacher",
-        icon: UserCog,
-        color: "hsl(212 70% 42%)",
-        wash: "hsl(212 80% 96%)",
-    },
-    {
-        key: "student",
-        icon: GraduationCap,
-        color: "hsl(145 55% 32%)",
-        wash: "hsl(145 55% 95%)",
-    },
-    {
-        key: "admin",
-        icon: ShieldCheck,
-        color: "hsl(28 85% 42%)",
-        wash: "hsl(32 90% 95%)",
-    },
-];
-
-/** One colour for every «نسخ» (the system's navy chrome) and one for every «فتح» (steel). */
-const COPY_BUTTON =
-    "border-transparent bg-[color:var(--sis-curriculum-chrome,#17345c)] text-white hover:bg-[color:var(--sis-curriculum-chrome,#17345c)]/90 hover:text-white";
-const OPEN_BUTTON =
-    "border-transparent bg-[color:var(--sis-steel)] text-white hover:bg-[color:var(--sis-steel)]/90 hover:text-white";
+    tone: number;
+};
 
 /**
  * Copies a text. The clipboard API needs a secure page (https or localhost); on a plain http host (sis.test) it is
@@ -100,9 +74,8 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /**
- * «روابط الدخول للمدرسين والطلاب» (owner's request, 2026-11-29): the cyber_security «?tab=links» page in SIS — the
- * link for the teachers, the students and the administration, each ready to copy. In the system's style, with the
- * ribbon: «الصفحة الرئيسية» opens a link, «تحرير» copies one or all of them.
+ * «روابط الدخول للمدرسين والطلاب» (owner's request, 2026-11-29; the attendance layout since 2026-11-30): the three
+ * sign-in links as rows of the shared table — «المحدد» views, copies or opens them; «نسخ كل الروابط» copies the three.
  */
 export default function ResultsLinks(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
@@ -110,7 +83,6 @@ export default function ResultsLinks(props: Props) {
         { title: t().results.links.title, href: "/results/links" },
     ];
 
-    // Inner component: the ribbon and the title bar live inside AppLayout.
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <LinksContent {...props} />
@@ -120,208 +92,157 @@ export default function ResultsLinks(props: Props) {
 
 function LinksContent({ links }: Props) {
     const l = t().results.links;
+    const c = t().attendanceSystem.chrome;
     const { showSuccess, showError } = usePageError();
-    const [copied, setCopied] = useState<LinkKey | null>(null);
-    useRegisterPageTitlebarHome(
-        useMemo(() => ({ href: "/results", ariaLabel: t().overview.back }), []),
+    const rows: Row[] = useMemo(
+        () => [
+            {
+                id: 1,
+                key: "teacher",
+                label: l.teacher,
+                hint: l.teacherHint,
+                href: links.teacher,
+                icon: UserCog,
+                tone: 3,
+            },
+            {
+                id: 2,
+                key: "student",
+                label: l.student,
+                hint: l.studentHint,
+                href: links.student,
+                icon: GraduationCap,
+                tone: 1,
+            },
+            {
+                id: 3,
+                key: "admin",
+                label: l.admin,
+                hint: l.adminHint,
+                href: links.admin,
+                icon: ShieldCheck,
+                tone: 5,
+            },
+        ],
+        [l, links],
+    );
+    const selection = useAttendanceSelection(
+        rows,
+        (row) => row.id,
+        "results-links",
     );
 
-    const labelOf = useCallback(
-        (key: LinkKey) =>
-            ({ teacher: l.teacher, student: l.student, admin: l.admin })[key],
-        [l],
-    );
-    const hintOf = (key: LinkKey) =>
-        ({
-            teacher: l.teacherHint,
-            student: l.studentHint,
-            admin: l.adminHint,
-        })[key];
-
-    const copyOne = useCallback(
-        async (key: LinkKey) => {
-            if (await copyText(links[key])) {
-                setCopied(key);
-                window.setTimeout(
-                    () => setCopied((now) => (now === key ? null : now)),
-                    2000,
-                );
-                showSuccess(l.copiedMessage);
-            } else {
-                showError(l.copyFailed);
-            }
-        },
-        [l, links, showError, showSuccess],
-    );
-    const copyAll = useCallback(async () => {
-        const text = ORDER.map(
-            ({ key }) => `${labelOf(key)}: ${links[key]}`,
-        ).join("\n");
+    const copy = async (targets: Row[]) => {
+        const text =
+            targets.length === 1
+                ? targets[0].href
+                : targets.map((row) => `${row.label}: ${row.href}`).join("\n");
         if (await copyText(text)) {
-            showSuccess(l.copiedAll);
+            showSuccess(
+                targets.length === rows.length ? l.copiedAll : l.copiedMessage,
+            );
         } else {
             showError(l.copyFailed);
         }
-    }, [l, labelOf, links, showError, showSuccess]);
+    };
 
-    // «الصفحة الرئيسية»: open each link in a new tab.
-    const homeGroups = useMemo(
-        (): PageRibbonGroup[] => [
-            {
-                id: "links",
-                label: l.ribbonLinks,
-                commands: ORDER.map(({ key, icon }): PageRibbonCommand => ({
-                    id: `open-${key}`,
-                    label: labelOf(key),
-                    title: `${l.open}: ${links[key]}`,
-                    icon,
-                    iconTone: "sky",
-                    onSelect: () => {
-                        window.open(links[key], "_blank", "noopener");
-                    },
-                })),
-            },
-        ],
-        [l, labelOf, links],
-    );
-    useRegisterPageRibbon("home", homeGroups);
+    const columns: AttendanceColumn<Row>[] = [
+        {
+            id: "link",
+            header: l.ribbonLinks,
+            kind: "status",
+            tone: (row) => row.tone,
+            cell: (row) => (
+                <span className="inline-flex items-center gap-1">
+                    <row.icon className="size-3.5 shrink-0" aria-hidden />
+                    {row.label}
+                </span>
+            ),
+            text: (row) => row.label,
+        },
+        {
+            id: "href",
+            header: l.address,
+            kind: "name",
+            cell: (row) => <span dir="ltr">{row.href}</span>,
+            text: (row) => row.href,
+        },
+        { id: "hint", header: l.opens, kind: "text", cell: (row) => row.hint },
+    ];
+    const viewer = useRowViewer(columns, (row) => row.label);
 
-    // «تحرير»: copy one link, or all three.
     const editGroups = useMemo(
         (): PageRibbonGroup[] => [
+            selectionGroup(
+                "results-links-selection",
+                selection.targets,
+                viewer.open,
+                null,
+                {
+                    editTitle: c.readOnly,
+                    extra: [
+                        {
+                            id: "results-links-copy",
+                            label: l.copy,
+                            icon: Copy,
+                            iconTone: "education",
+                            disabled: selection.targets.length === 0,
+                            title:
+                                selection.targets.length === 0
+                                    ? c.needsSelection
+                                    : l.copy,
+                            onSelect: () => void copy(selection.targets),
+                        },
+                        {
+                            id: "results-links-open",
+                            label: l.open,
+                            icon: ExternalLink,
+                            iconTone: "sky",
+                            disabled: selection.targets.length === 0,
+                            title:
+                                selection.targets.length === 0
+                                    ? c.needsSelection
+                                    : l.open,
+                            onSelect: () =>
+                                selection.targets.forEach((row) =>
+                                    window.open(row.href, "_blank", "noopener"),
+                                ),
+                        },
+                    ],
+                },
+            ),
             {
-                id: "actions",
-                label: l.ribbonActions,
+                id: "results-links-actions",
+                label: c.actions,
                 commands: [
-                    ...ORDER.map(({ key }): PageRibbonCommand => ({
-                        id: `copy-${key}`,
-                        label: labelOf(key),
-                        title: `${l.copy}: ${labelOf(key)}`,
-                        icon: Copy,
-                        iconTone: "education",
-                        onSelect: () => void copyOne(key),
-                    })),
                     {
-                        id: "copy-all",
+                        id: "results-links-copy-all",
                         label: l.copyAll,
                         icon: ClipboardCopy,
                         iconTone: "authority",
-                        onSelect: () => void copyAll(),
+                        onSelect: () => void copy(rows),
                     },
                 ],
             },
         ],
-        [copyAll, copyOne, l, labelOf],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [selection.targets, rows],
     );
-    useRegisterPageRibbon("edit", editGroups);
+    useResultsEditRibbon("links", editGroups);
 
     return (
-        <>
-            <Head title={l.title} />
-            <div
-                className={`${sisListPageClass({ enrollments: false, extra: "sis-scroll-y-thin" })} gap-4 p-4`}
-                dir="rtl"
-                lang="ar"
-            >
-                <h1 className="sr-only">{l.title}</h1>
-
-                <section className="flex flex-wrap items-center gap-3 rounded-md border border-[color:var(--sis-powder-blue)] bg-white p-3">
-                    <Link2
-                        className="size-5 text-[color:var(--sis-steel)]"
-                        aria-hidden
-                    />
-                    <div className="flex-1">
-                        <h2 className="text-lg font-semibold">{l.title}</h2>
-                        <p className="text-sm">{l.lead}</p>
-                    </div>
-                </section>
-
-                {/* One link per line, stacked, on the page's right (the RTL start) — owner's request, 2026-11-29. */}
-                <section className="flex flex-col items-start gap-4 rounded-md border border-[color:var(--sis-powder-blue)] bg-white p-3">
-                    {ORDER.map(({ key, icon: Icon, color, wash }) => {
-                        const id = `results-link-${key}`;
-                        const done = copied === key;
-
-                        return (
-                            <div
-                                key={key}
-                                className="flex w-full max-w-3xl flex-col gap-1"
-                            >
-                                <div className="flex w-full items-center gap-2">
-                                    <label
-                                        htmlFor={id}
-                                        className="flex w-40 shrink-0 items-center gap-2 text-sm font-semibold"
-                                        style={{ color }}
-                                    >
-                                        <Icon
-                                            className="size-5 shrink-0"
-                                            style={{ color }}
-                                            aria-hidden
-                                        />
-                                        {labelOf(key)}
-                                    </label>
-                                    <Input
-                                        id={id}
-                                        readOnly
-                                        value={links[key]}
-                                        dir="ltr"
-                                        className="flex-1 font-medium"
-                                        style={{
-                                            borderColor: color,
-                                            backgroundColor: wash,
-                                            color,
-                                        }}
-                                        onFocus={(event) =>
-                                            event.currentTarget.select()
-                                        }
-                                        data-test={id}
-                                    />
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className={COPY_BUTTON}
-                                        onClick={() => void copyOne(key)}
-                                    >
-                                        {done ? (
-                                            <Check
-                                                className="size-4"
-                                                aria-hidden
-                                            />
-                                        ) : (
-                                            <Copy
-                                                className="size-4"
-                                                aria-hidden
-                                            />
-                                        )}
-                                        {done ? l.copied : l.copy}
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        className={OPEN_BUTTON}
-                                    >
-                                        <a
-                                            href={links[key]}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            aria-label={`${l.open}: ${labelOf(key)}`}
-                                            title={l.open}
-                                        >
-                                            <ExternalLink
-                                                className="size-4"
-                                                aria-hidden
-                                            />
-                                        </a>
-                                    </Button>
-                                </div>
-                                <p className="ps-42 text-sm text-[color:var(--sis-steel)]">
-                                    {hintOf(key)}
-                                </p>
-                            </div>
-                        );
-                    })}
-                </section>
-            </div>
-        </>
+        <ResultsPage title={l.title} current="links">
+            <AttendanceTable
+                caption={l.title}
+                storageKey="results-links"
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={columns}
+                emptyText="—"
+                selection={selection}
+                onOpen={(row) => viewer.open([row])}
+            />
+            {viewer.element}
+        </ResultsPage>
     );
 }

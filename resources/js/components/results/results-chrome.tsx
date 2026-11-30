@@ -1,0 +1,354 @@
+import { Head, router, usePage } from "@inertiajs/react";
+import {
+    ChartPie,
+    ClipboardPen,
+    Eye,
+    FileChartColumn,
+    FileCog,
+    GraduationCap,
+    Layers,
+    Link2,
+    MessageCircleQuestion,
+    Percent,
+    Rows3,
+    ScrollText,
+    ShieldCheck,
+    UserCog,
+    UsersRound,
+    type LucideIcon,
+} from "lucide-react";
+import { useMemo, type ReactNode } from "react";
+import {
+    orderedGroups,
+    useAttendanceZoom,
+    zoomGroup,
+} from "@/components/attendance/attendance-chrome";
+import {
+    DaySideFrame,
+    type DayTotalRow,
+} from "@/components/attendance/day-board";
+import type { IconTone } from "@/components/attendance/attendance-chrome";
+import { sisListPageClass } from "@/components/sis/page-theme";
+import {
+    useRegisterPageRibbon,
+    type PageRibbonCommand,
+    type PageRibbonGroup,
+} from "@/components/sis/page-ribbon-context";
+import { useRegisterPageTitlebarHome } from "@/components/sis/page-titlebar-home-context";
+import {
+    SideStrip,
+    useRailTitlebarToggle,
+    useShellPanels,
+} from "@/components/sis/shell-panels";
+import { t } from "@/i18n";
+
+/** The «النتائج» sections, in the board's order (/results), each with its own icon and colour. */
+export type ResultsSection =
+    | "entry"
+    | "links"
+    | "teachers"
+    | "students"
+    | "permissions"
+    | "appeals"
+    | "card"
+    | "teacher-view"
+    | "subjects"
+    | "results"
+    | "reports";
+
+const SECTIONS: Array<{
+    key: ResultsSection;
+    href: string;
+    icon: LucideIcon;
+    tone: IconTone;
+}> = [
+    {
+        key: "entry",
+        href: "/results/entry-window",
+        icon: ClipboardPen,
+        tone: "ok",
+    },
+    { key: "links", href: "/results/links", icon: Link2, tone: "education" },
+    {
+        key: "teachers",
+        href: "/results/teacher-access",
+        icon: UserCog,
+        tone: "amber",
+    },
+    {
+        key: "students",
+        href: "/results/student-view",
+        icon: GraduationCap,
+        tone: "sky",
+    },
+    {
+        key: "permissions",
+        href: "/results/teacher-permissions",
+        icon: ShieldCheck,
+        tone: "rose",
+    },
+    {
+        key: "appeals",
+        href: "/results/appeals",
+        icon: MessageCircleQuestion,
+        tone: "growth",
+    },
+    {
+        key: "card",
+        href: "/results/card-settings",
+        icon: FileCog,
+        tone: "authority",
+    },
+    {
+        key: "teacher-view",
+        href: "/results/teacher-view",
+        icon: Eye,
+        tone: "warning",
+    },
+    {
+        key: "subjects",
+        href: "/results/entry-progress",
+        icon: ChartPie,
+        tone: "forest",
+    },
+    {
+        key: "results",
+        href: "/results/sheet",
+        icon: ScrollText,
+        tone: "danger",
+    },
+    {
+        key: "reports",
+        href: "/results/reports",
+        icon: FileChartColumn,
+        tone: "steel",
+    },
+];
+
+type ResultsShell = {
+    date: string;
+    today: string;
+    weekday: number;
+    totals: {
+        classes: number;
+        sections: number;
+        students: number;
+        published: number;
+    };
+    counts: Partial<Record<ResultsSection, number>>;
+};
+
+/** The section's label: the board's wording. */
+export function sectionLabel(key: ResultsSection): string {
+    const b = t().results.board;
+
+    return {
+        entry: b.entry,
+        links: b.links,
+        teachers: b.teachers,
+        students: b.students,
+        permissions: b.permissions,
+        appeals: b.appeals,
+        card: b.card,
+        "teacher-view": b.teacherView,
+        subjects: b.subjects,
+        results: b.results,
+        reports: b.reports,
+    }[key];
+}
+
+/** The rail of the «النتائج» sections — the attendance rail (same markup and classes). */
+function ResultsRail({ current }: { current: ResultsSection }) {
+    const collapsed = useShellPanels().isHidden("rail");
+    useRailTitlebarToggle();
+    const counts =
+        usePage<{ resultsShell?: ResultsShell | null }>().props.resultsShell
+            ?.counts ?? {};
+
+    return (
+        <nav
+            className={`sis-att-board__rail sis-rail-card${collapsed ? " sis-att-board__rail--collapsed" : ""}`}
+            aria-label={t().modules.results}
+        >
+            <div className="sis-rail-card__list">
+                {SECTIONS.map((item) => {
+                    const label = sectionLabel(item.key);
+                    const count = counts[item.key] ?? 0;
+
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            className="sis-rail-row"
+                            title={`${label}: ${count}`}
+                            aria-current={
+                                item.key === current ? "page" : undefined
+                            }
+                            onClick={() =>
+                                item.key !== current && router.visit(item.href)
+                            }
+                        >
+                            <item.icon
+                                className={`sis-att-tone sis-att-tone--${item.tone} size-4 shrink-0`}
+                                aria-hidden
+                            />
+                            <span className="sis-rail-row__label">{label}</span>
+                            <span
+                                className="sis-rail-row__count"
+                                dir="ltr"
+                                aria-label={`${label}: ${count}`}
+                            >
+                                {count > 999 ? "999+" : count}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+        </nav>
+    );
+}
+
+/** The totals card: the year's results summary (sections published, classes, sections, students). */
+function resultsRows(totals: ResultsShell["totals"]): DayTotalRow[] {
+    const s = t().results.shell;
+
+    return [
+        {
+            id: "published",
+            label: s.published,
+            value: `${totals.published} / ${totals.sections}`,
+            icon: Percent,
+            tone: "ok",
+            main: true,
+        },
+        {
+            id: "classes",
+            label: s.classes,
+            value: totals.classes,
+            icon: Layers,
+            tone: "education",
+        },
+        {
+            id: "sections",
+            label: s.sections,
+            value: totals.sections,
+            icon: Rows3,
+            tone: "sky",
+        },
+        {
+            id: "students",
+            label: s.students,
+            value: totals.students,
+            icon: UsersRound,
+            tone: "forest",
+        },
+    ];
+}
+
+/** A day picked in the side calendar: the same page, the same query, another `date`. */
+function goToDate(date: string): void {
+    const params: Record<string, string> = {};
+    new URLSearchParams(window.location.search).forEach((value, key) => {
+        params[key] = value;
+    });
+    params.date = date;
+    router.get(window.location.pathname, params, {
+        preserveScroll: true,
+        preserveState: true,
+    });
+}
+
+/**
+ * Page shell of every «النتائج» sub-page (owner's request, 2026-11-30: «الحضور» is the one source) — `AttendancePage`'s
+ * markup and classes: the side panel (day card, calendar, the results summary), the page, and the rail of the eleven
+ * sections. Without the server's summary only the page shows.
+ */
+export function ResultsPage({
+    title,
+    current,
+    children,
+}: {
+    title: string;
+    current: ResultsSection;
+    children: ReactNode;
+}) {
+    const shell = usePage<{ resultsShell?: ResultsShell | null }>().props
+        .resultsShell;
+    const panels = useShellPanels();
+    const hideSide = panels.isHidden("calendar") && panels.isHidden("totals");
+    useRegisterPageTitlebarHome(
+        useMemo(() => ({ href: "/results", ariaLabel: t().overview.back }), []),
+    );
+
+    return (
+        <>
+            <Head title={title} />
+            <div
+                className={sisListPageClass({
+                    hiddenScroll: true,
+                    flush: true,
+                })}
+                dir="rtl"
+                lang="ar"
+            >
+                <div className="sis-admission-page-body">
+                    {shell ? (
+                        <div
+                            className={`sis-att-shell${panels.isHidden("rail") ? " sis-att-shell--rail-collapsed" : ""}${hideSide ? " sis-att-shell--side-collapsed" : ""}`}
+                        >
+                            <aside
+                                className="sis-att-board__side"
+                                aria-label={t().results.shell.side}
+                            >
+                                {hideSide ? (
+                                    <SideStrip />
+                                ) : (
+                                    <DaySideFrame
+                                        date={shell.date}
+                                        today={shell.today}
+                                        weekday={shell.weekday}
+                                        onGo={goToDate}
+                                        rows={resultsRows(shell.totals)}
+                                        totalsTitle={t().results.shell.summary}
+                                    />
+                                )}
+                            </aside>
+                            <div className="sis-att-shell__main">
+                                {children}
+                            </div>
+                            <ResultsRail current={current} />
+                        </div>
+                    ) : (
+                        children
+                    )}
+                </div>
+            </div>
+        </>
+    );
+}
+
+/** «تحرير» — as `useAttendanceEditRibbon`: the page's own groups, the tables' zoom, then the results sections. */
+export function useResultsEditRibbon(
+    current: ResultsSection,
+    pageGroups: PageRibbonGroup[],
+): void {
+    const zoom = useAttendanceZoom();
+    const groups = useMemo((): PageRibbonGroup[] => {
+        const sections: PageRibbonGroup = {
+            id: "results-sections",
+            label: t().modules.results,
+            commands: SECTIONS.map((s): PageRibbonCommand => ({
+                id: `results-section-${s.key}`,
+                label: sectionLabel(s.key),
+                icon: s.icon,
+                iconTone: s.tone,
+                pressed: s.key === current,
+                onSelect: () =>
+                    s.key === current ? undefined : router.visit(s.href),
+            })),
+        };
+
+        return [...orderedGroups(pageGroups), zoomGroup(zoom), sections];
+    }, [current, pageGroups, zoom]);
+    useRegisterPageRibbon("edit", groups);
+}
