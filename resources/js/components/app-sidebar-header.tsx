@@ -412,6 +412,8 @@ export function AppSidebarHeader({
         '/timetable',
         '/teachers',
         '/attendance',
+        // «النتائج» (owner's request, 2026-11-30): every window centred and fully visible, as on «الحضور».
+        '/results',
     ].some(
         (base) => currentPath === base || currentPath.startsWith(`${base}/`),
     );

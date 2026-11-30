@@ -5,6 +5,11 @@ namespace App\Http\Controllers\Results;
 use App\Application\Enrollment\Contracts\EnrollmentReadRepositoryInterface;
 use App\Application\Enrollment\Queries\GetClassStructureHandler;
 use App\Application\Enrollment\Queries\GetClassStructureQuery;
+use App\Application\Exams\Commands\CorrectStudentGradeCommand;
+use App\Application\Exams\Commands\CorrectStudentGradeHandler;
+use App\Application\Exams\Commands\EnterStudentGradeCommand;
+use App\Application\Exams\Commands\EnterStudentGradeHandler;
+use App\Application\Results\Contracts\ResultsSheetMarksReadRepositoryInterface;
 use App\Application\Results\DTOs\OfficialTermResultListItemDTO;
 use App\Application\Results\Queries\GetIssuedTranscriptMetadataHandler;
 use App\Application\Results\Queries\GetIssuedTranscriptMetadataQuery;
@@ -20,12 +25,16 @@ use App\Application\Teachers\Queries\GetTeacherRosterHandler;
 use App\Application\Teachers\Queries\GetTeacherRosterQuery;
 use App\Domain\Enrollment\ValueObjects\EnrollmentStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Exams\CorrectStudentGradeRequest;
+use App\Http\Requests\Exams\EnterStudentGradeRequest;
 use App\Http\Support\AcademicYearContextResolver;
 use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
+use App\Infrastructure\Persistence\Eloquent\StudentGradeRecord;
 use App\Infrastructure\Persistence\Eloquent\TermResultRecord;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
 use App\Security\Audit\SecurityEventType;
 use App\Security\Context\SchoolContext;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -252,6 +261,7 @@ final class ResultsPageController extends Controller
         Request $request,
         EnrollmentReadRepositoryInterface $enrollmentReads,
         GetTeacherRosterHandler $roster,
+        ResultsSheetMarksReadRepositoryInterface $marksRead,
     ): Response {
         $this->authorize('viewOfficial', TermResultRecord::class);
         $schoolId = $this->schoolContext->requireId();
@@ -266,6 +276,10 @@ final class ResultsPageController extends Controller
         $sectionId = null;
         $subjects = [];
         $students = [];
+        $exams = [];
+        $examId = null;
+        $marks = [];
+        $canViewGrades = $user->can('viewAny', StudentGradeRecord::class);
         if ($academicYearId !== null) {
             $options = $enrollmentReads->listFilterOptions($schoolId, $academicYearId);
             $classes = $options['classes'] ?? [];
@@ -323,8 +337,34 @@ final class ResultsPageController extends Controller
                     }
                     usort($students, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
                 }
+
+                // The official marks (owner's request, 2026-11-30): one exam at a time, for who may view grades.
+                if ($canViewGrades) {
+                    $exams = $marksRead->exams($schoolId, $academicYearId, $sectionId);
+                    $requestedExam = $request->filled('exam_id') ? (int) $request->query('exam_id') : null;
+                    $examIds = array_column($exams, 'id');
+                    $examId = in_array($requestedExam, $examIds, true) ? $requestedExam : ($examIds[0] ?? null);
+                    if ($examId !== null) {
+                        foreach ($marksRead->marks($schoolId, $academicYearId, $examId, $sectionId) as $row) {
+                            $subjects[$row['subject_id']] ??= ['id' => $row['subject_id'], 'name' => $row['subject_name']];
+                            $marks[] = $row;
+                        }
+                        usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+                        $this->securityAudit->record(
+                            SecurityEventType::GradeDataAccess,
+                            'results.web.sheet',
+                            'allowed',
+                            $user,
+                            'student_grades',
+                            ['academic_year_id' => $academicYearId, 'section_id' => $sectionId, 'exam_id' => $examId],
+                        );
+                    }
+                }
             }
         }
+
+        // «تاريخ الدرجة»: one seat's mark history, on a partial reload (only: history) with ?history=<seat>.
+        $historySeat = $request->filled('history') ? (int) $request->query('history') : null;
 
         return Inertia::render('results/sheet', [
             'places' => $places,
@@ -332,6 +372,25 @@ final class ResultsPageController extends Controller
             'subjects' => array_values($subjects),
             'students' => $students,
             'can_view_students' => $canViewStudents,
+            'exams' => $exams,
+            'exam_id' => $examId,
+            'marks' => $marks,
+            'can_view_grades' => $canViewGrades,
+            'can_enter_grades' => $user->can('create', StudentGradeRecord::class),
+            'history' => function () use ($historySeat, $canViewGrades, $marksRead, $schoolId, $academicYearId, $user) {
+                if ($historySeat === null || ! $canViewGrades || $academicYearId === null) {
+                    return null;
+                }
+                $this->securityAudit->record(
+                    SecurityEventType::GradeDataAccess,
+                    'results.web.sheet.history',
+                    'allowed',
+                    $user,
+                    "exam_enrollment:{$historySeat}",
+                );
+
+                return $marksRead->history($schoolId, $academicYearId, $historySeat);
+            },
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }
@@ -455,6 +514,68 @@ final class ResultsPageController extends Controller
             'generated_at' => now()->toIso8601String(),
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
+    }
+
+    /**
+     * «النتائج»: enter a mark from the section sheet — the official command, request (permission + seat scope) and
+     * audit of «الدرجات» (GradesPageController::store), then back to the sheet.
+     */
+    public function storeMark(EnterStudentGradeRequest $request, EnterStudentGradeHandler $handler): RedirectResponse
+    {
+        $schoolId = $this->schoolContext->requireId();
+        $score = $request->validated('score');
+
+        $result = $handler->handle(new EnterStudentGradeCommand(
+            schoolId: $schoolId,
+            examEnrollmentId: (int) $request->validated('exam_enrollment_id'),
+            score: $score !== null ? (string) $score : null,
+            isAbsent: (bool) $request->validated('is_absent'),
+            enteredBy: $request->user()?->id,
+            idempotencyKey: $request->header('X-Idempotency-Key'),
+        ));
+
+        $this->securityAudit->record(
+            SecurityEventType::GradeDataModified,
+            'results.web.sheet.store',
+            'created',
+            $request->user(),
+            "grade:{$result->gradeId}",
+            ['exam_enrollment_id' => (int) $request->validated('exam_enrollment_id')],
+        );
+
+        return redirect()->back()->with('success', 'flash.grades.entered');
+    }
+
+    /**
+     * «النتائج»: change a mark from the section sheet — the official correction (void + new mark, a written reason),
+     * request and audit of «الدرجات» (GradesPageController::correct), then back to the sheet.
+     */
+    public function correctMark(CorrectStudentGradeRequest $request, int $grade, CorrectStudentGradeHandler $handler): RedirectResponse
+    {
+        $schoolId = $this->schoolContext->requireId();
+        $score = $request->validated('score');
+
+        $result = $handler->handle(new CorrectStudentGradeCommand(
+            schoolId: $schoolId,
+            gradeId: $grade,
+            academicYearId: (int) $request->validated('academic_year_id'),
+            score: $score !== null ? (string) $score : null,
+            isAbsent: (bool) $request->validated('is_absent'),
+            reason: (string) $request->validated('reason'),
+            correctedBy: $request->user()?->id,
+            idempotencyKey: $request->header('X-Idempotency-Key'),
+        ));
+
+        $this->securityAudit->record(
+            SecurityEventType::GradeDataModified,
+            'results.web.sheet.correct',
+            'corrected',
+            $request->user(),
+            "grade:{$result->newGradeId}",
+            ['previous_grade_id' => $result->previousGradeId],
+        );
+
+        return redirect()->back()->with('success', 'flash.grades.corrected');
     }
 
     public function show(

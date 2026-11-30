@@ -346,6 +346,11 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(ExamAdministrationAuthorityPort::class, PermissionCatalogExamAuthority::class);
         $this->app->bind(GradeEntryScopePort::class, TeachingAssignmentGradeEntryScope::class);
         $this->app->bind(GradeEntrySheetReadRepositoryInterface::class, EloquentGradeEntrySheetReadRepository::class);
+        // «النتائج» section sheet: the section's official marks in one exam, and one mark's history (2026-11-30).
+        $this->app->bind(
+            \App\Application\Results\Contracts\ResultsSheetMarksReadRepositoryInterface::class,
+            \App\Infrastructure\Persistence\Results\EloquentResultsSheetMarksReadRepository::class,
+        );
         $this->app->bind(ExamSeatingReadRepositoryInterface::class, EloquentExamSeatingReadRepository::class);
         $this->app->bind(ExamDisplayNamesReadRepositoryInterface::class, EloquentExamDisplayNamesReadRepository::class);
         $this->app->bind(ExamFormLookupsReadRepositoryInterface::class, EloquentExamFormLookupsReadRepository::class);

@@ -447,6 +447,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/entry-progress', [ResultsPageController::class, 'entryProgress'])->name('entry_progress');
         // «النتائج» (2026-11-29): one section's students and subjects (read only; marks are not read).
         Route::get('/sheet', [ResultsPageController::class, 'sheet'])->name('sheet');
+        // «النتائج» sheet: enter / correct an official mark (the «الدرجات» commands, requests and audit; 2026-11-30).
+        Route::post('/sheet/marks', [ResultsPageController::class, 'storeMark'])->name('sheet.marks.store');
+        Route::post('/sheet/marks/{grade}/correct', [ResultsPageController::class, 'correctMark'])->whereNumber('grade')->name('sheet.marks.correct');
         // «التقارير الأكاديمية» (2026-11-30): structure, teachers and counts (read only; marks are not read).
         Route::get('/reports', [ResultsPageController::class, 'reports'])->name('reports');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');

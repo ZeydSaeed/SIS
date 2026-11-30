@@ -94,7 +94,8 @@ function EntryWindowContent({ structure, filters }: Props) {
     const w = t().results.entryWindow;
     const c = t().attendanceSystem.chrome;
     const { showInfo, showSuccess } = usePageError();
-    const [entryOpen, setEntryOpen] = useState(false);
+    // Mark entry is open or closed per place (owner's request, 2026-11-30): only the selected rows change.
+    const [openRows, setOpenRows] = useState<Set<number>>(() => new Set());
     const [published, setPublished] = useState<Set<number>>(() => new Set());
     const [confirming, setConfirming] = useState<Row[] | null>(null);
     const [statuses, setStatuses] = useState<Status[]>([]);
@@ -161,7 +162,6 @@ function EntryWindowContent({ structure, filters }: Props) {
         (row) => row.id,
         "results-entry-window",
     );
-    const anyPublished = published.size > 0;
 
     const columns: AttendanceColumn<Row>[] = [
         {
@@ -201,8 +201,8 @@ function EntryWindowContent({ structure, filters }: Props) {
             id: "entry",
             header: w.entryTitle,
             kind: "status",
-            tone: () => (entryOpen ? 3 : 0),
-            cell: () => (entryOpen ? w.open : w.close),
+            tone: (row) => (openRows.has(row.id) ? 3 : 0),
+            cell: (row) => (openRows.has(row.id) ? w.open : w.close),
         },
     ];
     const viewer = useRowViewer(
@@ -210,20 +210,38 @@ function EntryWindowContent({ structure, filters }: Props) {
         (row) => `${row.className} ${row.section} — ${row.branch}`,
     );
 
+    // cyber_security's rules, per place: publish only where entry is closed; open entry only where nothing is published.
     const publish = (targets: Row[]) => {
-        if (entryOpen) {
-            showInfo(w.closeFirst);
-
-            return;
-        }
         const free = targets.filter((row) => !published.has(row.id));
         if (free.length === 0) {
             showInfo(w.nothingToChoose);
 
             return;
         }
-        setConfirming(free);
+        const closed = free.filter((row) => !openRows.has(row.id));
+        if (closed.length === 0) {
+            showInfo(w.closeFirst);
+
+            return;
+        }
+        setConfirming(closed);
     };
+    const openEntry = (targets: Row[]) => {
+        const free = targets.filter((row) => !published.has(row.id));
+        if (free.length === 0) {
+            showInfo(w.hideBeforeOpen);
+
+            return;
+        }
+        setOpenRows((now) => new Set([...now, ...free.map((row) => row.id)]));
+    };
+    const closeEntry = (targets: Row[]) =>
+        setOpenRows((now) => {
+            const next = new Set(now);
+            targets.forEach((row) => next.delete(row.id));
+
+            return next;
+        });
     const hide = (targets: Row[]) => {
         const shown = targets.filter((row) => published.has(row.id));
         if (shown.length === 0) {
@@ -255,6 +273,40 @@ function EntryWindowContent({ structure, filters }: Props) {
                     editTitle: c.readOnly,
                     extra: [
                         {
+                            id: "results-entry-window-open",
+                            label: w.open,
+                            icon: LockOpen,
+                            iconTone: "ok",
+                            disabled: selection.targets.length === 0,
+                            pressed:
+                                selection.targets.length > 0 &&
+                                selection.targets.every((row) =>
+                                    openRows.has(row.id),
+                                ),
+                            title:
+                                selection.targets.length === 0
+                                    ? w.chooseFirst
+                                    : w.open,
+                            onSelect: () => openEntry(selection.targets),
+                        },
+                        {
+                            id: "results-entry-window-close",
+                            label: w.close,
+                            icon: Lock,
+                            iconTone: "warning",
+                            disabled: selection.targets.length === 0,
+                            pressed:
+                                selection.targets.length > 0 &&
+                                selection.targets.every(
+                                    (row) => !openRows.has(row.id),
+                                ),
+                            title:
+                                selection.targets.length === 0
+                                    ? w.chooseFirst
+                                    : w.close,
+                            onSelect: () => closeEntry(selection.targets),
+                        },
+                        {
                             id: "results-entry-window-publish",
                             label: w.publish,
                             icon: Megaphone,
@@ -285,42 +337,6 @@ function EntryWindowContent({ structure, filters }: Props) {
                 id: "results-entry-window-actions",
                 label: c.actions,
                 commands: [
-                    {
-                        id: "results-entry-window-open",
-                        label: w.open,
-                        icon: LockOpen,
-                        iconTone: "ok",
-                        pressed: entryOpen,
-                        onSelect: () =>
-                            anyPublished
-                                ? showInfo(w.hideBeforeOpen)
-                                : setEntryOpen(true),
-                    },
-                    {
-                        id: "results-entry-window-close",
-                        label: w.close,
-                        icon: Lock,
-                        iconTone: "warning",
-                        pressed: !entryOpen,
-                        onSelect: () => setEntryOpen(false),
-                    },
-                    {
-                        id: "results-entry-window-publish-all",
-                        label: w.publishAll,
-                        icon: Megaphone,
-                        iconTone: "education",
-                        onSelect: () => publish(rows),
-                    },
-                    {
-                        id: "results-entry-window-hide-all",
-                        label: w.hideResults,
-                        icon: EyeOff,
-                        iconTone: "steel",
-                        onSelect: () =>
-                            anyPublished
-                                ? setPublished(new Set())
-                                : showInfo(w.nothingPublished),
-                    },
                     {
                         id: "results-entry-window-missing",
                         label: w.showMissing,
@@ -369,7 +385,7 @@ function EntryWindowContent({ structure, filters }: Props) {
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [selection.targets, entryOpen, published, statuses, rows],
+        [selection.targets, openRows, published, statuses, rows],
     );
     useResultsEditRibbon("entry", editGroups);
 
@@ -463,7 +479,7 @@ function EntryWindowContent({ structure, filters }: Props) {
 
     return (
         <ResultsPage
-            title={`${w.title} — ${entryOpen ? w.entryOpen : w.entryClosed}`}
+            title={`${w.title} — ${w.openCount.replace(":count", String(openRows.size)).replace(":total", String(all.length))}`}
             current="entry"
         >
             <AttendanceTable

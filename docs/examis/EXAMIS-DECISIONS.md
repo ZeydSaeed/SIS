@@ -8,6 +8,7 @@
 |---|---|---|---|
 | DEC-001 | `exams.student_grades` هو المصدر الرسمي الوحيد للدرجة؛ التصحيح VOID + INSERT؛ UPDATE في المكان ممنوع بـ trigger | ACCEPTED | `EXAMIS-TARGET-DESIGN.md` §1.2؛ migration `2026_10_22_120000` |
 | DEC-002 | الحساب ≠ الاعتماد ≠ النشر: أربع عمليات بصلاحيات منفصلة | ACCEPTED | `EXAMIS-TARGET-DESIGN.md` §1.4؛ `Permission::RESULTS_*` |
+| DEC-060 | `/results/sheet` يُدخل الدرجات الرسمية ويعدّلها بالمسار الرسمي: أوامر `EnterStudentGrade` و`CorrectStudentGrade` (إلغاء ثم إدراج مع سبب)، وطلبات «الدرجات» وصلاحياتها وتدقيقها. «تاريخ الدرجة» يُقرأ من الإصدارات وحمولات الـ outbox و`grade_reviews`. لا جداول جديدة | ACCEPTED (المالك، 2026-11-30) | CHANGELOG (28)؛ T-0151 |
 | DEC-003 | صلاحية `results.publish` لدور `results_publisher` فقط (ليس `grades_manager` ولا `results_manager`) | ACCEPTED | سجل الجلسة السابقة؛ `SecurityPermissionSeeder` |
 | DEC-004 | أنواع الامتحانات لكل مدرسة؛ إصدارات أوزان لكل سنة مع تثبيتها في `policy_pin`؛ لا إعادة حساب صامتة | ACCEPTED | migrations `2026_10_23_100000`، `2026_10_24_130000` |
 | DEC-005 | مراجعة الدرجة بقاعدة «أربع عيون»؛ القبول يمر عبر `CorrectStudentGrade` | ACCEPTED | `GradeReviewWebPostgreSqlTest` |

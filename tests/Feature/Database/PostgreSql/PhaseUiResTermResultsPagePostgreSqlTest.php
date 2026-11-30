@@ -205,7 +205,8 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
         $this->createAcademicYear();
         $this->actingAsResultsViewerForSchool($schoolId);
 
-        // «النتائج» (2026-11-29): the sections, subjects and students of one section — no marks; no names without the right.
+        // «النتائج» (2026-11-29): no names without the enrollment right; since 2026-11-30 the official marks are on the
+        // sheet, but only for who may view grades (a results viewer alone sees none — ResultsSheetMarksPostgreSqlTest).
         $this->get('/results/sheet')
             ->assertSuccessful()
             ->assertInertia(fn ($page) => $page
@@ -214,7 +215,8 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
                 ->has('subjects')
                 ->where('students', [])
                 ->where('can_view_students', false)
-                ->missing('marks')
+                ->where('marks', [])
+                ->where('can_view_grades', false)
                 ->missing('results'));
     }
 
