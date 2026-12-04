@@ -22524,3 +22524,13 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
 .sis-grade-fmt-swatch[aria-checked='true'] { border-color: var(--sis-oxford); box-shadow: 0 0 0 2px #ffffff inset; }
 .sis-grade-fmt-preview { display: flex; gap: 0.5rem; }
 .sis-grade-fmt-preview > span { min-width: 2.5rem; text-align: center; padding-block: 0.125rem; }
+
+/* A group title inside a multi-select list (value starting with «#»): not selectable. */
+.sis-list-select__group {
+    padding: 0.375rem 0.625rem 0.125rem;
+    font-weight: 700;
+    color: var(--sis-oxford);
+    border-block-start: 1px solid var(--sis-pearl);
+    cursor: default;
+    pointer-events: none;
+}

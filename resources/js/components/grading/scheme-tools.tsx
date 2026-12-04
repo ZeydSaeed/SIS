@@ -509,6 +509,8 @@ export type ItemForm = {
     /** «يُحسب من»: the keys of the items this computed item combines. */
     sources: string[];
     isFinal: boolean;
+    /** «موزون»: the weights given here to the items this one combines (key → %). */
+    weights?: Record<string, string>;
 };
 
 export const KIND_CHILDREN: Record<number, number[]> = { 0: [1, 2], 1: [1, 2], 2: [3], 3: [4], 4: [] };
@@ -533,6 +535,7 @@ export function ItemFormWindow({
     inheritedTerm,
     parentOptions,
     sourceOptions,
+    weightRows,
     itemTypes,
     functions,
     onConfirm,
@@ -547,8 +550,10 @@ export function ItemFormWindow({
     inheritedTerm: { label: string; name: string } | null;
     /** «البند الرئيسي»: the items this item may sit under ('' = top level). */
     parentOptions: Array<{ value: string; label: string }>;
-    /** «يُحسب من»: the items with a mark this item may combine. */
+    /** «يُحسب من»: the items with a mark this item may combine (values starting with «#» are heading rows). */
     sourceOptions: Array<{ value: string; label: string }>;
+    /** «موزون»: the items this one combines and their current weight. */
+    weightRows: Array<{ key: string; label: string; weight: string }>;
     itemTypes: ItemType[];
     functions: FunctionDef[];
     onConfirm: () => void;
@@ -653,14 +658,27 @@ export function ItemFormWindow({
                                 ) : null}
                                 {heading ? null : (
                                     <>
-                                        <RegistryTextField label={sc.weightLabel} editing dir="ltr" value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} />
                                         <RegistryTextField label={sc.passLabel} editing dir="ltr" value={form.pass} onChange={(v) => setForm({ ...form, pass: v })} />
                                         <RegistryListField label={sc.component} editing value={form.component} display={components.find((o) => o.value === form.component)?.label ?? '—'} options={components} onChange={(v) => setForm({ ...form, component: v })} />
                                         <RegistryListField label={sc.requiredLabel} editing value={form.required ? '1' : '0'} display={form.required ? g.gradebook.required : g.gradebook.optional} options={[{ value: '1', label: g.gradebook.required }, { value: '0', label: g.gradebook.optional }]} onChange={(v) => setForm({ ...form, required: v === '1' })} />
                                     </>
                                 )}
-                                {computed || form.kind === '2' ? <RegistryListField label={sc.finalLabel} editing value={form.isFinal ? '1' : '0'} display={form.isFinal ? sc.yes : sc.no} options={yesNo} onChange={(v) => setForm({ ...form, isFinal: v === '1' })} /> : null}
-                                <p className="sis-admission-sheet__label sis-branches-field--wide">{heading ? sc.headingHint : computed ? sc.sourcesHint : sc.termHint}</p>
+                                {computed && form.aggregation === '3' ? (
+                                    <div className="sis-branches-field--wide flex min-w-0 flex-col gap-1">
+                                        <span className="sis-admission-sheet__label">{sc.weightsTitle.replace(':sum', String(weightRows.reduce((sum, w) => sum + (Number(form.weights?.[w.key] ?? w.weight) || 0), 0)))}</span>
+                                        {weightRows.length === 0 ? (
+                                            <p className="sis-admission-sheet__label">{sc.weightsEmpty}</p>
+                                        ) : (
+                                            <div className="grid grid-cols-1 gap-x-4 md:grid-cols-2">
+                                                {weightRows.map((w) => (
+                                                    <RegistryTextField key={w.key} label={`${w.label} — ${sc.weightLabel}`} editing dir="ltr" value={form.weights?.[w.key] ?? w.weight} onChange={(v) => setForm({ ...form, weights: { ...(form.weights ?? {}), [w.key]: v } })} />
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : null}
+                                {computed ? <RegistryListField label={sc.finalLabel} editing value={form.isFinal ? '1' : '0'} display={form.isFinal ? sc.yes : sc.no} options={yesNo} onChange={(v) => setForm({ ...form, isFinal: v === '1' })} /> : null}
+                                <p className="sis-admission-sheet__label sis-branches-field--wide">{heading ? sc.headingHint : computed ? `${sc.sourcesHint} ${sc.finalHint}` : sc.termHint}</p>
                             </>
                         ),
                     },
@@ -707,6 +725,6 @@ export function itemBody(f: ItemForm, term: number | null) {
         function_arg: formula ? f.fnArg || null : null,
         function_params: formula ? f.fnParams : null,
         sources: kind === 1 && f.aggregation !== '' && f.sources.length > 0 ? f.sources.map(Number) : null,
-        is_final: f.isFinal && (kind === 2 || (kind === 1 && f.aggregation !== '')),
+        is_final: f.isFinal && kind === 1 && f.aggregation !== '',
     };
 }

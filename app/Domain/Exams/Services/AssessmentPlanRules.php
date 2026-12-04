@@ -27,7 +27,8 @@ final class AssessmentPlanRules
     public static function code(string $code): string
     {
         $code = trim($code);
-        if (preg_match('/^[A-Za-z0-9_-]{1,30}$/', $code) !== 1) {
+        // Any letters (Arabic or English), digits or symbols, 1–30 characters; only control characters are refused.
+        if ($code === '' || mb_strlen($code) > 30 || preg_match('/\p{C}/u', $code) === 1) {
             throw AssessmentPlanException::invalidCode();
         }
 

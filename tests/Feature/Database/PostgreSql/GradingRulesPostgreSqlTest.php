@@ -486,6 +486,10 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $m = $this->user('GradesManager', $p['school']);
         $items = SchemaHelper::qualified('exams', 'assessment_plan_items');
 
+        // A scheme code may be Arabic, with symbols.
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'مهني #١', 'name' => 'رمز عربي', 'source' => 'blank'], 'h-code')->assertSessionHas('success');
+        $this->assertTrue(DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'مهني #١')->exists());
+
         // The default template is the owner's layout: headings, «يُحسب من», one final item.
         $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'LAY', 'name' => 'التخطيط', 'source' => 'template', 'months_per_term' => 2, 'delivery_mode' => 1], 'h-create')->assertSessionHas('success');
         $plan = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'LAY')->value('id');

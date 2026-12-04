@@ -115,6 +115,10 @@ export function SisMultiSelect({ values, options, onChange, allLabel, ariaLabel,
     }, [open]);
 
     const toggle = (value: string) => {
+        // A value starting with «#» is a heading row of the list (a group title), never chosen.
+        if (value.startsWith('#')) {
+            return;
+        }
         if (value === '') {
             onChange([]);
 
@@ -141,7 +145,11 @@ export function SisMultiSelect({ values, options, onChange, allLabel, ariaLabel,
                       style={scrollableMenu ? { overflowY: 'auto', scrollbarWidth: 'thin' } : undefined}
                       aria-label={ariaLabel}
                   >
-                      {rows.map((row, index) => (
+                      {rows.map((row, index) => row.value.startsWith('#') ? (
+                          <li key={row.value} role="presentation" className="sis-list-select__group">
+                              {row.label}
+                          </li>
+                      ) : (
                           <li
                               key={row.value === '' ? 'all' : row.value}
                               role="option"

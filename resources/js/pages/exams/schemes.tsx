@@ -883,8 +883,17 @@ function SchemeWindow({
         }
         const term = inheritedTerm(itemForm) !== null || itemForm.term === '' ? null : Number(itemForm.term);
         const parentId = itemForm.parent === '' ? null : Number(itemForm.parent);
+        // «موزون»: the weights typed here belong to the items this one combines — each changed one is saved after.
+        const weighted = itemForm.kind === '1' && itemForm.aggregation === '3';
+        const changes = weighted
+            ? Object.entries(itemForm.weights ?? {}).map(([k, w]) => ({ item: byId.get(Number(k)), w: w.trim() })).filter((c): c is { item: Item; w: string } => c.item !== undefined && c.w !== (c.item.weight ?? ''))
+            : [];
+        const done = () => setItemForm(null);
+        const saveWeights = (i: number) => (i < changes.length
+            ? gradingPost(`${base}/items/${changes[i].item.id}/update`, itemBody({ ...formOf('edit', null, changes[i].item), weight: changes[i].w }, changes[i].item.term_id), { onSuccess: () => saveWeights(i + 1) })
+            : done());
         if (itemForm.mode === 'add') {
-            gradingPost(`${base}/items`, { ...itemBody(itemForm, term), parent_id: parentId }, { onSuccess: () => setItemForm(null) });
+            gradingPost(`${base}/items`, { ...itemBody(itemForm, term), parent_id: parentId }, { onSuccess: () => saveWeights(0) });
 
             return;
         }
@@ -892,7 +901,7 @@ function SchemeWindow({
         // «البند الرئيسي» changed: the item moves under it (at the end), then keeps its fields.
         const moved = parentId !== itemForm.parent_id;
         gradingPost(`${base}/items/${id}/update`, itemBody(itemForm, term), {
-            onSuccess: () => (moved ? gradingPost(`${base}/items/${id}/move`, { parent_id: parentId, position: items.filter((x) => x.parent_id === parentId).length + 1 }, { onSuccess: () => setItemForm(null) }) : setItemForm(null)),
+            onSuccess: () => (moved ? gradingPost(`${base}/items/${id}/move`, { parent_id: parentId, position: items.filter((x) => x.parent_id === parentId).length + 1 }, { onSuccess: () => saveWeights(0) }) : saveWeights(0)),
         });
     };
     const saveInline = () => {
@@ -1018,7 +1027,12 @@ function SchemeWindow({
 
         return [...((KIND_CHILDREN[0] ?? []).includes(kind) ? [{ value: '', label: sc.parentNone }] : []), ...list];
     })();
-    const sourceOptions = items.filter((x) => !isHeading(x) && x.id !== itemForm?.id).map((x) => ({ value: String(x.id), label: `${'— '.repeat(x.depth)}${x.title}` }));
+    // «يُحسب من»: each heading as a group title, the items under it below it (in the scheme's order).
+    const sourceOptions = items.filter((x) => x.id !== itemForm?.id).map((x) => (isHeading(x) ? { value: `#${x.id}`, label: x.title } : { value: String(x.id), label: `${'    '.repeat(x.depth)}${x.title}` }));
+    // «موزون»: the items this one combines (its chosen sources, else the items under it) and their weight.
+    const weightRows = itemForm === null ? [] : (itemForm.sources.length > 0 ? itemForm.sources.map((k) => byId.get(Number(k))) : itemForm.id === null ? [] : childrenOf(itemForm.id).filter((c) => !isHeading(c)))
+        .filter((x): x is Item => x !== undefined)
+        .map((x) => ({ key: String(x.id), label: x.title, weight: x.weight ?? '' }));
     const termOptions = [{ value: '', label: '—' }, ...terms.map((x) => ({ value: String(x.id), label: x.name }))];
     const branches = items.filter((row) => row.children > 0).map((row) => row.id);
     const none = selection.targets.length === 0;
@@ -1141,6 +1155,7 @@ function SchemeWindow({
                 <ItemFormWindow
                     parentOptions={parentOptions}
                     sourceOptions={sourceOptions}
+                    weightRows={weightRows}
                     form={itemForm}
                     setForm={setItemForm}
                     title={itemForm.mode === 'add' ? (itemForm.parent_id === null ? sc.addRoot : `${sc.addChild} — ${formParent?.title ?? ''}`) : `${sc.editItem} — ${itemForm.title}`}
@@ -1321,6 +1336,14 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
         }
         const parentNode = nodeOfKey(form.parent);
         const inherited = termOf(parentNode) !== null;
+        if (form.kind === '1' && form.aggregation === '3') {
+            Object.entries(form.weights ?? {}).forEach(([k, w]) => {
+                const n = nodeOfKey(k);
+                if (n) {
+                    n.weight = w.trim() === '' ? undefined : w.trim();
+                }
+            });
+        }
         const b = itemBody(form, null);
         if (form.isFinal) {
             rows.forEach((r) => { r.node.final = undefined; });
@@ -1400,7 +1423,10 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
         ...((KIND_CHILDREN[0] ?? []).includes(Number(form.kind)) ? [{ value: '', label: sc.parentNone }] : []),
         ...rows.filter((r) => !banned.has(r.node) && (KIND_CHILDREN[r.node.kind] ?? []).includes(Number(form.kind))).map((r) => ({ value: String(r.key), label: `${'— '.repeat(r.depth)}${r.node.title} (${isHeadingNode(r.node) ? sc.heading : r.node.kind === 1 ? sc.kindComputed : g.itemKind[r.node.kind]})` })),
     ];
-    const sourceOptions = rows.filter((r) => !isHeadingNode(r.node) && r.node !== form?.target).map((r) => ({ value: String(r.key), label: `${'— '.repeat(r.depth)}${r.node.title}` }));
+    const sourceOptions = rows.filter((r) => r.node !== form?.target).map((r) => (isHeadingNode(r.node) ? { value: `#${r.key}`, label: r.node.title } : { value: String(r.key), label: `${'    '.repeat(r.depth)}${r.node.title}` }));
+    const weightRows = form === null ? [] : (form.sources.length > 0 ? form.sources.map((k) => nodeOfKey(k)) : (form.target?.children ?? []).filter((c) => !isHeadingNode(c)))
+        .filter((n): n is TemplateNode => n !== null && n !== undefined)
+        .map((n) => ({ key: String(rows.find((r) => r.node === n)?.key ?? ''), label: n.title, weight: n.weight ?? '' }));
 
     return (
         <>
@@ -1457,6 +1483,7 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
                 <ItemFormWindow
                     parentOptions={parentOptions}
                     sourceOptions={sourceOptions}
+                    weightRows={weightRows}
                     form={form}
                     setForm={(f) => setForm({ ...form, ...f })}
                     title={form.mode === 'add' ? (formParent === null ? sc.addRoot : `${sc.addChild} — ${formParent.title}`) : `${sc.editItem} — ${form.title}`}

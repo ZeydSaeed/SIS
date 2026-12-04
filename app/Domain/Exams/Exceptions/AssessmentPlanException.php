@@ -9,7 +9,7 @@ final class AssessmentPlanException extends SisDomainException
 {
     public static function invalidCode(): self
     {
-        return new self('Plan code must be 1–30 letters, digits, "-" or "_".', 'exams.plans.code_invalid');
+        return new self('Plan code must be 1–30 characters (letters in any language, digits or symbols).', 'exams.plans.code_invalid');
     }
 
     public static function invalidName(): self

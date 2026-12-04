@@ -89,6 +89,22 @@ final class HeadingSourcesTest extends TestCase
     }
 
     #[Test]
+    public function a_scheme_code_takes_any_letters_digits_or_symbols(): void
+    {
+        foreach (['VOC', 'مهني-١', 'خطة #2 (أ)', 'A/B_1'] as $code) {
+            $this->assertSame($code, AssessmentPlanRules::code($code));
+        }
+        foreach (['', str_repeat('م', 31), "a	b"] as $bad) {
+            try {
+                AssessmentPlanRules::code($bad);
+                $this->fail('refused: '.$bad);
+            } catch (AssessmentPlanException $e) {
+                $this->assertSame('exams.plans.code_invalid', $e->errorCode());
+            }
+        }
+    }
+
+    #[Test]
     public function sources_never_loop_or_point_at_headings(): void
     {
         $items = self::scheme();
