@@ -92,8 +92,8 @@ export type GradingShell = {
     lookups?: {
         branches: Array<{ id: number; name: string }>;
         departments: Array<{ id: number; name: string; branch_id: number | null }>;
-        classes: Array<{ id: number; name: string }>;
-        sections: Array<{ id: number; name: string; class_id: number; class_name: string }>;
+        classes: Array<{ id: number; name: string; branch_ids?: number[]; department_ids?: number[] }>;
+        sections: Array<{ id: number; name: string; class_id: number; class_name: string; branch_ids?: number[]; department_ids?: number[] }>;
         subjects: Array<{ id: number; name: string }>;
     };
     formatting?: { settings: Record<string, unknown>; version: number } | null;
@@ -493,8 +493,15 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
     }
     const go = (key: string, value: number | null) => {
         const params: Record<string, unknown> = { ...values, [key]: value };
+        // A wider choice clears the narrower ones under it (branch → specialization → class → section).
         if (key === 'branch_id') {
             params.department_id = null;
+            params.class_id = null;
+            params.section_id = null;
+        }
+        if (key === 'department_id') {
+            params.class_id = null;
+            params.section_id = null;
         }
         if (key === 'class_id') {
             params.section_id = null;
@@ -511,17 +518,21 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
         items: options.map((o) => ({ key: `${id}-${o.id}`, label: o.name, active: current(key) === o.id, onSelect: () => go(key, current(key) === o.id ? null : o.id) })),
     });
     const branch = current('branch_id');
+    const department = current('department_id');
     const klass = current('class_id');
+    // A class or section shows under the chosen branch / specialization when it has students there.
+    const fits = (x: { branch_ids?: number[]; department_ids?: number[] }) =>
+        (branch === null || (x.branch_ids ?? []).includes(branch)) && (department === null || (x.department_ids ?? []).includes(department));
     const out: PanelGroup[] = [];
     for (const k of keys) {
         if (k === 'branch') {
             out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches));
         } else if (k === 'department') {
-            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => branch === null || d.branch_id === null || d.branch_id === branch)));
+            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => branch === null || d.branch_id === branch)));
         } else if (k === 'class') {
-            out.push(group('class', 'class_id', p.class, School, 'sky', lookups.classes));
+            out.push(group('class', 'class_id', p.class, School, 'sky', lookups.classes.filter(fits)));
         } else if (k === 'section') {
-            out.push(group('section', 'section_id', p.section, Rows3, 'amber', lookups.sections.filter((x) => klass === null || x.class_id === klass).map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
+            out.push(group('section', 'section_id', p.section, Rows3, 'amber', lookups.sections.filter((x) => (klass === null || x.class_id === klass) && fits(x)).map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
         } else {
             out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', lookups.subjects));
         }

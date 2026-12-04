@@ -26,14 +26,16 @@ final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRe
             ->where('p.academic_year_id', $academicYearId)
             ->when($status !== null, static fn (Builder $q) => $q->where('p.status', $status));
 
-        foreach (self::SCOPE_COLUMNS as $key => $column) {
-            $ids = $where[$key] ?? [];
-            if ($ids === []) {
-                continue;
-            }
-            $base->whereExists(static fn (Builder $q) => $q->from($scopes.' as s')
-                ->whereColumn('s.plan_id', 'p.id')
-                ->where(static fn (Builder $w) => $w->whereNull('s.'.$column)->orWhereIn('s.'.$column, $ids)));
+        // By scope (owner's request, 2026-12-04): a scheme shows only when one of its scope rules names every chosen
+        // place itself — «الفرع: التجاري» for التجاري; a whole-school scheme shows under «كل المدرسة» only.
+        $chosen = array_filter(array_map(static fn (string $key): array => $where[$key] ?? [], array_combine(array_keys(self::SCOPE_COLUMNS), array_keys(self::SCOPE_COLUMNS))));
+        if ($chosen !== []) {
+            $base->whereExists(static function (Builder $q) use ($scopes, $chosen): void {
+                $q->from($scopes.' as s')->whereColumn('s.plan_id', 'p.id');
+                foreach ($chosen as $key => $ids) {
+                    $q->whereIn('s.'.self::SCOPE_COLUMNS[$key], $ids);
+                }
+            });
         }
 
         // «كل المدرسة»: schemes with a rule for the whole school (every field empty).

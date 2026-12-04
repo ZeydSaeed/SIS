@@ -100,6 +100,35 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->orderBy('name')->get(['id', 'name'])
             ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name])->all();
 
+        // Which branches / specializations each class and section holds (its active students): the side panel
+        // narrows the classes and sections to the chosen branch or specialization.
+        $places = DB::table(self::t('enrollment', 'enrollments'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('status', 1)->whereNull('effective_to')
+            ->distinct()->get(['class_id', 'section_id', 'branch_id', 'department_id']);
+        $add = static function (array &$into, ?int $key, mixed $branch, mixed $department): void {
+            if ($key === null) {
+                return;
+            }
+            if ($branch !== null) {
+                $into[$key]['b'][(int) $branch] = true;
+            }
+            if ($department !== null) {
+                $into[$key]['d'][(int) $department] = true;
+            }
+        };
+        $byClass = [];
+        $bySection = [];
+        foreach ($places as $p) {
+            $add($byClass, $p->class_id === null ? null : (int) $p->class_id, $p->branch_id, $p->department_id);
+            $add($bySection, $p->section_id === null ? null : (int) $p->section_id, $p->branch_id, $p->department_id);
+        }
+        $with = static fn (array $row, array $map): array => $row + [
+            'branch_ids' => array_keys($map[$row['id']]['b'] ?? []),
+            'department_ids' => array_keys($map[$row['id']]['d'] ?? []),
+        ];
+        $classes = array_map(static fn (array $c): array => $with($c, $byClass), $classes);
+        $sections = array_map(static fn (array $c): array => $with($c, $bySection), $sections);
+
         return ['sections' => $sections, 'subjects' => $subjects, 'classes' => $classes, 'departments' => $departments, 'branches' => $branches];
     }
 

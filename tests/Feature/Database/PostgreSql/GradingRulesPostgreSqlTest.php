@@ -548,8 +548,12 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $get = fn (string $q) => $this->actingAs($m)->withSession(['current_school_id' => $p['school']])->get('/exams/schemes?academic_year_id='.$p['year'].$q);
 
         $get('&whole_school=1')->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 1)->where('list.rows.0.id', $whole)->where('filters.whole_school', true));
-        $get('&class_id='.$p['class'])->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 2));
-        $get('&class_id=999999')->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 1)->where('list.rows.0.id', $whole));
+        // Strict: a place shows only the schemes whose scope names it (not the whole-school one).
+        $get('&class_id='.$p['class'])->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 1)->where('list.rows.0.id', $classOnly));
+        $get('&class_id=999999')->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 0));
+        $get('&class_id='.$p['class'].'&subject_id='.$p['subject'])->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 0));
+        // Each class carries the branches / specializations of its students (the panel narrows classes by them).
+        $get('')->assertOk()->assertInertia(fn ($a) => $a->has('gradingShell.lookups.classes.0.branch_ids'));
         $get('')->assertOk()->assertInertia(fn ($a) => $a->where('list.rows', fn ($rows) => collect($rows)->firstWhere('id', $classOnly)['scope_list'][0]['class_id'] === $p['class']));
     }
 
