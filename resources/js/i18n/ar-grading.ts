@@ -544,6 +544,7 @@ export const arGrading = {
         title: 'التصفية',
         all: 'الكل',
         sections: 'أقسام نظام الدرجات',
+        year: 'السنة الدراسية',
         branch: 'الفرع',
         department: 'الاختصاص',
         class: 'الصف',

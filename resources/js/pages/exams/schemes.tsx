@@ -521,6 +521,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
     // «التصفية»: the schemes by state and by where they apply — the whole school, a branch, a specialization, a class,
     // a section or a subject (a scheme for the whole school applies to every place).
     const panel = [
+        ...placePanel,
         statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], filters.status, (v) => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, status: v })),
         {
             id: 'whole-school',
@@ -530,7 +531,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
             onClear: filters.whole_school ? () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: null }) : undefined,
             items: [{ key: 'whole-school', label: sc.scopeWhole, active: filters.whole_school === true, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: filters.whole_school ? null : 1 }) }],
         },
-        ...placePanel,
+
     ];
     return (
         <GradingPage title={sc.title} current="schemes" panel={panel}>

@@ -470,7 +470,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'note', header: g.common.note, kind: 'text', cell: (e) => e.note ?? '—' },
     ];
 
-    const panel = usePlaceFilters('/exams/gradebook', { academic_year_id: yearId, ...filters }, ['class', 'section', 'subject']);
+    const panel = usePlaceFilters('/exams/gradebook', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']);
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
             {sheet !== null ? (

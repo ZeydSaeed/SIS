@@ -179,7 +179,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     };
     const display = (options: Array<{ value: string; label: string }>, value: string) => options.find((o) => o.value === value)?.label ?? '—';
 
-    const panel = [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], filters.status, (v) => visitWith(`/exams/${kind}`, { academic_year_id: yearId, ...filters, status: v })), ...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class'])];
+    const panel = [...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class']), statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], filters.status, (v) => visitWith(`/exams/${kind}`, { academic_year_id: yearId, ...filters, status: v }))];
     return (
         <GradingPage title={title} current={kind} panel={panel}>
             <AttendanceTable caption={title} storageKey={`grading-${kind}`} rows={rows} rowKey={(row) => row.id} columns={columns} emptyText={d.empty} selection={selection} onOpen={(row) => viewer.open([row])} />

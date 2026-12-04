@@ -122,12 +122,27 @@ final class EloquentGradingReadRepository implements GradingReadPort
             $add($byClass, $p->class_id === null ? null : (int) $p->class_id, $p->branch_id, $p->department_id);
             $add($bySection, $p->section_id === null ? null : (int) $p->section_id, $p->branch_id, $p->department_id);
         }
+        // The curricula link classes (and their subjects) to branches and specializations too.
+        $bySubject = [];
+        $curricula = DB::table(self::t('curriculum', 'curricula').' as cu')
+            ->join(self::t('curriculum', 'curriculum_subjects').' as cs', 'cs.curriculum_id', '=', 'cu.id')
+            ->where('cu.school_id', $schoolId)->where('cu.academic_year_id', $academicYearId)->where('cu.status', 1)->where('cs.status', 1)
+            ->distinct()->get(['cu.class_id', 'cu.section_id', 'cu.branch_id', 'cu.department_id', 'cs.subject_id']);
+        foreach ($curricula as $c) {
+            $add($byClass, $c->class_id === null ? null : (int) $c->class_id, $c->branch_id, $c->department_id);
+            $add($bySection, $c->section_id === null ? null : (int) $c->section_id, $c->branch_id, $c->department_id);
+            $add($bySubject, (int) $c->subject_id, $c->branch_id, $c->department_id);
+            if ($c->class_id !== null) {
+                $bySubject[(int) $c->subject_id]['c'][(int) $c->class_id] = true;
+            }
+        }
         $with = static fn (array $row, array $map): array => $row + [
             'branch_ids' => array_keys($map[$row['id']]['b'] ?? []),
             'department_ids' => array_keys($map[$row['id']]['d'] ?? []),
         ];
         $classes = array_map(static fn (array $c): array => $with($c, $byClass), $classes);
         $sections = array_map(static fn (array $c): array => $with($c, $bySection), $sections);
+        $subjects = array_map(static fn (array $c): array => $with($c, $bySubject) + ['class_ids' => array_keys($bySubject[$c['id']]['c'] ?? [])], $subjects);
 
         return ['sections' => $sections, 'subjects' => $subjects, 'classes' => $classes, 'departments' => $departments, 'branches' => $branches];
     }

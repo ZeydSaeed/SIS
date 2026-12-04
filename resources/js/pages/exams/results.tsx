@@ -233,7 +233,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         r.title,
     );
 
-    const panel = [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v })), ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject'])];
+    const panel = [...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']), statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v }))];
     return (
         <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel}>
             <AttendanceTable

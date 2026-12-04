@@ -21,6 +21,7 @@ import {
     Percent,
     PenLine,
     BookOpen,
+    CalendarRange,
     GitBranch,
     ListChecks,
     Palette,
@@ -93,8 +94,8 @@ export type GradingShell = {
         branches: Array<{ id: number; name: string }>;
         departments: Array<{ id: number; name: string; branch_id: number | null }>;
         classes: Array<{ id: number; name: string; branch_ids?: number[]; department_ids?: number[] }>;
+        subjects: Array<{ id: number; name: string; branch_ids?: number[]; department_ids?: number[]; class_ids?: number[] }>;
         sections: Array<{ id: number; name: string; class_id: number; class_name: string; branch_ids?: number[]; department_ids?: number[] }>;
-        subjects: Array<{ id: number; name: string }>;
     };
     formatting?: { settings: Record<string, unknown>; version: number } | null;
 };
@@ -487,54 +488,65 @@ export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: st
  */
 export function usePlaceFilters(path: string, values: Record<string, unknown>, keys: Array<'branch' | 'department' | 'class' | 'section' | 'subject'>): PanelGroup[] {
     const lookups = useGradingShell()?.lookups;
+    const years = ((usePage().props as { academicYears?: Array<{ id: number; name: string; code?: string }> }).academicYears ?? []);
     const p = t().grading.panel;
     if (!lookups) {
         return [];
     }
+    // The order of the panel (owner's request, 2026-12-04): السنة ← الفرع ← الاختصاص ← الصف ← الشعبة ← المادة.
+    // A choice clears every narrower one under it; «الكل» of a group shows everything of it again.
+    const order = ['academic_year_id', 'branch_id', 'department_id', 'class_id', 'section_id', 'subject_id'];
     const go = (key: string, value: number | null) => {
         const params: Record<string, unknown> = { ...values, [key]: value };
-        // A wider choice clears the narrower ones under it (branch → specialization → class → section).
-        if (key === 'branch_id') {
-            params.department_id = null;
-            params.class_id = null;
-            params.section_id = null;
-        }
-        if (key === 'department_id') {
-            params.class_id = null;
-            params.section_id = null;
-        }
-        if (key === 'class_id') {
-            params.section_id = null;
-        }
+        order.slice(order.indexOf(key) + 1).forEach((k) => {
+            if (k !== 'subject_id' || key === 'academic_year_id') {
+                params[k] = null;
+            }
+        });
         visitWith(path, params as never);
     };
     const current = (key: string) => (values[key] === null || values[key] === undefined || values[key] === '' ? null : Number(values[key]));
-    const group = (id: string, key: string, title: string, icon: LucideIcon, tone: string, options: Array<{ id: number; name: string }>): PanelGroup => ({
+    const group = (id: string, key: string, title: string, icon: LucideIcon, tone: string, options: Array<{ id: number; name: string }>, clearable = true): PanelGroup => ({
         id,
         title,
         icon,
         tone,
-        onClear: current(key) === null ? undefined : () => go(key, null),
-        items: options.map((o) => ({ key: `${id}-${o.id}`, label: o.name, active: current(key) === o.id, onSelect: () => go(key, current(key) === o.id ? null : o.id) })),
+        onClear: !clearable || current(key) === null ? undefined : () => go(key, null),
+        items: options.map((o) => ({ key: `${id}-${o.id}`, label: o.name, active: current(key) === o.id, onSelect: () => (clearable || current(key) !== o.id ? go(key, current(key) === o.id ? null : o.id) : undefined) })),
     });
     const branch = current('branch_id');
     const department = current('department_id');
     const klass = current('class_id');
-    // A class or section shows under the chosen branch / specialization when it has students there.
+    // What sits under the chosen branch / specialization (by its students and its curricula); when nothing is linked
+    // there yet, every one is shown — the next level never comes up empty.
     const fits = (x: { branch_ids?: number[]; department_ids?: number[] }) =>
         (branch === null || (x.branch_ids ?? []).includes(branch)) && (department === null || (x.department_ids ?? []).includes(department));
+    const orAll = <T,>(narrowed: T[], all: T[]): T[] => (narrowed.length > 0 ? narrowed : all);
+    const classes = orAll(lookups.classes.filter(fits), lookups.classes);
+    const sectionsOfClass = lookups.sections.filter((x) => klass === null || x.class_id === klass);
+    const sections = orAll(sectionsOfClass.filter(fits), sectionsOfClass);
+    const subjects = orAll(
+        lookups.subjects.filter((x) => fits(x) && (klass === null || (x.class_ids ?? []).includes(klass))),
+        lookups.subjects,
+    );
     const out: PanelGroup[] = [];
+    if (years.length > 0 && values.academic_year_id !== undefined) {
+        // The chosen year and the two before and after it, by their numbers only (the panel stays short).
+        const at = Math.max(0, years.findIndex((y) => y.id === current('academic_year_id')));
+        const near = years.slice(Math.max(0, at - 2), at + 3);
+        out.push(group('year', 'academic_year_id', p.year, CalendarRange, 'authority', near.map((y) => ({ id: y.id, name: (y.name.match(/\d{4}\s*[-–/]\s*\d{4}/)?.[0] ?? y.name).replace(/\s+/g, '') })), false));
+    }
     for (const k of keys) {
         if (k === 'branch') {
             out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches));
         } else if (k === 'department') {
             out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => branch === null || d.branch_id === branch)));
         } else if (k === 'class') {
-            out.push(group('class', 'class_id', p.class, School, 'sky', lookups.classes.filter(fits)));
+            out.push(group('class', 'class_id', p.class, School, 'sky', classes));
         } else if (k === 'section') {
-            out.push(group('section', 'section_id', p.section, Rows3, 'amber', lookups.sections.filter((x) => (klass === null || x.class_id === klass) && fits(x)).map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
+            out.push(group('section', 'section_id', p.section, Rows3, 'amber', sections.map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
         } else {
-            out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', lookups.subjects));
+            out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', subjects));
         }
     }
 

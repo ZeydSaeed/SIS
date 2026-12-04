@@ -141,7 +141,7 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
         [yearId, filters, lookups, yearSpec.options.length],
     );
 
-    const panel = [statusGroup(g.common.status, g.sheetStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v })), ...usePlaceFilters('/exams/review', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'subject'])];
+    const panel = [...usePlaceFilters('/exams/review', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']), statusGroup(g.common.status, g.sheetStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v }))];
     return (
         <GradingPage title={g.review.title} current="review" panel={panel}>
             <AttendanceTable
