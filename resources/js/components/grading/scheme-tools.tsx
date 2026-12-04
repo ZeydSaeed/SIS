@@ -568,6 +568,26 @@ export function ItemFormWindow({
     const fnLabel = form.fn === '' ? sc.functionPick : `${functions.find((x) => x.code === form.fn)?.excel ?? form.fn} — ${fx.names[form.fn] ?? ''}${form.fnArg ? ` (${form.fnArg})` : ''}${form.fnParams ? ` [${form.fnParams.op} ${form.fnParams.value}%]` : ''}`;
     const multi = { className: 'sis-admission-sheet-list-select', triggerClassName: 'sis-admission-sheet__control sis-admission-draft-select', menuClassName: 'sis-admission-sheet-list-select__menu' };
     const yesNo = [{ value: '1', label: sc.yes }, { value: '0', label: sc.no }];
+    // «نوع البند»: محسوب / درجة مُدخلة / عنوان (a heading is a calculated-kind item without aggregation); the parts
+    // (مكوّن / مكوّن فرعي) only where the chosen parent takes them. An existing item keeps its stored kind.
+    const kindValue = form.kind === '1' ? (form.aggregation === '' ? 'h' : 'c') : form.kind === '2' ? 'e' : form.kind;
+    const allowed = kindOptions.map((o) => o.value);
+    const kindChoices = [
+        ...(allowed.includes('1') ? [{ value: 'c', label: sc.kindComputed }] : []),
+        ...(allowed.includes('2') && (form.mode === 'add' || form.kind === '2') ? [{ value: 'e', label: g.itemKind[2] }] : []),
+        ...(allowed.includes('1') ? [{ value: 'h', label: sc.heading }] : []),
+        ...kindOptions.filter((o) => o.value === '3' || o.value === '4'),
+    ].filter((o) => form.mode === 'add' || (form.kind === '1' ? o.value === 'c' || o.value === 'h' : o.value === kindValue));
+    const chooseKind = (v: string) =>
+        setForm(
+            v === 'h'
+                ? { ...form, kind: '1', aggregation: '', sources: [], isFinal: false, weight: '', pass: '', component: '', term: '' }
+                : v === 'c'
+                  ? { ...form, kind: '1', aggregation: form.aggregation === '' ? '1' : form.aggregation }
+                  : v === 'e'
+                    ? { ...form, kind: '2' }
+                    : { ...form, kind: v },
+        );
 
     return (
         <>
@@ -584,17 +604,17 @@ export function ItemFormWindow({
                         title: heading ? sc.heading : g.itemKind[Number(form.kind)],
                         content: (
                             <>
-                                {form.mode === 'add' ? <RegistryListField label={sc.kind} editing required value={form.kind} display={kindOptions.find((o) => o.value === form.kind)?.label ?? '—'} options={kindOptions} onChange={(v) => setForm({ ...form, kind: v })} /> : null}
+                                <RegistryListField label={sc.kind} editing required value={kindValue} display={kindChoices.find((o) => o.value === kindValue)?.label ?? '—'} options={kindChoices} onChange={chooseKind} />
                                 <RegistryListField label={sc.parentLabel} editing value={form.parent} display={parentOptions.find((o) => o.value === form.parent)?.label ?? sc.parentNone} options={parentOptions} onChange={(v) => setForm({ ...form, parent: v })} />
                                 <RegistryTextField label={sc.itemTitle} editing required value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
                                 <RegistryTextField label={sc.titleEn} editing dir="ltr" value={form.title_en} onChange={(v) => setForm({ ...form, title_en: v })} />
-                                {form.kind === '1' ? (
+                                {heading ? null : form.kind === '1' ? (
                                     <RegistryListField
                                         label={sc.aggregationLabel}
                                         editing
                                         value={form.aggregation}
-                                        display={form.aggregation === '' ? sc.aggregationNone : g.aggregation[Number(form.aggregation)]}
-                                        options={[{ value: '', label: sc.aggregationNone }, ...[1, 2, 3, 4].map((x) => ({ value: String(x), label: g.aggregation[x] }))]}
+                                        display={g.aggregation[Number(form.aggregation)] ?? '—'}
+                                        options={[1, 2, 3, 4].map((x) => ({ value: String(x), label: g.aggregation[x] }))}
                                         onChange={(v) => {
                                             setForm({ ...form, aggregation: v, ...(v === '' ? { sources: [], isFinal: false } : {}) });
                                             if (v === '4' && form.fn === '') {
@@ -624,7 +644,7 @@ export function ItemFormWindow({
                                     </label>
                                 ) : null}
                                 {form.kind === '2' ? <RegistryListField label={sc.delivery} editing required value={form.evaluation} display={evaluations.find((o) => o.value === form.evaluation)?.label ?? '—'} options={evaluations} onChange={(v) => setForm({ ...form, evaluation: v })} /> : null}
-                                {Number(form.kind) <= 2 && (heading || form.kind === '2' || computed) ? (
+                                {form.kind === '2' || computed ? (
                                     inheritedTerm !== null ? (
                                         <RegistryTextField label={inheritedTerm.label} editing={false} value={inheritedTerm.name} onChange={() => undefined} />
                                     ) : (

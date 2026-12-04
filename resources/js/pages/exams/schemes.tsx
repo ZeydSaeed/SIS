@@ -1014,7 +1014,7 @@ function SchemeWindow({
     const parentOptions = itemForm === null ? [] : (() => {
         const kind = Number(itemForm.kind);
         const banned = itemForm.id === null ? new Set<number>() : subtreeOf(itemForm.id);
-        const list = items.filter((x) => !banned.has(x.id) && (KIND_CHILDREN[x.kind] ?? []).includes(kind)).map((x) => ({ value: String(x.id), label: `${'— '.repeat(x.depth)}${x.title}` }));
+        const list = items.filter((x) => !banned.has(x.id) && (KIND_CHILDREN[x.kind] ?? []).includes(kind)).map((x) => ({ value: String(x.id), label: `${'— '.repeat(x.depth)}${x.title} (${isHeading(x) ? sc.heading : x.kind === 1 ? sc.kindComputed : g.itemKind[x.kind]})` }));
 
         return [...((KIND_CHILDREN[0] ?? []).includes(kind) ? [{ value: '', label: sc.parentNone }] : []), ...list];
     })();
@@ -1398,7 +1398,7 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
     const banned = subtree(form?.target ?? null);
     const parentOptions = form === null ? [] : [
         ...((KIND_CHILDREN[0] ?? []).includes(Number(form.kind)) ? [{ value: '', label: sc.parentNone }] : []),
-        ...rows.filter((r) => !banned.has(r.node) && (KIND_CHILDREN[r.node.kind] ?? []).includes(Number(form.kind))).map((r) => ({ value: String(r.key), label: `${'— '.repeat(r.depth)}${r.node.title}` })),
+        ...rows.filter((r) => !banned.has(r.node) && (KIND_CHILDREN[r.node.kind] ?? []).includes(Number(form.kind))).map((r) => ({ value: String(r.key), label: `${'— '.repeat(r.depth)}${r.node.title} (${isHeadingNode(r.node) ? sc.heading : r.node.kind === 1 ? sc.kindComputed : g.itemKind[r.node.kind]})` })),
     ];
     const sourceOptions = rows.filter((r) => !isHeadingNode(r.node) && r.node !== form?.target).map((r) => ({ value: String(r.key), label: `${'— '.repeat(r.depth)}${r.node.title}` }));
 
