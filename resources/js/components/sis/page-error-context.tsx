@@ -160,7 +160,8 @@ export function PageErrorProvider({ children }: { children: ReactNode }) {
             return;
         }
 
-        if (typeof flashSuccess === 'string' && flashSuccess.trim() !== '') {
+        // «نظام الدرجات» (/exams, owner's request 2026-12-04): no «تم بنجاح» dialog — the page shows the change itself.
+        if (typeof flashSuccess === 'string' && flashSuccess.trim() !== '' && !/^\/exams(\/|\?|$)/.test(page.url ?? '')) {
             const successAction = page.props.flash?.successAction;
             showSuccess({
                 description: resolveErrorMessage(flashSuccess),

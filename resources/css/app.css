@@ -22548,3 +22548,21 @@ tr.sis-grading-row--heading.sis-admission-periods-table__row--selected > td,
 tr.sis-grading-row--computed.sis-admission-periods-table__row--selected > td,
 tr.sis-grading-row--entered.sis-admission-periods-table__row--selected > td,
 tr.sis-grading-row--part.sis-admission-periods-table__row--selected > td { background: var(--sis-hover); }
+
+/* «مخططات الدرجات»: each scheme its own soft colour in the list (by id), so schemes are told apart at a glance. */
+tr.sis-scheme-tint > td:first-child { box-shadow: inset -4px 0 0 var(--tint); }
+tr.sis-scheme-tint > td:not([class*="sis-follow-up-tone"]) { background: color-mix(in srgb, var(--tint) 9%, #ffffff); }
+tr.sis-scheme-tint--0 { --tint: var(--sis-admission-status-0); }
+tr.sis-scheme-tint--1 { --tint: var(--sis-admission-status-4); }
+tr.sis-scheme-tint--2 { --tint: var(--sis-admission-status-5); }
+tr.sis-scheme-tint--3 { --tint: #2a9d8f; }
+tr.sis-scheme-tint--4 { --tint: var(--sis-admission-status-1); }
+tr.sis-scheme-tint--5 { --tint: var(--sis-curriculum-chrome); }
+tr.sis-scheme-tint--6 { --tint: #e9c46a; }
+tr.sis-scheme-tint--7 { --tint: var(--sis-mist); }
+tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background: var(--sis-hover); }
+
+/* A scheme's state inside its window: فعّال (green) / غير فعّال (rose). */
+.sis-grading-state { display: inline-block; padding: 0.0625rem 0.625rem; border-radius: 999px; font-weight: 700; }
+.sis-grading-state--active { background: color-mix(in srgb, var(--sis-admission-status-4) 18%, #ffffff); color: var(--sis-admission-status-6); }
+.sis-grading-state--inactive { background: color-mix(in srgb, var(--sis-admission-status-7) 12%, #ffffff); color: var(--sis-admission-status-7); }

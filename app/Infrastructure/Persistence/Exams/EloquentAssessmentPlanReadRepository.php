@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRepositoryInterface
 {
     /** scope filter key → column of exams.assessment_plan_scopes */
-    private const SCOPE_COLUMNS = ['branch' => 'branch_id', 'department' => 'department_id', 'class' => 'class_id', 'section' => 'section_id'];
+    private const SCOPE_COLUMNS = ['branch' => 'branch_id', 'department' => 'department_id', 'class' => 'class_id', 'section' => 'section_id', 'subject' => 'subject_id'];
 
     public function page(int $schoolId, int $academicYearId, ?int $status, array $where, int $page, int $perPage): array
     {
@@ -27,13 +27,19 @@ final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRe
             ->when($status !== null, static fn (Builder $q) => $q->where('p.status', $status));
 
         foreach (self::SCOPE_COLUMNS as $key => $column) {
-            $ids = $where[$key];
+            $ids = $where[$key] ?? [];
             if ($ids === []) {
                 continue;
             }
             $base->whereExists(static fn (Builder $q) => $q->from($scopes.' as s')
                 ->whereColumn('s.plan_id', 'p.id')
                 ->where(static fn (Builder $w) => $w->whereNull('s.'.$column)->orWhereIn('s.'.$column, $ids)));
+        }
+
+        // «كل المدرسة»: schemes with a rule for the whole school (every field empty).
+        if (($where['school'] ?? false) === true) {
+            $base->whereExists(static fn (Builder $q) => $q->from($scopes.' as s')->whereColumn('s.plan_id', 'p.id')
+                ->whereNull('s.branch_id')->whereNull('s.department_id')->whereNull('s.class_id')->whereNull('s.section_id')->whereNull('s.subject_id'));
         }
 
         $total = (clone $base)->count();
@@ -64,6 +70,22 @@ final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRe
                 'scheme_type' => $r->scheme_type ?? null,
             ])
             ->all();
+
+        // Each scheme's scope rules, so the list can name them and a form can show them.
+        $ids = array_map(static fn (array $r): int => $r['id'], $rows);
+        $byPlan = [];
+        if ($ids !== []) {
+            foreach (DB::table($scopes)->whereIn('plan_id', $ids)->orderBy('id')->get(['plan_id', 'branch_id', 'department_id', 'class_id', 'section_id', 'subject_id']) as $s) {
+                $byPlan[(int) $s->plan_id][] = [
+                    'branch_id' => $s->branch_id === null ? null : (int) $s->branch_id,
+                    'department_id' => $s->department_id === null ? null : (int) $s->department_id,
+                    'class_id' => $s->class_id === null ? null : (int) $s->class_id,
+                    'section_id' => $s->section_id === null ? null : (int) $s->section_id,
+                    'subject_id' => $s->subject_id === null ? null : (int) $s->subject_id,
+                ];
+            }
+        }
+        $rows = array_map(static fn (array $r): array => $r + ['scope_list' => $byPlan[$r['id']] ?? []], $rows);
 
         return ['rows' => $rows, 'total' => $total];
     }

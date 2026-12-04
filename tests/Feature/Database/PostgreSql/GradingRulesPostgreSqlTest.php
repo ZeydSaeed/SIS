@@ -536,6 +536,24 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function schemes_filter_by_place_and_carry_their_scopes(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $whole = $this->simpleScheme($p)['plan'];
+        $classOnly = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->insertGetId([
+            'school_id' => $p['school'], 'academic_year_id' => $p['year'], 'code' => 'CLS', 'name' => 'للصف', 'status' => 1, 'version_no' => 1,
+        ]);
+        DB::table(SchemaHelper::qualified('exams', 'assessment_plan_scopes'))->insert(['plan_id' => $classOnly, 'school_id' => $p['school'], 'class_id' => $p['class']]);
+        $get = fn (string $q) => $this->actingAs($m)->withSession(['current_school_id' => $p['school']])->get('/exams/schemes?academic_year_id='.$p['year'].$q);
+
+        $get('&whole_school=1')->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 1)->where('list.rows.0.id', $whole)->where('filters.whole_school', true));
+        $get('&class_id='.$p['class'])->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 2));
+        $get('&class_id=999999')->assertOk()->assertInertia(fn ($a) => $a->has('list.rows', 1)->where('list.rows.0.id', $whole));
+        $get('')->assertOk()->assertInertia(fn ($a) => $a->where('list.rows', fn ($rows) => collect($rows)->firstWhere('id', $classOnly)['scope_list'][0]['class_id'] === $p['class']));
+    }
+
+    #[Test]
     public function grading_tables_force_rls_and_refuse_deletes(): void
     {
         $p = $this->place();

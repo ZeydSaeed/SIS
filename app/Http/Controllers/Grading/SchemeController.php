@@ -80,10 +80,18 @@ final class SchemeController extends GradingController
         return Inertia::render('exams/schemes', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['status' => $status],
+            'filters' => ['status' => $status, 'branch_id' => self::optionalInt($request, 'branch_id'), 'department_id' => self::optionalInt($request, 'department_id'), 'class_id' => self::optionalInt($request, 'class_id'), 'section_id' => self::optionalInt($request, 'section_id'), 'subject_id' => self::optionalInt($request, 'subject_id'), 'whole_school' => $request->boolean('whole_school')],
             'list' => $handler->handle(new ListAssessmentPlansQuery(
                 $this->schoolId(), $yearId, $status,
-                ['branch' => [], 'department' => [], 'class' => [], 'section' => []],
+                // The side panel's filters (owner's request, 2026-12-04): schemes that apply to the chosen place.
+                [
+                    'branch' => self::ids($request, 'branch_id'),
+                    'department' => self::ids($request, 'department_id'),
+                    'class' => self::ids($request, 'class_id'),
+                    'section' => self::ids($request, 'section_id'),
+                    'subject' => self::ids($request, 'subject_id'),
+                    'school' => $request->boolean('whole_school'),
+                ],
                 max(1, (int) $request->query('page', 1)), 100,
             )),
             'templates' => $templates->list($this->schoolId()),
@@ -106,6 +114,14 @@ final class SchemeController extends GradingController
                 'conditional' => $f->conditional(), 'branches' => $f->branches(),
             ], \App\Domain\Exams\ValueObjects\PlanFunction::cases()),
         ]);
+    }
+
+    /** @return list<int> one id from the query (the side panel picks one at a time), or none */
+    private static function ids(Request $request, string $key): array
+    {
+        $id = self::optionalInt($request, $key);
+
+        return $id === null ? [] : [$id];
     }
 
     /** The former builder page: the scheme now opens in its window on the schemes page. */

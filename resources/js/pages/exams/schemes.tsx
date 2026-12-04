@@ -34,7 +34,7 @@ import {
     WindowFact,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
 import { evaluationValue, ItemFormWindow, ItemTypesWindow, itemBody, KIND_CHILDREN, TermsWindow, typeName, type FunctionDef, type FunctionParams, type ItemForm, type ItemType, type YearTerm } from '@/components/grading/scheme-tools';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -63,6 +63,8 @@ type Scheme = {
     max_failed_subjects: number | null;
     decision_cap: string | null;
     scheme_type: string | null;
+    /** The scheme's scope rules (where it applies). */
+    scope_list?: Scope[];
 };
 type Item = {
     id: number;
@@ -101,7 +103,7 @@ type Template = { id: number; name: string; description: string | null; version:
 type Term = { id: number; name: string; order: number };
 type Props = {
     yearId: number;
-    filters: { status: number | null };
+    filters: { status: number | null; branch_id?: number | null; department_id?: number | null; class_id?: number | null; section_id?: number | null; subject_id?: number | null; whole_school?: boolean };
     list: { rows: Scheme[]; counts: Record<string, number>; copy_sources: Array<{ id: number; code: string; name: string }> };
     templates: Template[];
     detail: Detail | null;
@@ -154,6 +156,35 @@ export default function GradingSchemes(props: Props) {
             <SchemesContent {...props} />
         </AppLayout>
     );
+}
+
+/** A number with the scheme's decimal places (0 = whole numbers). */
+function decimalsOf(v: string | null | undefined, decimals: number): string {
+    return v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(decimals);
+}
+
+/** Where a scheme applies, by name: «كل المدرسة», or each field's chosen names (الفرع: … · الصف: …). */
+function scopeNames(scopes: Scope[], lookups: Lookups): string {
+    const sc = t().grading.schemes;
+    if (scopes.length === 0) {
+        return sc.noScope;
+    }
+    if (scopes.some((s) => Object.values(s).every((v) => v === null))) {
+        return sc.scopeWhole;
+    }
+    const names = (field: keyof Scope, list: Array<{ id: number; name: string }>, label: string) => {
+        const ids = [...new Set(scopes.map((s) => s[field]).filter((v): v is number => v !== null))];
+
+        return ids.length === 0 ? null : `${label}: ${ids.map((id) => list.find((x) => x.id === id)?.name ?? `#${id}`).join('، ')}`;
+    };
+
+    return [
+        names('branch_id', lookups.branches, sc.scopeBranches),
+        names('department_id', lookups.departments, sc.scopeDepartments),
+        names('class_id', lookups.classes, sc.scopeClasses),
+        names('section_id', lookups.sections.map((x) => ({ id: x.id, name: `${x.class_name} — ${x.name}` })), sc.scopeSections),
+        names('subject_id', lookups.subjects, sc.scopeSubjects),
+    ].filter(Boolean).join(' · ');
 }
 
 /** The scope rules of a form: every chosen branch × specialization × class/section × subject (an empty list = all). */
@@ -333,8 +364,8 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => STATUS_TONE[row.status] ?? 4, cell: (row) => g.schemeStatus[row.status] },
         { id: 'periods', header: sc.periods, kind: 'num', cell: (row) => <span dir="ltr">{row.exams}</span>, sort: (row) => row.exams },
         { id: 'items', header: sc.items, kind: 'num', cell: (row) => <span dir="ltr">{row.items}</span>, sort: (row) => row.items },
-        { id: 'scopes', header: sc.scopes, kind: 'num', cell: (row) => <span dir="ltr">{row.scopes}</span>, sort: (row) => row.scopes },
-        { id: 'pass', header: sc.passScore, kind: 'num', cell: (row) => <span dir="ltr">{row.pass_score ?? '—'}</span> },
+        { id: 'scopes', header: sc.scopes, kind: 'text', cell: (row) => scopeNames(row.scope_list ?? [], lookups), text: (row) => scopeNames(row.scope_list ?? [], lookups), sort: (row) => row.scopes },
+        { id: 'pass', header: sc.passScore, kind: 'num', cell: (row) => <span dir="ltr">{decimalsOf(row.pass_score, row.decimals)}</span> },
         { id: 'from', header: sc.effective, kind: 'text', cell: (row) => <span dir="ltr">{row.status === 2 ? (row.effective_from ?? '—') : '—'}</span>, text: (row) => row.effective_from ?? '' },
     ];
     const viewer = useRowViewer(columns, (row) => row.name);
@@ -354,7 +385,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                 commands: [
                     { id: 'schemes-view', label: g.common.view, icon: Eye, iconTone: 'sky', disabled: one === null, onSelect: () => one && open(one) },
                     { id: 'schemes-edit', label: sc.editScheme, icon: Pencil, iconTone: 'ok', title: sc.editSchemeTitle, disabled: one === null, onSelect: () => one && open(one, true) },
-                    { id: 'schemes-modify', label: sc.modifyScheme, icon: PencilLine, iconTone: 'education', title: sc.modifySchemeTitle, disabled: one === null || !canConfigure, onSelect: () => one && startModify(one) },
+                    { id: 'schemes-modify', label: sc.modifyScheme, icon: PencilLine, iconTone: 'education', title: sc.modifySchemeTitle, disabled: one === null || !canConfigure, onSelect: () => one && startModify(one, one.scope_list ?? []) },
                     { id: 'schemes-delete', label: sc.deleteScheme, icon: Trash2, iconTone: 'danger', tone: 'delete', title: sc.deleteInactive, count: inactiveOf(selection.targets).length || undefined, disabled: inactiveOf(selection.targets).length === 0 || !canConfigure, onSelect: () => setDeleting(inactiveOf(selection.targets)) },
                 ],
             },
@@ -404,6 +435,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         ],
     });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/schemes', { academic_year_id: year }));
+    const placePanel = usePlaceFilters('/exams/schemes', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']);
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
 
     // ── «القالب» choices: three built-in, then the school's own templates ────────────────────────────────────────
@@ -486,14 +518,28 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         );
     };
 
-    const panel = [statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], filters.status, (v) => visitWith('/exams/schemes', { academic_year_id: yearId, status: v }))];
+    // «التصفية»: the schemes by state and by where they apply — the whole school, a branch, a specialization, a class,
+    // a section or a subject (a scheme for the whole school applies to every place).
+    const panel = [
+        statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], filters.status, (v) => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, status: v })),
+        {
+            id: 'whole-school',
+            title: sc.scopeKind,
+            icon: Library,
+            tone: 'authority',
+            onClear: filters.whole_school ? () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: null }) : undefined,
+            items: [{ key: 'whole-school', label: sc.scopeWhole, active: filters.whole_school === true, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: filters.whole_school ? null : 1 }) }],
+        },
+        ...placePanel,
+    ];
     return (
         <GradingPage title={sc.title} current="schemes" panel={panel}>
-            <AttendanceTable caption={sc.title} storageKey="grading-schemes" rows={list.rows} rowKey={(row) => row.id} columns={columns} emptyText={sc.empty} selection={selection} onOpen={(row) => open(row)} />
+            <AttendanceTable rowClassName={(row) => `sis-scheme-tint sis-scheme-tint--${row.id % 8}`} caption={sc.title} storageKey="grading-schemes" rows={list.rows} rowKey={(row) => row.id} columns={columns} emptyText={sc.empty} selection={selection} onOpen={(row) => open(row)} />
             {viewer.element}
 
             {detail !== null ? (
                 <SchemeWindow
+                    lookups={lookups}
                     detail={detail}
                     terms={terms}
                     itemTypes={itemTypes}
@@ -570,7 +616,12 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                         {
                             id: 'grading-scheme-form-scope',
                             title: sc.scopeKind,
-                            content: scopeFields(form),
+                            content: (
+                                <>
+                                    {scopeFields(form)}
+                                    <p className="sis-admission-sheet__label sis-branches-field--wide" role="status">{sc.scopeSummary}: {scopeNames(formScopes, lookups)} · {sc.scopeRows.replace(':count', String(formScopes.length))}</p>
+                                </>
+                            ),
                         },
                         ...(form.id === null && form.source.startsWith('saved:')
                             ? [
@@ -741,6 +792,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
  * shown as a tree: each item with branches has its own [+] / [−] (owner's request, 2026-12-04).
  */
 function SchemeWindow({
+    lookups,
     detail,
     terms,
     itemTypes,
@@ -752,6 +804,7 @@ function SchemeWindow({
     reopen,
     onModify,
 }: {
+    lookups: Lookups;
     detail: Detail;
     terms: Term[];
     itemTypes: ItemType[];
@@ -846,7 +899,8 @@ function SchemeWindow({
 
         return `${b.title} = ${head}${parts.join(glue)}${head ? ')' : ''}`;
     };
-    const scopeText = scopes.length === 0 ? sc.noScope : `${scopes.length}`;
+    const scopeText = scopes.length === 0 ? sc.noScope : `${scopeNames(scopes, lookups)} · ${sc.scopeRows.replace(':count', String(scopes.length))}`;
+    const dec = (v: string | null) => decimalsOf(v, plan.decimals);
 
     // ── «تحرير البنود» ──────────────────────────────────────────────────────────────────────────────────────────
     const formOf = (mode: 'add' | 'edit', parent: Item | null, item: Item | null): ItemForm => {
@@ -1119,12 +1173,12 @@ function SchemeWindow({
                             <div className="grid grid-cols-2 gap-x-4 md:grid-cols-4">
                                 <WindowFact label={sc.name} value={plan.name} />
                                 <WindowFact label={sc.code} value={<span dir="ltr">{plan.code}</span>} />
-                                <WindowFact label={g.common.status} value={g.schemeStatus[plan.status]} />
+                                <WindowFact label={g.common.status} value={<span className={`sis-grading-state sis-grading-state--${plan.status === 2 ? 'active' : 'inactive'}`}>{g.schemeStatus[plan.status]}</span>} />
                                 <WindowFact label={sc.schemeType} value={plan.scheme_type ?? '—'} />
-                                <WindowFact label={sc.passScore} value={<span dir="ltr">{plan.pass_score ?? sc.passHint}</span>} />
+                                <WindowFact label={sc.passScore} value={<span dir="ltr">{plan.pass_score === null ? sc.passHint : dec(plan.pass_score)}</span>} />
                                 <WindowFact label={sc.decimals} value={<span dir="ltr">{plan.decimals}</span>} />
-                                <WindowFact label={sc.decisionCap} value={<span dir="ltr">{plan.decision_cap ?? '—'}</span>} />
-                                <WindowFact label={sc.scopeSummary} value={scopeText} />
+                                <WindowFact label={sc.decisionCap} value={<span dir="ltr">{dec(plan.decision_cap)}</span>} />
+                                <WindowFact wide label={sc.scopeSummary} value={scopeText} />
                             </div>
                         ),
                     },
