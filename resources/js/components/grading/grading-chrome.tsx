@@ -570,9 +570,12 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
     const panels = useShellPanels();
     const p = t().grading.panel;
     const shown = !panels.isHidden('calendar');
+    // Order of the panel (owner's request, 2026-12-05): the year, then the state and the scope, then the places.
+    const rank = (g: PanelGroup) => (g.id === 'year' ? 0 : g.id === 'status' ? 1 : g.id === 'whole-school' ? 2 : 3);
+    const ordered = groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
     const list: PanelGroup[] =
         groups.length > 0
-            ? groups
+            ? ordered
             : [
                   {
                       id: 'sections',
