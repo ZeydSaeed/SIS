@@ -31,7 +31,7 @@ final class UpdateAssessmentPlanItemHandler implements CommandHandler
             $command->idempotencyKey,
             $command->correlationId,
             ['plan_id' => $command->planId, 'item_id' => $command->itemId, 'title' => $command->title, 'fields' => self::fieldsPayload($command)],
-            fn (): array => $this->editor->updateItem($command->planId, $command->schoolId, $command->itemId, AssessmentPlanRules::fields($command->kind, $command->title, $command->termId, $command->examTypeId, $command->deliveryMode, $command->aggregation, $command->maxScore, $command->weight, $command->titleEn, $command->passScore, $command->isRequired, $command->componentType, $command->function, $command->functionArg, $command->evaluationType, $command->functionParams)),
+            fn (): array => $this->editor->updateItem($command->planId, $command->schoolId, $command->itemId, AssessmentPlanRules::fields($command->kind, $command->title, $command->termId, $command->examTypeId, $command->deliveryMode, $command->aggregation, $command->maxScore, $command->weight, $command->titleEn, $command->passScore, $command->isRequired, $command->componentType, $command->function, $command->functionArg, $command->evaluationType, $command->functionParams, $command->sources, $command->isFinal)),
         );
     }
 
@@ -54,6 +54,8 @@ final class UpdateAssessmentPlanItemHandler implements CommandHandler
             'function_arg' => $command->functionArg,
             'evaluation_type' => $command->evaluationType,
             'function_params' => $command->functionParams,
+            'sources' => $command->sources,
+            'is_final' => $command->isFinal,
         ];
     }
 }

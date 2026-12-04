@@ -20,7 +20,7 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
 {
     private const PLAN_COLUMNS = ['id', 'school_id', 'academic_year_id', 'code', 'name', 'status', 'version_no', 'based_on_plan_id', 'effective_from', 'effective_to', 'pass_score', 'decimals', 'max_failed_subjects', 'decision_cap', 'scheme_type'];
 
-    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type', 'function_code', 'function_arg', 'evaluation_type', 'function_params'];
+    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type', 'function_code', 'function_arg', 'evaluation_type', 'function_params', 'sources', 'is_final'];
 
     public function yearExists(int $academicYearId): bool
     {
@@ -144,6 +144,28 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
     public function updateItem(int $itemId, PlanItemFields $fields): void
     {
         $this->itemsTable()->where('id', $itemId)->update(self::fieldRow($fields) + ['updated_at' => DB::raw('NOW()')]);
+    }
+
+    public function setLinks(int $itemId, ?array $sources, bool $isFinal): void
+    {
+        $this->itemsTable()->where('id', $itemId)->update(['sources' => $sources === null ? null : json_encode(array_values($sources)), 'is_final' => $isFinal, 'updated_at' => DB::raw('NOW()')]);
+    }
+
+    public function clearFinal(int $planId, int $exceptItemId): void
+    {
+        $this->itemsTable()->where('plan_id', $planId)->where('id', '<>', $exceptItemId)->where('is_final', true)->update(['is_final' => false, 'updated_at' => DB::raw('NOW()')]);
+    }
+
+    public function pruneSources(int $planId, array $removedIds): void
+    {
+        $gone = array_map('intval', $removedIds);
+        foreach ($this->itemsTable()->where('plan_id', $planId)->whereNotNull('sources')->get(['id', 'sources']) as $row) {
+            $list = array_map('intval', (array) json_decode((string) $row->sources, true));
+            $kept = array_values(array_diff($list, $gone));
+            if ($kept !== $list) {
+                $this->itemsTable()->where('id', $row->id)->update(['sources' => $kept === [] ? null : json_encode($kept), 'updated_at' => DB::raw('NOW()')]);
+            }
+        }
     }
 
     public function moveItem(int $itemId, ?int $parentId, int $sortOrder): void
@@ -290,6 +312,8 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             'function_arg' => $f->functionArg,
             'evaluation_type' => $f->evaluationType,
             'function_params' => $f->functionParams === null ? null : json_encode($f->functionParams, JSON_UNESCAPED_UNICODE),
+            'sources' => $f->sources === null ? null : json_encode(array_values($f->sources)),
+            'is_final' => $f->isFinal,
         ];
     }
 
@@ -337,6 +361,8 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             functionArg: ($r->function_arg ?? null) === null ? null : bcadd((string) $r->function_arg, '0', 2),
             evaluationType: ($r->evaluation_type ?? null) === null ? null : (int) $r->evaluation_type,
             functionParams: ($r->function_params ?? null) === null ? null : (array) json_decode((string) $r->function_params, true),
+            sources: ($r->sources ?? null) === null ? null : array_map('intval', (array) json_decode((string) $r->sources, true)),
+            isFinal: (bool) ($r->is_final ?? false),
         );
     }
 

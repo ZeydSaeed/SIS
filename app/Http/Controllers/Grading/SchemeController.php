@@ -238,6 +238,8 @@ final class SchemeController extends GradingController
             functionArg: $v['function_arg'] ?? null,
             evaluationType: isset($v['evaluation_type']) ? (int) $v['evaluation_type'] : null,
             functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
+            sources: isset($v['sources']) ? array_map('intval', (array) $v['sources']) : null,
+            isFinal: (bool) ($v['is_final'] ?? false),
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');
@@ -268,6 +270,8 @@ final class SchemeController extends GradingController
             functionArg: $v['function_arg'] ?? null,
             evaluationType: isset($v['evaluation_type']) ? (int) $v['evaluation_type'] : null,
             functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
+            sources: isset($v['sources']) ? array_map('intval', (array) $v['sources']) : null,
+            isFinal: (bool) ($v['is_final'] ?? false),
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');
@@ -374,6 +378,7 @@ final class SchemeController extends GradingController
             name: (string) ($request->validated('name') ?? ''),
             archive: (bool) ($request->validated('archive') ?? false),
             builtInCode: $request->validated('built_in_code') === null ? null : (int) $request->validated('built_in_code'),
+            code: $request->validated('code') === null ? null : (int) $request->validated('code'),
             actorUserId: $this->userId($request),
             idempotencyKey: $this->key($request),
         ));

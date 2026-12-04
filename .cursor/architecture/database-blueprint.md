@@ -1534,6 +1534,8 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 **Conditions (2026-12-04, migration `2026_12_05_110000_grading_item_function_params`):** `function_params JSONB` on `exams.assessment_plan_items` (op, value %, then / else, then_value / else_value) — CHECK only with a function and an object. `grading.item_types.code` ≥ 1: a row with code < 100 overrides a built-in type for the school (renamed, or hidden when status 2).
 
+**Headings, sources, final (2026-12-04, migration `2026_12_05_130000_grading_item_headings_and_sources`):** a kind-1 item may have no aggregation («عنوان», a heading); `sources JSONB` (array of item ids of the same plan, only on a computed kind-1 item) — the items it combines instead of its children; `is_final BOOLEAN NOT NULL DEFAULT false` (kind 2 or computed kind 1) with UNIQUE (plan_id) WHERE is_final — the subject's final mark.
+
 ### `grading.page_settings` (2026-12-04, migration `2026_12_05_120000_create_grading_page_settings`)
 
 > Settings of the «نظام الدرجات» pages: `school_id`, `academic_year_id`, `key` (`format` = the marks' colour rules), `settings JSONB` (object), `version`, `updated_by`, timestamps; UNIQUE (school, year, key); FORCE RLS; DELETE rejected.

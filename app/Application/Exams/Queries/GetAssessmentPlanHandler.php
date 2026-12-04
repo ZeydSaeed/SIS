@@ -98,6 +98,8 @@ final class GetAssessmentPlanHandler
             'function_arg' => $item->functionArg,
             'evaluation_type' => $item->evaluationType,
             'function_params' => $item->functionParams,
+            'sources' => $item->sources ?? [],
+            'is_final' => $item->isFinal,
         ];
     }
 }

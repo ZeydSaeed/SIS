@@ -1,6 +1,7 @@
 import { Plus, RotateCcw, SquareFunction, Trash2, PencilLine, Search } from 'lucide-react';
 import { useState } from 'react';
 import { AttendanceTable, useAttendanceSelection, WindowFact, type AttendanceColumn } from '@/components/attendance/attendance-chrome';
+import { SisMultiSelect } from '@/components/sis/sis-multi-select';
 import { GradingWindow, gradingPost } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -189,16 +190,75 @@ export function FunctionPicker({ functions, value, arg, params, onPick, onClose 
 
 // ── «أنواع المكوّن / التقويم» ────────────────────────────────────────────────────────────────────────────────────
 
-/** The system's types and the school's own in one table: renamed, removed (hidden) or restored; new ones added. */
+type TypeRow = ReturnType<typeof typeRows>[number] & { n: number };
+type TypeForm = { row: TypeRow | null; name: string; source: 'system' | 'school'; code: string; active: boolean };
+
+/**
+ * The system's types and the school's own in one table: «تحرير» edits names and states in the table, «تعديل» opens
+ * the form (name, source, state, code); a removed type can be brought back.
+ */
 export function ItemTypesWindow({ category, itemTypes, canConfigure, onClose, reopen }: { category: 1 | 2; itemTypes: ItemType[]; canConfigure: boolean; onClose: () => void; reopen: () => void }) {
     const sc = t().grading.schemes;
     const g = t().grading;
-    const rows = typeRows(itemTypes, category).map((r, i) => ({ ...r, n: i + 1 }));
+    const rows: TypeRow[] = typeRows(itemTypes, category).map((r, i) => ({ ...r, n: i + 1 }));
     const selection = useAttendanceSelection(rows, (row) => row.n, `grading-item-types-${category}`);
     const picked = selection.targets.length === 1 ? selection.targets[0] : null;
-    const [naming, setNaming] = useState<{ row: (typeof rows)[number] | null; name: string } | null>(null);
+    const [form, setForm] = useState<TypeForm | null>(null);
+    const [inline, setInline] = useState<Record<number, { name: string; active: boolean }> | null>(null);
     const title = category === 1 ? sc.typesComponent : sc.typesEvaluation;
-    const body = (row: (typeof rows)[number], extra: Record<string, unknown>) => (row.system ? { category, built_in_code: row.code, ...extra } : { category, type_id: row.id, ...extra });
+    const builtIn = category === 1 ? BUILT_IN_COMPONENTS : BUILT_IN_EVALUATIONS;
+    const usedCodes = new Set(itemTypes.filter((x) => x.category === category).map((x) => x.code));
+    const nextCodes = (() => {
+        const out: number[] = [];
+        for (let c = 100; out.length < 20 && c < 1000; c++) {
+            if (!usedCodes.has(c)) {
+                out.push(c);
+            }
+        }
+
+        return out;
+    })();
+    const stateOptions = [{ value: '1', label: sc.typeActive }, { value: '0', label: sc.typeHidden }];
+    // One row's save: a system type → its school override; a school type → itself (new: with the chosen code).
+    const body = (f: TypeForm): Record<string, unknown> => {
+        const name = f.name.trim();
+        if (f.source === 'system') {
+            return f.active ? { category, built_in_code: Number(f.code), name } : { category, built_in_code: Number(f.code), archive: true };
+        }
+        if (f.row === null) {
+            return { category, name, code: Number(f.code) };
+        }
+
+        return f.active ? { category, type_id: f.row.id, name } : { category, type_id: f.row.id, archive: true };
+    };
+    const openForm = (row: TypeRow | null) =>
+        setForm(row === null
+            ? { row: null, name: '', source: 'school', code: String(nextCodes[0] ?? 100), active: true }
+            : { row, name: row.name, source: row.system ? 'system' : 'school', code: String(row.code), active: !row.hidden });
+    const saveInline = () => {
+        if (inline === null) {
+            return;
+        }
+        const changed = rows.filter((r) => inline[r.n] && (inline[r.n].name.trim() !== r.name || inline[r.n].active === r.hidden));
+        const next = (i: number) => {
+            if (i >= changed.length) {
+                setInline(null);
+                selection.clear();
+
+                return;
+            }
+            const r = changed[i];
+            gradingPost('/exams/schemes/types', body({ row: r, name: inline[r.n].name, source: r.system ? 'system' : 'school', code: String(r.code), active: inline[r.n].active }), { onSuccess: () => next(i + 1) });
+        };
+        next(0);
+    };
+    const codeOptions = form === null
+        ? []
+        : form.row !== null
+          ? [{ value: form.code, label: form.code }]
+          : form.source === 'system'
+            ? builtIn.map((c) => ({ value: String(c), label: `${c} — ${category === 1 ? g.componentType[c] : g.deliveryMode[c]}` }))
+            : nextCodes.map((c) => ({ value: String(c), label: String(c) }));
 
     return (
         <>
@@ -210,20 +270,34 @@ export function ItemTypesWindow({ category, itemTypes, canConfigure, onClose, re
                 footer={
                     canConfigure ? (
                         <>
-                            <Button type="button" variant="outline" onClick={() => setNaming({ row: null, name: '' })}>
+                            <Button type="button" variant="outline" onClick={() => openForm(null)}>
                                 <Plus className="size-4" aria-hidden /> {sc.typeNew}
                             </Button>
-                            <Button type="button" variant="outline" disabled={picked === null} onClick={() => picked && setNaming({ row: picked, name: picked.name })}>
-                                <PencilLine className="size-4" aria-hidden /> {sc.typeRename}
+                            {inline === null ? (
+                                <Button type="button" variant="outline" disabled={selection.targets.length === 0} onClick={() => { const next: Record<number, { name: string; active: boolean }> = {}; selection.targets.forEach((r) => { next[r.n] = { name: r.name, active: !r.hidden }; }); setInline(next); }}>
+                                    <PencilLine className="size-4" aria-hidden /> {sc.typeEdit}
+                                </Button>
+                            ) : (
+                                <>
+                                    <Button type="button" onClick={saveInline}>
+                                        {sc.typeSaveAll}
+                                    </Button>
+                                    <Button type="button" variant="outline" onClick={() => setInline(null)}>
+                                        {g.common.cancel}
+                                    </Button>
+                                </>
+                            )}
+                            <Button type="button" variant="outline" disabled={picked === null || inline !== null} onClick={() => picked && openForm(picked)}>
+                                <PencilLine className="size-4" aria-hidden /> {sc.typeModify}
                             </Button>
                             {picked?.hidden ? (
-                                <Button type="button" variant="outline" onClick={() => setNaming({ row: picked, name: picked.name })}>
+                                <Button type="button" variant="outline" onClick={() => picked && openForm(picked)}>
                                     <RotateCcw className="size-4" aria-hidden /> {sc.typeRestore}
                                 </Button>
                             ) : (
-                                <Button type="button" variant="outline" disabled={selection.targets.length === 0} onClick={() => {
+                                <Button type="button" variant="outline" disabled={selection.targets.length === 0 || inline !== null} onClick={() => {
                                     const list = selection.targets.filter((r) => !r.hidden);
-                                    const next = (i: number) => (i < list.length ? gradingPost('/exams/schemes/types', body(list[i], { archive: true }), { onSuccess: () => next(i + 1) }) : selection.clear());
+                                    const next = (i: number) => (i < list.length ? gradingPost('/exams/schemes/types', body({ row: list[i], name: list[i].name, source: list[i].system ? 'system' : 'school', code: String(list[i].code), active: false }), { onSuccess: () => next(i + 1) }) : selection.clear());
                                     next(0);
                                 }}>
                                     <Trash2 className="size-4" aria-hidden /> {sc.typeArchive}
@@ -244,14 +318,31 @@ export function ItemTypesWindow({ category, itemTypes, canConfigure, onClose, re
                                 rows={rows}
                                 rowKey={(row) => row.n}
                                 columns={[
-                                    { id: 'name', header: sc.typeName, kind: 'name', cell: (row) => (row.hidden ? <s>{row.name}</s> : row.name), text: (row) => row.name },
-                                    { id: 'source', header: sc.typeSource, kind: 'text', cell: (row) => (row.system ? sc.typeSystem : sc.typeSchool) },
-                                    { id: 'state', header: g.common.status, kind: 'status', tone: (row) => (row.hidden ? 4 : 1), cell: (row) => (row.hidden ? sc.typeHidden : g.schemeStatus[2]) },
-                                    { id: 'code', header: sc.code, kind: 'num', cell: (row) => <span dir="ltr">{row.code}</span> },
+                                    {
+                                        id: 'name',
+                                        header: sc.typeName,
+                                        kind: 'plain',
+                                        sort: false,
+                                        cell: (row) => (inline?.[row.n] ? <ResultsCellInput label={`${sc.typeName}: ${row.name}`} value={inline[row.n].name} onChange={(v) => setInline({ ...inline, [row.n]: { ...inline[row.n], name: v } })} /> : row.hidden ? <s>{row.name}</s> : row.name),
+                                    },
+                                    { id: 'source', header: sc.typeSource, kind: 'text', sort: false, cell: (row) => (row.system ? sc.typeSystem : sc.typeSchool) },
+                                    {
+                                        id: 'state',
+                                        header: g.common.status,
+                                        kind: 'plain',
+                                        sort: false,
+                                        cell: (row) =>
+                                            inline?.[row.n] ? (
+                                                <select className="sis-att-cell-input" aria-label={`${g.common.status}: ${row.name}`} value={inline[row.n].active ? '1' : '0'} onChange={(e) => setInline({ ...inline, [row.n]: { ...inline[row.n], active: e.target.value === '1' } })}>
+                                                    {stateOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                                </select>
+                                            ) : row.hidden ? sc.typeHidden : sc.typeActive,
+                                    },
+                                    { id: 'code', header: sc.code, kind: 'num', sort: false, cell: (row) => <span dir="ltr">{row.code}</span> },
                                 ]}
                                 emptyText={sc.typeEmpty}
                                 selection={selection}
-                                onOpen={(row) => canConfigure && setNaming({ row, name: row.name })}
+                                onOpen={(row) => canConfigure && inline === null && openForm(row)}
                                 fit={false}
                                 pageSize={100}
                             />
@@ -259,22 +350,35 @@ export function ItemTypesWindow({ category, itemTypes, canConfigure, onClose, re
                     },
                 ]}
             />
-            {naming !== null ? (
+            {form !== null ? (
                 <GradingWindow
-                    title={naming.row === null ? `${sc.typeNew} — ${title}` : `${sc.typeRename} — ${naming.row.name}`}
+                    title={form.row === null ? `${sc.typeNew} — ${title}` : `${sc.typeModify} — ${form.row.name}`}
+                    columns={2}
                     confirmLabel={g.common.save}
-                    confirmDisabled={naming.name.trim() === ''}
-                    onConfirm={() =>
-                        gradingPost('/exams/schemes/types', naming.row === null ? { category, name: naming.name.trim() } : body(naming.row, { name: naming.name.trim() }), {
-                            onSuccess: () => {
-                                setNaming(null);
-                                selection.clear();
-                            },
-                        })
-                    }
-                    onClose={() => setNaming(null)}
-                    reopen={() => setNaming(naming)}
-                    sections={[{ id: 'grading-type-name', title, content: <RegistryTextField label={sc.typeName} editing required value={naming.name} onChange={(v) => setNaming({ ...naming, name: v })} /> }]}
+                    confirmDisabled={form.active && form.name.trim() === ''}
+                    onConfirm={() => gradingPost('/exams/schemes/types', body(form), { onSuccess: () => { setForm(null); selection.clear(); } })}
+                    onClose={() => setForm(null)}
+                    sections={[
+                        {
+                            id: 'grading-type-form',
+                            title,
+                            content: (
+                                <>
+                                    <RegistryTextField label={sc.typeName} editing required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+                                    <RegistryListField
+                                        label={sc.typeSource}
+                                        editing={form.row === null}
+                                        value={form.source}
+                                        display={form.source === 'system' ? sc.typeSystem : sc.typeSchool}
+                                        options={[{ value: 'school', label: sc.typeSchool }, { value: 'system', label: sc.typeSystem }]}
+                                        onChange={(v) => setForm({ ...form, source: v as 'system' | 'school', code: v === 'system' ? String(builtIn[0]) : String(nextCodes[0] ?? 100) })}
+                                    />
+                                    <RegistryListField label={g.common.status} editing value={form.active ? '1' : '0'} display={form.active ? sc.typeActive : sc.typeHidden} options={stateOptions} onChange={(v) => setForm({ ...form, active: v === '1' })} />
+                                    <RegistryListField label={sc.code} editing={form.row === null} value={form.code} display={codeOptions.find((o) => o.value === form.code)?.label ?? form.code} options={codeOptions} onChange={(v) => setForm({ ...form, code: v, name: form.source === 'system' && form.name === '' ? (codeOptions.find((o) => o.value === v)?.label.split(' — ')[1] ?? '') : form.name })} />
+                                </>
+                            ),
+                        },
+                    ]}
                 />
             ) : null}
         </>
@@ -390,8 +494,9 @@ export type ItemForm = {
     max: string;
     weight: string;
     pass: string;
+    /** '' = «بلا»: a heading («عنوان») that only groups the items under it. */
     aggregation: string;
-    /** «نوع التقويم»: `d:1`…`d:5` (system) or `e:100`… (the school's own). */
+    /** «نوع الامتحان»: `d:1`…`d:5` (system) or `e:100`… (the school's own). */
     evaluation: string;
     component: string;
     term: string;
@@ -399,6 +504,11 @@ export type ItemForm = {
     fn: string;
     fnArg: string;
     fnParams: FunctionParams | null;
+    /** «البند الرئيسي»: the parent's key ('' = top level). */
+    parent: string;
+    /** «يُحسب من»: the keys of the items this computed item combines. */
+    sources: string[];
+    isFinal: boolean;
 };
 
 export const KIND_CHILDREN: Record<number, number[]> = { 0: [1, 2], 1: [1, 2], 2: [3], 3: [4], 4: [] };
@@ -421,6 +531,8 @@ export function ItemFormWindow({
     kindOptions,
     termOptions,
     inheritedTerm,
+    parentOptions,
+    sourceOptions,
     itemTypes,
     functions,
     onConfirm,
@@ -431,8 +543,12 @@ export function ItemFormWindow({
     title: string;
     kindOptions: Array<{ value: string; label: string }>;
     termOptions: Array<{ value: string; label: string }>;
-    /** «الفصل (موروث من …)»: the label and term name when a parent sets the term. */
+    /** «الفصل الدراسي (موروث من …)»: the label and term name when the chosen parent sets the term. */
     inheritedTerm: { label: string; name: string } | null;
+    /** «البند الرئيسي»: the items this item may sit under ('' = top level). */
+    parentOptions: Array<{ value: string; label: string }>;
+    /** «يُحسب من»: the items with a mark this item may combine. */
+    sourceOptions: Array<{ value: string; label: string }>;
     itemTypes: ItemType[];
     functions: FunctionDef[];
     onConfirm: () => void;
@@ -442,12 +558,16 @@ export function ItemFormWindow({
     const sc = g.schemes;
     const fx = g.functions;
     const [picking, setPicking] = useState(false);
+    const heading = form.kind === '1' && form.aggregation === '';
+    const computed = form.kind === '1' && form.aggregation !== '';
     const components = [{ value: '', label: '—' }, ...typeRows(itemTypes, 1).filter((r) => !r.hidden || String(r.code) === form.component).map((r) => ({ value: String(r.code), label: r.name }))];
     const evaluations = typeRows(itemTypes, 2).filter((r) => !r.hidden || (r.system ? `d:${r.code}` : `e:${r.code}`) === form.evaluation).map((r) => ({ value: r.system ? `d:${r.code}` : `e:${r.code}`, label: r.name }));
     if (!evaluations.some((o) => o.value === form.evaluation)) {
         evaluations.push({ value: form.evaluation, label: typeName(itemTypes, 2, Number(form.evaluation.split(':')[1])) });
     }
     const fnLabel = form.fn === '' ? sc.functionPick : `${functions.find((x) => x.code === form.fn)?.excel ?? form.fn} — ${fx.names[form.fn] ?? ''}${form.fnArg ? ` (${form.fnArg})` : ''}${form.fnParams ? ` [${form.fnParams.op} ${form.fnParams.value}%]` : ''}`;
+    const multi = { className: 'sis-admission-sheet-list-select', triggerClassName: 'sis-admission-sheet__control sis-admission-draft-select', menuClassName: 'sis-admission-sheet-list-select__menu' };
+    const yesNo = [{ value: '1', label: sc.yes }, { value: '0', label: sc.no }];
 
     return (
         <>
@@ -458,18 +578,30 @@ export function ItemFormWindow({
                 confirmDisabled={form.title.trim() === '' || (form.kind === '1' && form.aggregation === '4' && form.fn === '')}
                 onConfirm={onConfirm}
                 onClose={onClose}
-                reopen={() => setForm(form)}
                 sections={[
                     {
                         id: 'scheme-item',
-                        title: g.itemKind[Number(form.kind)],
+                        title: heading ? sc.heading : g.itemKind[Number(form.kind)],
                         content: (
                             <>
-                                {form.mode === 'add' ? <RegistryListField label={sc.kind} editing required value={form.kind} display={g.itemKind[Number(form.kind)]} options={kindOptions} onChange={(v) => setForm({ ...form, kind: v })} /> : null}
+                                {form.mode === 'add' ? <RegistryListField label={sc.kind} editing required value={form.kind} display={kindOptions.find((o) => o.value === form.kind)?.label ?? '—'} options={kindOptions} onChange={(v) => setForm({ ...form, kind: v })} /> : null}
+                                <RegistryListField label={sc.parentLabel} editing value={form.parent} display={parentOptions.find((o) => o.value === form.parent)?.label ?? sc.parentNone} options={parentOptions} onChange={(v) => setForm({ ...form, parent: v })} />
                                 <RegistryTextField label={sc.itemTitle} editing required value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
                                 <RegistryTextField label={sc.titleEn} editing dir="ltr" value={form.title_en} onChange={(v) => setForm({ ...form, title_en: v })} />
                                 {form.kind === '1' ? (
-                                    <RegistryListField label={sc.aggregationLabel} editing required value={form.aggregation} display={g.aggregation[Number(form.aggregation)]} options={[1, 2, 3, 4].map((x) => ({ value: String(x), label: g.aggregation[x] }))} onChange={(v) => { setForm({ ...form, aggregation: v }); if (v === '4' && form.fn === '') { setPicking(true); } }} />
+                                    <RegistryListField
+                                        label={sc.aggregationLabel}
+                                        editing
+                                        value={form.aggregation}
+                                        display={form.aggregation === '' ? sc.aggregationNone : g.aggregation[Number(form.aggregation)]}
+                                        options={[{ value: '', label: sc.aggregationNone }, ...[1, 2, 3, 4].map((x) => ({ value: String(x), label: g.aggregation[x] }))]}
+                                        onChange={(v) => {
+                                            setForm({ ...form, aggregation: v, ...(v === '' ? { sources: [], isFinal: false } : {}) });
+                                            if (v === '4' && form.fn === '') {
+                                                setPicking(true);
+                                            }
+                                        }}
+                                    />
                                 ) : (
                                     <RegistryTextField label={sc.maxScore} editing required dir="ltr" value={form.max} onChange={(v) => setForm({ ...form, max: v })} />
                                 )}
@@ -485,19 +617,30 @@ export function ItemFormWindow({
                                         </Button>
                                     </label>
                                 ) : null}
+                                {computed ? (
+                                    <label className="flex min-w-0 flex-col gap-1">
+                                        <span className="sis-admission-sheet__label">{sc.sourcesLabel}</span>
+                                        <SisMultiSelect values={form.sources} options={sourceOptions} allLabel="—" ariaLabel={sc.sourcesLabel} wrapChosen onChange={(values) => setForm({ ...form, sources: values })} {...multi} />
+                                    </label>
+                                ) : null}
                                 {form.kind === '2' ? <RegistryListField label={sc.delivery} editing required value={form.evaluation} display={evaluations.find((o) => o.value === form.evaluation)?.label ?? '—'} options={evaluations} onChange={(v) => setForm({ ...form, evaluation: v })} /> : null}
-                                {Number(form.kind) <= 2 ? (
+                                {Number(form.kind) <= 2 && (heading || form.kind === '2' || computed) ? (
                                     inheritedTerm !== null ? (
                                         <RegistryTextField label={inheritedTerm.label} editing={false} value={inheritedTerm.name} onChange={() => undefined} />
                                     ) : (
-                                        <RegistryListField label={sc.term} editing value={form.term} display={termOptions.find((o) => o.value === form.term)?.label ?? '—'} options={termOptions} onChange={(v) => setForm({ ...form, term: v })} />
+                                        <RegistryListField label={sc.academicTerm} editing value={form.term} display={termOptions.find((o) => o.value === form.term)?.label ?? '—'} options={termOptions} onChange={(v) => setForm({ ...form, term: v })} />
                                     )
                                 ) : null}
-                                <RegistryTextField label={sc.weightLabel} editing dir="ltr" value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} />
-                                <RegistryTextField label={sc.passLabel} editing dir="ltr" value={form.pass} onChange={(v) => setForm({ ...form, pass: v })} />
-                                <RegistryListField label={sc.component} editing value={form.component} display={components.find((o) => o.value === form.component)?.label ?? '—'} options={components} onChange={(v) => setForm({ ...form, component: v })} />
-                                <RegistryListField label={sc.requiredLabel} editing value={form.required ? '1' : '0'} display={form.required ? g.gradebook.required : g.gradebook.optional} options={[{ value: '1', label: g.gradebook.required }, { value: '0', label: g.gradebook.optional }]} onChange={(v) => setForm({ ...form, required: v === '1' })} />
-                                {Number(form.kind) <= 2 ? <p className="sis-admission-sheet__label sis-branches-field--wide">{sc.termHint}</p> : null}
+                                {heading ? null : (
+                                    <>
+                                        <RegistryTextField label={sc.weightLabel} editing dir="ltr" value={form.weight} onChange={(v) => setForm({ ...form, weight: v })} />
+                                        <RegistryTextField label={sc.passLabel} editing dir="ltr" value={form.pass} onChange={(v) => setForm({ ...form, pass: v })} />
+                                        <RegistryListField label={sc.component} editing value={form.component} display={components.find((o) => o.value === form.component)?.label ?? '—'} options={components} onChange={(v) => setForm({ ...form, component: v })} />
+                                        <RegistryListField label={sc.requiredLabel} editing value={form.required ? '1' : '0'} display={form.required ? g.gradebook.required : g.gradebook.optional} options={[{ value: '1', label: g.gradebook.required }, { value: '0', label: g.gradebook.optional }]} onChange={(v) => setForm({ ...form, required: v === '1' })} />
+                                    </>
+                                )}
+                                {computed || form.kind === '2' ? <RegistryListField label={sc.finalLabel} editing value={form.isFinal ? '1' : '0'} display={form.isFinal ? sc.yes : sc.no} options={yesNo} onChange={(v) => setForm({ ...form, isFinal: v === '1' })} /> : null}
+                                <p className="sis-admission-sheet__label sis-branches-field--wide">{heading ? sc.headingHint : computed ? sc.sourcesHint : sc.termHint}</p>
                             </>
                         ),
                     },
@@ -534,7 +677,7 @@ export function itemBody(f: ItemForm, term: number | null) {
         max: kind === 1 ? null : f.max.trim() || null,
         weight: f.weight.trim() || null,
         pass: f.pass.trim() || null,
-        aggregation: kind === 1 ? Number(f.aggregation) : null,
+        aggregation: kind === 1 && f.aggregation !== '' ? Number(f.aggregation) : null,
         delivery_mode: kind === 2 ? ev.delivery : null,
         evaluation_type: kind === 2 ? ev.evaluation : null,
         component_type: f.component === '' ? null : Number(f.component),
@@ -543,5 +686,7 @@ export function itemBody(f: ItemForm, term: number | null) {
         function_code: formula ? f.fn || null : null,
         function_arg: formula ? f.fnArg || null : null,
         function_params: formula ? f.fnParams : null,
+        sources: kind === 1 && f.aggregation !== '' && f.sources.length > 0 ? f.sources.map(Number) : null,
+        is_final: f.isFinal && (kind === 2 || (kind === 1 && f.aggregation !== '')),
     };
 }

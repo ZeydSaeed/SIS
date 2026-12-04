@@ -113,6 +113,9 @@ final class AssessmentPlanEditor
         AssessmentPlanRules::assertParent($parent, $fields->kind);
         $this->assertLookups($plan, $fields);
 
+        if ($fields->sources !== null) {
+            AssessmentPlanRules::assertSources($items, null, $fields->sources);
+        }
         $sort = $this->nextSort($items, $parentId);
         $ids = [];
         foreach ($titles as $title) {
@@ -121,7 +124,11 @@ final class AssessmentPlanEditor
                 $fields->aggregation?->value, $fields->maxScore, $fields->weight,
                 $fields->titleEn, $fields->passScore, $fields->isRequired, $fields->componentType,
                 $fields->function?->value, $fields->functionArg, $fields->evaluationType, $fields->functionParams,
+                $fields->sources, $fields->isFinal && count($titles) === 1,
             );
+            if ($one->isFinal) {
+                $this->plans->clearFinal($planId, 0);
+            }
             $ids[] = $this->plans->insertItem($planId, $schoolId, $parentId, $one, $sort++);
         }
 
@@ -141,6 +148,12 @@ final class AssessmentPlanEditor
             throw AssessmentPlanException::itemInUse();
         }
         $this->assertLookups($plan, $fields);
+        if ($fields->sources !== null) {
+            AssessmentPlanRules::assertSources($this->plans->items($planId), $itemId, $fields->sources);
+        }
+        if ($fields->isFinal) {
+            $this->plans->clearFinal($planId, $itemId);
+        }
         $this->plans->updateItem($itemId, $fields);
 
         return ['plan_id' => $planId, 'details' => ['item_id' => $itemId]];
@@ -183,6 +196,7 @@ final class AssessmentPlanEditor
             throw AssessmentPlanException::itemInUse();
         }
         $this->plans->deleteItems($planId, $ids);
+        $this->plans->pruneSources($planId, $ids);
 
         return ['plan_id' => $planId, 'details' => ['removed' => $ids]];
     }
@@ -367,7 +381,9 @@ final class AssessmentPlanEditor
         }
 
         $ids = [];
-        $insert = function (PlanTemplateNode $node, ?int $parentId, int $sort) use (&$insert, &$ids, &$typeByCode, $planId, $schoolId, $termByOrder): void {
+        $refs = [];
+        $links = [];
+        $insert = function (PlanTemplateNode $node, ?int $parentId, int $sort) use (&$insert, &$ids, &$refs, &$links, &$typeByCode, $planId, $schoolId, $termByOrder): void {
             // «نظام الدرجات» (ADR-026): the template no longer creates exam (mark) types — an existing one is linked.
             $typeId = $node->examTypeCode === null ? null : ($typeByCode[strtoupper(ExamTypeRules::code($node->examTypeCode))] ?? null);
             $fields = AssessmentPlanRules::fields(
@@ -377,11 +393,23 @@ final class AssessmentPlanEditor
             );
             $id = $this->plans->insertItem($planId, $schoolId, $parentId, $fields, $sort);
             $ids[] = $id;
+            if ($node->ref !== null) {
+                $refs[$node->ref] = $id;
+            }
+            if ($node->sources !== [] || $node->isFinal) {
+                $links[] = [$id, $node];
+            }
             foreach ($node->children as $i => $child) {
                 $insert($child, $id, $i + 1);
             }
         };
-        $insert(IraqiVocationalPlanTemplate::build($monthsPerTerm, $mode, count($terms)), null, 1);
+        foreach (IraqiVocationalPlanTemplate::build($monthsPerTerm, $mode, count($terms)) as $i => $top) {
+            $insert($top, null, $i + 1);
+        }
+        foreach ($links as [$id, $node]) {
+            $sources = array_values(array_filter(array_map(static fn (string $ref): ?int => $refs[$ref] ?? null, $node->sources)));
+            $this->plans->setLinks($id, $sources === [] ? null : $sources, $node->isFinal);
+        }
 
         return $ids;
     }
@@ -391,7 +419,9 @@ final class AssessmentPlanEditor
     {
         $children = AssessmentPlanRules::children($this->plans->items($fromPlanId));
         $ids = [];
-        $copy = function (int $oldParent, ?int $newParent) use (&$copy, &$ids, $children, $toPlanId, $schoolId): void {
+        $map = [];
+        $links = [];
+        $copy = function (int $oldParent, ?int $newParent) use (&$copy, &$ids, &$map, &$links, $children, $toPlanId, $schoolId): void {
             foreach ($children[$oldParent] ?? [] as $item) {
                 $id = $this->plans->insertItem($toPlanId, $schoolId, $newParent, new PlanItemFields(
                     $item->kind, $item->title, $item->termId, $item->examTypeId, $item->deliveryMode,
@@ -399,11 +429,19 @@ final class AssessmentPlanEditor
                     $item->titleEn, $item->passScore, $item->isRequired, $item->componentType,
                     $item->function, $item->functionArg, $item->evaluationType, $item->functionParams,
                 ), $item->sortOrder);
+                $map[$item->id] = $id;
+                $links[] = $item;
                 $ids[] = $id;
                 $copy($item->id, $id);
             }
         };
         $copy(0, null);
+        // «يُحسب من» points at the copy's own items; the final item stays final.
+        foreach ($links as $item) {
+            if ($item->sources !== null || $item->isFinal) {
+                $this->plans->setLinks($map[$item->id], $item->sources === null ? null : array_values(array_filter(array_map(static fn (int $id): ?int => $map[$id] ?? null, $item->sources))), $item->isFinal);
+            }
+        }
 
         return $ids;
     }

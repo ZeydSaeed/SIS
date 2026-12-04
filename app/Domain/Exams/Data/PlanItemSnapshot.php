@@ -34,5 +34,15 @@ final readonly class PlanItemSnapshot
         public ?int $evaluationType = null,
         /** The condition of a conditional function (PlanFunction::normalizeParams). @var array<string, string>|null */
         public ?array $functionParams = null,
+        /** «يُحسب من»: ids of the items a computed item combines instead of its children. @var list<int>|null */
+        public ?array $sources = null,
+        /** The item whose mark is the subject's final mark («الدرجة النهائية للمادة»). */
+        public bool $isFinal = false,
     ) {}
+
+    /** «عنوان»: a calculated-kind item without aggregation only groups the items under it. */
+    public function isHeading(): bool
+    {
+        return $this->kind === \App\Domain\Exams\ValueObjects\PlanItemKind::Group && $this->aggregation === null;
+    }
 }

@@ -32,6 +32,11 @@ final class AssessmentPlanException extends SisDomainException
         return new self('Unknown plan item kind.', 'exams.plans.kind_invalid');
     }
 
+    public static function invalidSources(): self
+    {
+        return new self('An item is computed from other items of the scheme that have a mark, never from itself.', 'exams.plans.sources_invalid');
+    }
+
     public static function invalidScore(): self
     {
         return new self('A maximum mark must be a number above 0 and at most 1000, with up to two decimals.', 'exams.plans.score_invalid');

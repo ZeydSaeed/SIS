@@ -15,6 +15,8 @@ final readonly class SaveGradingItemTypeCommand implements Command
         public bool $archive,
         /** A built-in type (code < 100) renamed or hidden by the school; null for the school's own types. */
         public ?int $builtInCode,
+        /** A new school type's chosen code (>= 100, free); null = the next free one. */
+        public ?int $code = null,
         public int $actorUserId,
         public string $idempotencyKey,
     ) {}

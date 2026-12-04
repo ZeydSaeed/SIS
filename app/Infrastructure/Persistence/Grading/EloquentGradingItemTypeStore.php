@@ -11,7 +11,7 @@ final class EloquentGradingItemTypeStore implements GradingItemTypeStorePort
     public function list(int $schoolId): array
     {
         return $this->table()->where('school_id', $schoolId)
-            ->where(static fn ($q) => $q->where('status', 1)->orWhere('code', '<', 100))
+            // Every row: active and removed («محذوف من القوائم») — a removed type can be brought back.
             ->orderBy('category')->orderBy('code')
             ->get(['id', 'category', 'code', 'name', 'status'])
             ->map(static fn (object $r): array => ['id' => (int) $r->id, 'category' => (int) $r->category, 'code' => (int) $r->code, 'name' => (string) $r->name, 'status' => (int) $r->status])
@@ -41,7 +41,7 @@ final class EloquentGradingItemTypeStore implements GradingItemTypeStorePort
 
     public function find(int $schoolId, int $id): ?array
     {
-        $r = $this->table()->where('school_id', $schoolId)->where('id', $id)->where('status', 1)->first(['id', 'category', 'code', 'name']);
+        $r = $this->table()->where('school_id', $schoolId)->where('id', $id)->first(['id', 'category', 'code', 'name']);
 
         return $r === null ? null : ['id' => (int) $r->id, 'category' => (int) $r->category, 'code' => (int) $r->code, 'name' => (string) $r->name];
     }

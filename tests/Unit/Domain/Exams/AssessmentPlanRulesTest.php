@@ -75,7 +75,7 @@ final class AssessmentPlanRulesTest extends TestCase
             'exams.plans.score_invalid' => fn () => AssessmentPlanRules::fields(3, 'x', null, null, null, null, '1000.01', null),
             'exams.plans.weight_invalid' => fn () => AssessmentPlanRules::fields(3, 'x', null, null, null, null, '10', '100.5'),
             'exams.plans.delivery_required' => fn () => AssessmentPlanRules::fields(2, 'x', null, null, null, null, '10', null),
-            'exams.plans.aggregation_required' => fn () => AssessmentPlanRules::fields(1, 'x', null, null, null, null, null, null),
+            'exams.plans.aggregation_required' => fn () => AssessmentPlanRules::fields(1, 'x', null, null, null, 9, null, null),
         ];
         foreach ($cases as $code => $case) {
             try {
@@ -207,19 +207,19 @@ final class AssessmentPlanRulesTest extends TestCase
     #[Test]
     public function the_iraqi_template_follows_the_ministry_shape(): void
     {
-        $root = IraqiVocationalPlanTemplate::build(3, DeliveryMode::Practical);
-        $this->assertSame(PlanAggregation::Weighted, $root->aggregation);
-        [$coursework, $final] = $root->children;
-        $this->assertSame(['50.00', '50.00'], [$coursework->weight, $final->weight]);
-        $this->assertSame('FIN', $final->examTypeCode);
-        $this->assertSame(2, $final->termOrder);
-        $this->assertSame(PlanAggregation::Mean, $coursework->aggregation);
-
-        [$term1, $mid, $term2] = $coursework->children;
+        [$term1, $mid, $term2, $coursework, $final, $result] = IraqiVocationalPlanTemplate::build(3, DeliveryMode::Practical);
+        $this->assertNull($term1->aggregation, 'a term is a heading');
         $this->assertSame([1, 1, 2], [$term1->termOrder, $mid->termOrder, $term2->termOrder]);
         $this->assertSame('MID', $mid->examTypeCode);
-        $this->assertSame(['M1', 'M2', 'M3'], array_map(static fn (PlanTemplateNode $n): ?string => $n->examTypeCode, $term2->children));
+        $this->assertSame(['M1', 'M2', 'M3', null], array_map(static fn (PlanTemplateNode $n): ?string => $n->examTypeCode, $term2->children));
+        $this->assertSame(['t2m1', 't2m2', 't2m3'], $term2->children[3]->sources, 'معدل الفصل الثاني = متوسط أشهره');
         $this->assertSame(DeliveryMode::Practical, $term2->children[0]->deliveryMode);
         $this->assertSame('امتحان الشهر الثالث', $term1->children[2]->title);
+        $this->assertSame(['t1', 'mid', 't2'], $coursework->sources);
+        $this->assertSame('FIN', $final->examTypeCode);
+        $this->assertSame(2, $final->termOrder);
+        $this->assertSame(['cw', 'fin'], $result->sources);
+        $this->assertTrue($result->isFinal);
+        $this->assertSame(PlanAggregation::Mean, $result->aggregation);
     }
 }

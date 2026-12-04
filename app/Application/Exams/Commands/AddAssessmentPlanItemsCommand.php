@@ -32,5 +32,8 @@ final readonly class AddAssessmentPlanItemsCommand implements Command
         public ?string $functionArg = null,
         public ?int $evaluationType = null,
         public ?array $functionParams = null,
+        /** @var list<int>|null */
+        public ?array $sources = null,
+        public bool $isFinal = false,
     ) {}
 }

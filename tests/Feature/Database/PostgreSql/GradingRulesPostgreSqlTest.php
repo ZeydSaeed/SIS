@@ -480,6 +480,58 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function headings_sources_and_the_final_item_build_the_owners_layout(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $items = SchemaHelper::qualified('exams', 'assessment_plan_items');
+
+        // The default template is the owner's layout: headings, «يُحسب من», one final item.
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'LAY', 'name' => 'التخطيط', 'source' => 'template', 'months_per_term' => 2, 'delivery_mode' => 1], 'h-create')->assertSessionHas('success');
+        $plan = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'LAY')->value('id');
+        $byTitle = fn (string $t) => DB::table($items)->where('plan_id', $plan)->where('title', $t)->first();
+        $this->assertNull($byTitle('الفصل الأول')->aggregation, 'a heading');
+        $avg1 = $byTitle('معدل الفصل الأول');
+        $this->assertCount(2, json_decode((string) $avg1->sources, true));
+        $coursework = $byTitle('السعي السنوي');
+        $this->assertSame([(int) $avg1->id, (int) $byTitle('امتحان نصف السنة')->id, (int) $byTitle('معدل الفصل الثاني')->id], json_decode((string) $coursework->sources, true));
+        $this->assertTrue((bool) $byTitle('الدرجة النهائية')->is_final);
+
+        // A loop or a heading as a source is refused; a second final item takes over the first.
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$avg1->id}/update", ['kind' => 1, 'title' => 'معدل الفصل الأول', 'aggregation' => 1, 'sources' => [$coursework->id]], 'h-loop')
+            ->assertSessionHas('error', 'exams.plans.sources_invalid');
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$coursework->id}/update", ['kind' => 1, 'title' => 'السعي السنوي', 'aggregation' => 1, 'sources' => [$byTitle('الفصل الأول')->id]], 'h-heading')
+            ->assertSessionHas('error', 'exams.plans.sources_invalid');
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$coursework->id}/update", ['kind' => 1, 'title' => 'السعي السنوي', 'aggregation' => 1, 'sources' => json_decode((string) $coursework->sources, true), 'is_final' => true], 'h-final')
+            ->assertSessionHas('success');
+        $this->assertSame(1, DB::table($items)->where('plan_id', $plan)->where('is_final', true)->count());
+        $this->assertTrue((bool) DB::table($items)->where('id', $coursework->id)->value('is_final'));
+
+        // A new heading added from the form, and an item placed under it by «البند الرئيسي».
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['kind' => 1, 'titles' => ['الفصل الثالث']], 'h-new')->assertSessionHas('success');
+        $heading = $byTitle('الفصل الثالث');
+        $this->assertNull($heading->aggregation);
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['parent_id' => $heading->id, 'kind' => 2, 'titles' => ['شهر'], 'max' => '100', 'delivery_mode' => 1], 'h-child')->assertSessionHas('success');
+        $this->assertSame((int) $heading->id, (int) $byTitle('شهر')->parent_id);
+
+        // Removing a source leaves the lists that named it.
+        $mid = (int) $byTitle('امتحان نصف السنة')->id;
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$mid}/remove", [], 'h-remove')->assertSessionHas('success');
+        $this->assertNotContains($mid, json_decode((string) DB::table($items)->where('id', $coursework->id)->value('sources'), true));
+
+        // Saved as a template and used again: sources follow the new ids.
+        $this->send($m, $p['school'], '/exams/schemes/templates', ['plan_id' => $plan, 'name' => 'تخطيط'], 'h-tpl')->assertSessionHas('success');
+        $tpl = (int) DB::table(SchemaHelper::qualified('grading', 'scheme_templates'))->value('id');
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'LAY2', 'name' => 'من القالب', 'source' => 'saved', 'template_id' => $tpl], 'h-use')->assertSessionHas('success');
+        $plan2 = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'LAY2')->value('id');
+        $cw2 = DB::table($items)->where('plan_id', $plan2)->where('title', 'السعي السنوي')->first();
+        $ids2 = DB::table($items)->where('plan_id', $plan2)->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $this->assertNotEmpty(json_decode((string) $cw2->sources, true));
+        $this->assertSame([], array_diff(json_decode((string) $cw2->sources, true), $ids2), 'sources point at the new plan');
+        $this->assertTrue((bool) $cw2->is_final);
+    }
+
+    #[Test]
     public function grading_tables_force_rls_and_refuse_deletes(): void
     {
         $p = $this->place();

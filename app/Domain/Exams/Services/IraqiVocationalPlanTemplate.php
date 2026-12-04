@@ -8,68 +8,54 @@ use App\Domain\Exams\ValueObjects\PlanAggregation;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
 
 /**
- * The default plan of the Iraqi vocational preparatory school (DEC-062). It is only a starting point — every item can be
- * changed, added, inserted or removed while the plan is a draft.
+ * The default plan of the Iraqi vocational preparatory school (DEC-062), in the owner's layout (2026-12-04): headings
+ * hold the entered marks and their average, and computed items name the items they combine («يُحسب من»).
  *
- *   الدرجة النهائية            weighted: السعي السنوي 50 + الامتحان النهائي 50
- *   ├─ السعي السنوي            mean of: معدل الفصل الأول، نصف السنة، معدل الفصل الثاني
- *   │  ├─ الفصل الأول          mean of its monthly exams (term 1)
- *   │  ├─ امتحان نصف السنة     (term 1)
- *   │  └─ الفصل الثاني         mean of its monthly exams (term 2)
- *   └─ الامتحان النهائي        (last term)
+ *   الفصل الأول (عنوان، الفصل 1)    امتحان الشهر الأول، الثاني …، معدل الفصل الأول = متوسط أشهره
+ *   امتحان نصف السنة                درجة مُدخلة من 100 (الفصل 1)
+ *   الفصل الثاني (عنوان، الفصل 2)   امتحان الشهر الأول، الثاني …، معدل الفصل الثاني = متوسط أشهره
+ *   السعي السنوي                    متوسط (معدل الفصل الأول، نصف السنة، معدل الفصل الثاني)
+ *   الامتحان النهائي                درجة مُدخلة من 100 (الفصل الأخير)
+ *   الدرجة النهائية                 متوسط (السعي السنوي، الامتحان النهائي) — درجة المادة
  *
- * Mark types are referred to by code (M1, M2 … for the monthly exams, MID, FIN). Monthly exams of both terms share the
- * codes: the term tells them apart, as on the results sheet.
+ * Mark types are referred to by code (M1, M2 … for the monthly exams, MID, FIN).
  */
 final class IraqiVocationalPlanTemplate
 {
     private const MONTHS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
 
-    public static function build(int $monthsPerTerm = 2, DeliveryMode $mode = DeliveryMode::Theory, int $termCount = 2): PlanTemplateNode
+    /** @return list<PlanTemplateNode> the top-level items, in order */
+    public static function build(int $monthsPerTerm = 2, DeliveryMode $mode = DeliveryMode::Theory, int $termCount = 2): array
     {
         $monthsPerTerm = max(1, min(count(self::MONTHS), $monthsPerTerm));
         $lastTerm = max(2, $termCount);
 
-        $coursework = new PlanTemplateNode(
-            kind: PlanItemKind::Group,
-            title: 'السعي السنوي',
-            aggregation: PlanAggregation::Mean,
-            weight: '50.00',
-            children: [
-                self::term(1, 'الفصل الأول', $monthsPerTerm, $mode),
-                self::exam('امتحان نصف السنة', 1, 'MID', 'نصف السنة', $mode),
-                self::term(2, 'الفصل الثاني', $monthsPerTerm, $mode),
-            ],
-        );
-
-        $final = self::exam('الامتحان النهائي', $lastTerm, 'FIN', 'الامتحان النهائي', $mode, '50.00');
-
-        return new PlanTemplateNode(
-            kind: PlanItemKind::Group,
-            title: 'الدرجة النهائية',
-            aggregation: PlanAggregation::Weighted,
-            children: [$coursework, $final],
-        );
+        return [
+            self::term(1, 'الفصل الأول', 'معدل الفصل الأول', 't1', $monthsPerTerm, $mode),
+            self::exam('امتحان نصف السنة', 1, 'MID', 'نصف السنة', $mode, 'mid'),
+            self::term(2, 'الفصل الثاني', 'معدل الفصل الثاني', 't2', $monthsPerTerm, $mode),
+            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'السعي السنوي', aggregation: PlanAggregation::Mean, ref: 'cw', sources: ['t1', 'mid', 't2']),
+            self::exam('الامتحان النهائي', $lastTerm, 'FIN', 'الامتحان النهائي', $mode, 'fin'),
+            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'الدرجة النهائية', aggregation: PlanAggregation::Mean, ref: 'final', sources: ['cw', 'fin'], isFinal: true),
+        ];
     }
 
-    private static function term(int $order, string $title, int $months, DeliveryMode $mode): PlanTemplateNode
+    private static function term(int $order, string $title, string $average, string $ref, int $months, DeliveryMode $mode): PlanTemplateNode
     {
         $children = [];
+        $refs = [];
         for ($m = 1; $m <= $months; $m++) {
             $name = 'الشهر '.self::MONTHS[$m - 1];
-            $children[] = self::exam('امتحان '.$name, null, 'M'.$m, $name, $mode);
+            $refs[] = $ref.'m'.$m;
+            $children[] = self::exam('امتحان '.$name, null, 'M'.$m, $name, $mode, $ref.'m'.$m);
         }
+        $children[] = new PlanTemplateNode(kind: PlanItemKind::Group, title: $average, aggregation: PlanAggregation::Mean, ref: $ref, sources: $refs);
 
-        return new PlanTemplateNode(
-            kind: PlanItemKind::Group,
-            title: $title,
-            termOrder: $order,
-            aggregation: PlanAggregation::Mean,
-            children: $children,
-        );
+        // A heading («عنوان»): no aggregation — it carries the term for the items under it.
+        return new PlanTemplateNode(kind: PlanItemKind::Group, title: $title, termOrder: $order, children: $children);
     }
 
-    private static function exam(string $title, ?int $termOrder, string $code, string $typeName, DeliveryMode $mode, ?string $weight = null): PlanTemplateNode
+    private static function exam(string $title, ?int $termOrder, string $code, string $typeName, DeliveryMode $mode, string $ref): PlanTemplateNode
     {
         return new PlanTemplateNode(
             kind: PlanItemKind::Exam,
@@ -79,7 +65,7 @@ final class IraqiVocationalPlanTemplate
             examTypeName: $typeName,
             deliveryMode: $mode,
             maxScore: '100.00',
-            weight: $weight,
+            ref: $ref,
         );
     }
 }

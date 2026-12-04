@@ -58,14 +58,34 @@ final class GradeCalculator
         }
         unset($list);
 
-        $trace = [];
-        $failed = [];
-        $roots = $children[0] ?? [];
-        $values = [];
-        foreach ($roots as $r) {
-            $values[] = self::node($r, $children, $marks, $settings, $trace, $failed);
+        $byId = [];
+        foreach ($items as $item) {
+            $byId[$item->id] = $item;
         }
-        $root = count($values) === 1 ? $values[0] : self::combine(PlanAggregation::Sum, null, $roots, $values, $settings->decimals);
+        $ctx = ['children' => $children, 'byId' => $byId, 'marks' => $marks, 'settings' => $settings, 'trace' => [], 'failed' => [], 'memo' => [], 'visiting' => []];
+        $roots = $children[0] ?? [];
+        foreach ($roots as $r) {
+            self::node($r, $ctx);
+        }
+        foreach ($items as $item) {
+            self::node($item, $ctx);
+        }
+        $trace = $ctx['trace'];
+        $failed = $ctx['failed'];
+        // The subject's mark: the item marked «الدرجة النهائية»; else (a scheme of headings and sources) the last
+        // top-level item with a mark; else the top-level items (one, or their sum) as before.
+        $final = array_values(array_filter($items, static fn (PlanItemSnapshot $i): bool => $i->isFinal))[0] ?? null;
+        $marked = array_values(array_filter($roots, static fn (PlanItemSnapshot $i): bool => ! $i->isHeading()));
+        $usesSources = array_filter($items, static fn (PlanItemSnapshot $i): bool => ($i->sources ?? []) !== [] || $i->isHeading()) !== [];
+        if ($final !== null) {
+            $root = $ctx['memo'][$final->id];
+        } elseif ($usesSources) {
+            $last = end($marked);
+            $root = $last === false ? ['score' => null, 'max' => '100.00', 'state' => 'missing', 'required' => true] : $ctx['memo'][$last->id];
+        } else {
+            $values = array_map(static fn (PlanItemSnapshot $r): array => $ctx['memo'][$r->id], $roots);
+            $root = count($values) === 1 ? $values[0] : self::combine(PlanAggregation::Sum, null, $roots, $values, $settings->decimals);
+        }
 
         $max = $root['max'];
         $pass = $settings->passScore ?? self::round(bcdiv(bcmul($settings->subjectPassGrade, $max, self::SCALE), '100', self::SCALE), $settings->decimals);
@@ -93,6 +113,7 @@ final class GradeCalculator
             'items' => array_map(static fn (PlanItemSnapshot $i): array => [
                 $i->id, $i->parentId, $i->kind->value, $i->aggregation?->value, $i->maxScore, $i->weight, $i->passScore, $i->isRequired, $i->sortOrder,
                 ...($i->function === null ? [] : [$i->function->value, $i->functionArg, $i->functionParams]),
+                ...(($i->sources ?? []) === [] && ! $i->isFinal ? [] : ['src' => $i->sources, 'final' => $i->isFinal]),
             ], $items),
             'marks' => array_map(static fn (Mark $m): array => [$m->state->value, $m->score, $m->gradeId], self::sortedByKey($marks)),
             'settings' => [$settings->passScore, $settings->subjectPassGrade, $settings->decimals, $settings->decisionCap],
@@ -120,46 +141,79 @@ final class GradeCalculator
     }
 
     /**
-     * @param  array<int, list<PlanItemSnapshot>>  $children
-     * @param  array<int, Mark>  $marks
-     * @param  list<array<string, mixed>>  $trace
-     * @param  list<int>  $failed
+     * One item's value, once (memoised): a heading has none; a computed item with sources combines them; one with
+     * children combines its children (headings left out); a leaf is its entered mark. A loop of sources is missing.
+     *
+     * @param  array{children: array<int, list<PlanItemSnapshot>>, byId: array<int, PlanItemSnapshot>, marks: array<int, Mark>, settings: CalcSettings, trace: list<array<string, mixed>>, failed: list<int>, memo: array<int, array{score: ?string, max: string, state: string, required: bool}>, visiting: array<int, bool>}  $ctx
      * @return array{score: ?string, max: string, state: string, required: bool}
      */
-    private static function node(PlanItemSnapshot $item, array $children, array $marks, CalcSettings $settings, array &$trace, array &$failed): array
+    private static function node(PlanItemSnapshot $item, array &$ctx): array
     {
-        $kids = $children[$item->id] ?? [];
-
-        if ($kids === []) {
-            $value = self::leaf($item, $marks[$item->id] ?? Mark::missing(), $settings->decimals);
-        } else {
-            $values = [];
-            foreach ($kids as $k) {
-                $values[] = self::node($k, $children, $marks, $settings, $trace, $failed);
-            }
-            $aggregation = $item->kind === PlanItemKind::Group ? ($item->aggregation ?? PlanAggregation::Sum) : PlanAggregation::Sum;
-            $value = self::combine($aggregation, $item->kind === PlanItemKind::Group ? null : $item->maxScore, $kids, $values, $settings->decimals, $aggregation === PlanAggregation::Formula ? $item : null);
+        if (isset($ctx['memo'][$item->id])) {
+            return $ctx['memo'][$item->id];
         }
-        $value['required'] = $item->isRequired;
+        if (isset($ctx['visiting'][$item->id])) {
+            return ['score' => null, 'max' => $item->maxScore ?? '100.00', 'state' => 'missing', 'required' => true];
+        }
+        $ctx['visiting'][$item->id] = true;
+        $decimals = $ctx['settings']->decimals;
+        $kids = $ctx['children'][$item->id] ?? [];
+        $sources = array_values(array_filter(array_map(static fn (int $id): ?PlanItemSnapshot => $ctx['byId'][$id] ?? null, $item->sources ?? [])));
+        $kidValues = [];
+        foreach ($kids as $k) {
+            $kidValues[] = self::node($k, $ctx);
+        }
+
+        if ($item->isHeading()) {
+            $value = ['score' => null, 'max' => '0.00', 'state' => 'heading', 'required' => false];
+        } elseif ($sources !== []) {
+            $values = [];
+            foreach ($sources as $src) {
+                $values[] = self::node($src, $ctx);
+            }
+            $aggregation = $item->aggregation ?? PlanAggregation::Mean;
+            $value = self::combine($aggregation, null, $sources, $values, $decimals, $aggregation === PlanAggregation::Formula ? $item : null);
+        } else {
+            $marked = [];
+            $values = [];
+            foreach ($kids as $n => $k) {
+                if (! $k->isHeading()) {
+                    $marked[] = $k;
+                    $values[] = $kidValues[$n];
+                }
+            }
+            if ($marked === []) {
+                $value = self::leaf($item, $ctx['marks'][$item->id] ?? Mark::missing(), $decimals);
+            } else {
+                $aggregation = $item->kind === PlanItemKind::Group ? ($item->aggregation ?? PlanAggregation::Sum) : PlanAggregation::Sum;
+                $value = self::combine($aggregation, $item->kind === PlanItemKind::Group ? null : $item->maxScore, $marked, $values, $decimals, $aggregation === PlanAggregation::Formula ? $item : null);
+            }
+        }
+        $value['required'] = $item->isHeading() ? false : $item->isRequired;
 
         if ($item->passScore !== null && $value['state'] !== 'missing' && $value['score'] !== null
             && bccomp($value['score'], $item->passScore, self::SCALE) < 0) {
-            $failed[] = $item->id;
+            $ctx['failed'][] = $item->id;
         }
 
-        $trace[] = [
+        $combined = ! $item->isHeading() && ($sources !== [] || $kids !== []);
+        $ctx['trace'][] = [
             'id' => $item->id,
             'title' => $item->title,
             'kind' => $item->kind->value,
-            'aggregation' => $kids === [] ? null : ($item->aggregation?->value ?? PlanAggregation::Sum->value),
-            'function' => $kids === [] || $item->function === null ? null : ['code' => $item->function->value, 'arg' => $item->functionArg, 'params' => $item->functionParams],
+            'aggregation' => $combined ? ($item->aggregation?->value ?? PlanAggregation::Sum->value) : null,
+            'function' => $combined && $item->function !== null ? ['code' => $item->function->value, 'arg' => $item->functionArg, 'params' => $item->functionParams] : null,
             'weight' => $item->weight,
             'max' => $value['max'],
             'score' => $value['score'],
             'state' => $value['state'],
             'pass' => $item->passScore,
             'children' => array_map(static fn (PlanItemSnapshot $k): int => $k->id, $kids),
+            'sources' => array_map(static fn (PlanItemSnapshot $k): int => $k->id, $sources),
+            'final' => $item->isFinal,
         ];
+        unset($ctx['visiting'][$item->id]);
+        $ctx['memo'][$item->id] = $value;
 
         return $value;
     }

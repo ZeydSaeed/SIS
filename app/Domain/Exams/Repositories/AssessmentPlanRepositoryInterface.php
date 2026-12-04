@@ -45,6 +45,15 @@ interface AssessmentPlanRepositoryInterface
 
     public function updateItem(int $itemId, PlanItemFields $fields): void;
 
+    /** «يُحسب من» and «الدرجة النهائية» of an item (after its ids are known: templates and copies). @param  list<int>|null  $sources */
+    public function setLinks(int $itemId, ?array $sources, bool $isFinal): void;
+
+    /** One final item per plan: every other item of the plan stops being final. */
+    public function clearFinal(int $planId, int $exceptItemId): void;
+
+    /** Removed items leave every «يُحسب من» list of the plan. @param  list<int>  $removedIds */
+    public function pruneSources(int $planId, array $removedIds): void;
+
     public function moveItem(int $itemId, ?int $parentId, int $sortOrder): void;
 
     /** @param  list<int>  $itemIds */

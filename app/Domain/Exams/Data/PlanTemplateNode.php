@@ -24,5 +24,10 @@ final readonly class PlanTemplateNode
         public ?string $maxScore = null,
         public ?string $weight = null,
         public array $children = [],
+        /** A name other nodes' `sources` refer to (the template has no ids yet). */
+        public ?string $ref = null,
+        /** «يُحسب من»: refs of the nodes this computed node combines. @var list<string> */
+        public array $sources = [],
+        public bool $isFinal = false,
     ) {}
 }

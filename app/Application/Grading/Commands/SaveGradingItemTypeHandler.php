@@ -22,7 +22,7 @@ final class SaveGradingItemTypeHandler implements CommandHandler
         assert($command instanceof SaveGradingItemTypeCommand);
 
         return SaveGradingItemTypeResult::fromPayload($this->runner->run(self::COMMAND_NAME, $command->schoolId, $command->actorUserId, $command->idempotencyKey,
-            [$command->category, $command->typeId, $command->name, $command->archive, $command->builtInCode],
+            [$command->category, $command->typeId, $command->name, $command->archive, $command->builtInCode, $command->code],
             fn (): array => $this->types->save($command),
         ));
     }

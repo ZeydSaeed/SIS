@@ -39,11 +39,15 @@ final class GradingItemTypeService
         }
         $name = $this->name($command);
         if ($command->typeId !== null) {
-            $this->types->rename($command->schoolId, $command->typeId, $name, $command->actorUserId);
+            // Saving an archived type brings it back (status «فعّال»).
+            $this->types->restore($command->schoolId, $command->typeId, $name, $command->actorUserId);
 
             return ['type_id' => $command->typeId];
         }
-        $code = $this->types->nextCode($command->schoolId, $command->category);
+        $code = $command->code ?? $this->types->nextCode($command->schoolId, $command->category);
+        if ($code < 100 || $code > 32767 || $this->types->findCode($command->schoolId, $command->category, $code) !== null) {
+            throw GradingException::typeCodeTaken();
+        }
 
         return ['type_id' => $this->types->insert($command->schoolId, $command->category, $code, $name, $command->actorUserId), 'code' => $code];
     }

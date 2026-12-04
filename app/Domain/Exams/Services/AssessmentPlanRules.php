@@ -65,6 +65,8 @@ final class AssessmentPlanRules
         ?string $functionArg = null,
         ?int $evaluationType = null,
         ?array $functionParams = null,
+        ?array $sources = null,
+        bool $isFinal = false,
     ): PlanItemFields {
         $kindValue = PlanItemKind::tryFrom($kind) ?? throw AssessmentPlanException::invalidKind();
 
@@ -101,7 +103,8 @@ final class AssessmentPlanRules
         $base = match ($kindValue) {
             PlanItemKind::Group => new PlanItemFields(
                 $kindValue, $title, $termId, null, null,
-                PlanAggregation::tryFrom($aggregation ?? 0) ?? throw AssessmentPlanException::aggregationRequired(),
+                // No aggregation = «عنوان»: a heading that only groups the items under it (owner's request, 2026-12-04).
+                $aggregation === null || $aggregation === 0 ? null : (PlanAggregation::tryFrom($aggregation) ?? throw AssessmentPlanException::aggregationRequired()),
                 null, $weightValue,
             ),
             PlanItemKind::Exam => new PlanItemFields(
@@ -136,7 +139,63 @@ final class AssessmentPlanRules
             $base->kind, $base->title, $base->termId, $base->examTypeId, $base->deliveryMode, $base->aggregation,
             $base->maxScore, $base->weight, $titleEn, $pass, $isRequired, $componentType,
             $fn, $arg, $base->kind === PlanItemKind::Exam ? $evaluationType : null, $params,
+            $base->kind === PlanItemKind::Group && $base->aggregation !== null ? self::sourceIds($sources) : null,
+            $isFinal && ($base->kind === PlanItemKind::Exam || ($base->kind === PlanItemKind::Group && $base->aggregation !== null)),
         );
+    }
+
+    /**
+     * @param  array<int, mixed>|null  $sources
+     * @return list<int>|null
+     */
+    private static function sourceIds(?array $sources): ?array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $sources ?? []), static fn (int $id): bool => $id > 0)));
+        if (count($ids) > 50) {
+            throw AssessmentPlanException::invalidKind();
+        }
+
+        return $ids === [] ? null : $ids;
+    }
+
+    /**
+     * «يُحسب من»: every source is another item of the plan that has a mark (not a heading), and no chain of sources
+     * or children leads back to the item itself.
+     *
+     * @param  list<PlanItemSnapshot>  $items
+     * @param  list<int>  $sources
+     */
+    public static function assertSources(array $items, ?int $itemId, array $sources): void
+    {
+        $byId = self::index($items);
+        foreach ($sources as $id) {
+            $source = $byId[$id] ?? null;
+            if ($source === null || $id === $itemId || $source->isHeading()) {
+                throw AssessmentPlanException::invalidSources();
+            }
+        }
+        if ($itemId === null) {
+            return;
+        }
+        $children = self::children($items);
+        $seen = [];
+        $stack = $sources;
+        while ($stack !== []) {
+            $id = array_pop($stack);
+            if ($id === $itemId) {
+                throw AssessmentPlanException::invalidSources();
+            }
+            if (isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            foreach ($byId[$id]->sources ?? [] as $s) {
+                $stack[] = $s;
+            }
+            foreach ($children[$id] ?? [] as $kid) {
+                $stack[] = $kid->id;
+            }
+        }
     }
 
     /**
@@ -263,10 +322,20 @@ final class AssessmentPlanRules
             $kids = $children[$item->id] ?? [];
 
             if ($item->kind === PlanItemKind::Group) {
-                if ($kids === []) {
+                $inputs = $item->sources !== null && $item->sources !== []
+                    ? array_values(array_filter(array_map(static fn (int $id): ?PlanItemSnapshot => $byId[$id] ?? null, $item->sources)))
+                    : $kids;
+                if ($inputs === []) {
                     $issues[] = new PlanTreeIssue('exams.plans.issue.group_empty', $item->id);
-                } elseif ($item->aggregation === PlanAggregation::Weighted) {
-                    $sum = self::sum(array_map(static fn (PlanItemSnapshot $k): ?string => $k->weight, $kids));
+                } elseif ($item->sources !== null && $item->sources !== []) {
+                    try {
+                        self::assertSources($items, $item->id, $item->sources);
+                    } catch (AssessmentPlanException) {
+                        $issues[] = new PlanTreeIssue('exams.plans.issue.sources_invalid', $item->id);
+                    }
+                }
+                if ($inputs !== [] && $item->aggregation === PlanAggregation::Weighted) {
+                    $sum = self::sum(array_map(static fn (PlanItemSnapshot $k): ?string => $k->weight, $inputs));
                     if (bccomp($sum, '100', 2) !== 0) {
                         $issues[] = new PlanTreeIssue('exams.plans.issue.weights_sum', $item->id, ['sum' => $sum]);
                     }

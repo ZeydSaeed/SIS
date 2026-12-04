@@ -2,6 +2,12 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-04 (46) — العناوين و«يُحسب من» والدرجة النهائية (DEC-076)
+
+- migration `2026_12_05_130000_grading_item_headings_and_sources` (`sources JSONB`، `is_final` مع فهرس فريد لكل مخطط، تجميع فارغ للعنوان). طُبّقت على `sis` بعد `storage/app/backups/sis-before-headings-sources-20261204-195826.dump`.
+- Domain: `PlanItemSnapshot::isHeading`، `AssessmentPlanRules::assertSources` + مسألة `sources_invalid`، `GradeCalculator` بتقييم مُخزَّن لكل بند (عناوين، مصادر، الدرجة النهائية)، `IraqiVocationalPlanTemplate` بالتخطيط الجديد (`PlanTemplateNode` ref/sources/isFinal). Application: المحرر (تحقق المصادر، درجة نهائية واحدة، تنظيف المصادر عند الحذف، نسخ المصادر في النسخ والقوالب)، القوالب (ref/sources/final مع ربط ثانٍ). أنواع المدرسة: رمز مختار، إعادة نوع محذوف.
+- UI: نموذج البند (البند الرئيسي، بلا، يُحسب من، الدرجة النهائية، الفصل الدراسي)، عرض البنية بالمصادر، محرر القالب، نافذة الأنواع (تحرير/تعديل).
+
 ## 2026-12-04 (45) — تمرير ناعم، إغلاق إلى الأم، التنسيق الشرطي، لوحة التصفية (DEC-075)
 
 - migration `2026_12_05_120000_create_grading_page_settings` (FORCE RLS، منع الحذف). طُبّقت على `sis` بعد `storage/app/backups/sis-before-grading-page-settings-20261204-185851.dump`.

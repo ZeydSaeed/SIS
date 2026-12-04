@@ -4,6 +4,8 @@ namespace App\Application\Grading\Support;
 
 use App\Application\Exams\Commands\AddAssessmentPlanItemsCommand;
 use App\Application\Exams\Commands\AddAssessmentPlanItemsHandler;
+use App\Application\Exams\Commands\UpdateAssessmentPlanItemCommand;
+use App\Application\Exams\Commands\UpdateAssessmentPlanItemHandler;
 use App\Application\Exams\Commands\CreateAssessmentPlanCommand;
 use App\Application\Exams\Commands\CreateAssessmentPlanHandler;
 use App\Application\Exams\Commands\SetAssessmentPlanSettingsCommand;
@@ -132,7 +134,10 @@ final class SchemeTemplateService
                 isset($node['function_arg']) ? (string) $node['function_arg'] : null,
                 isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
                 isset($node['function_params']) && is_array($node['function_params']) ? $node['function_params'] : null,
+                null,
+                (bool) ($node['final'] ?? false),
             );
+            $computed = $kind === 1 && $f->aggregation !== null;
             $termOrder = isset($node['term_order']) && $kind <= 2 ? (int) $node['term_order'] : null;
             if ($termOrder !== null && ($termOrder < 1 || $termOrder > 20)) {
                 throw GradingException::invalidInput();
@@ -152,6 +157,9 @@ final class SchemeTemplateService
                 'function_arg' => $f->functionArg,
                 'evaluation_type' => $f->evaluationType,
                 'function_params' => $f->functionParams,
+                'ref' => isset($node['ref']) ? (string) $node['ref'] : null,
+                'sources' => $computed && is_array($node['sources'] ?? null) && $node['sources'] !== [] ? array_values(array_map('strval', $node['sources'])) : null,
+                'final' => $f->isFinal ? true : null,
                 'term_order' => $termOrder,
                 'children' => self::checkedTree((array) ($node['children'] ?? []), $kind, $count),
             ], static fn (mixed $v): bool => $v !== null && $v !== []);
@@ -159,8 +167,46 @@ final class SchemeTemplateService
         if ($parentKind === 0 && $out === []) {
             throw GradingException::invalidInput();
         }
+        if ($parentKind === 0) {
+            self::assertTemplateRefs($out);
+        }
 
         return $out;
+    }
+
+    /**
+     * Every «يُحسب من» of an edited template names another node of it that has a mark; one final node at most.
+     *
+     * @param  list<array<string, mixed>>  $tree
+     */
+    private static function assertTemplateRefs(array $tree): void
+    {
+        $nodes = [];
+        $walk = static function (array $list) use (&$walk, &$nodes): void {
+            foreach ($list as $n) {
+                $nodes[] = $n;
+                $walk((array) ($n['children'] ?? []));
+            }
+        };
+        $walk($tree);
+        $marked = [];
+        foreach ($nodes as $n) {
+            if (isset($n['ref']) && ! ((int) $n['kind'] === 1 && ! isset($n['aggregation']))) {
+                $marked[(string) $n['ref']] = true;
+            }
+        }
+        $finals = 0;
+        foreach ($nodes as $n) {
+            foreach ((array) ($n['sources'] ?? []) as $ref) {
+                if (! isset($marked[(string) $ref]) || (string) $ref === (string) ($n['ref'] ?? '')) {
+                    throw GradingException::invalidInput();
+                }
+            }
+            $finals += ($n['final'] ?? false) ? 1 : 0;
+        }
+        if ($finals > 1) {
+            throw GradingException::invalidInput();
+        }
     }
 
     /**
@@ -203,7 +249,9 @@ final class SchemeTemplateService
         ))->planId;
 
         $n = 0;
-        $add = function (array $nodes, ?int $parentId) use (&$add, &$n, $schoolId, $planId, $terms, $actorUserId, $key): void {
+        $refs = [];
+        $links = [];
+        $add = function (array $nodes, ?int $parentId) use (&$add, &$n, &$refs, &$links, $schoolId, $planId, $terms, $actorUserId, $key): void {
             foreach ($nodes as $node) {
                 $termOrder = $node['term_order'] ?? null;
                 $itemIds = app(AddAssessmentPlanItemsHandler::class)->handle(new AddAssessmentPlanItemsCommand(
@@ -229,10 +277,48 @@ final class SchemeTemplateService
                     evaluationType: isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
                     functionParams: isset($node['function_params']) ? (array) $node['function_params'] : null,
                 ))->itemIds;
+                if (isset($node['ref'])) {
+                    $refs[(string) $node['ref']] = $itemIds[0] ?? null;
+                }
+                if (($node['sources'] ?? []) !== [] || ($node['final'] ?? false)) {
+                    $links[] = [$itemIds[0] ?? null, $node];
+                }
                 $add((array) ($node['children'] ?? []), $itemIds[0] ?? null);
             }
         };
         $add($template['tree'], null);
+        // «يُحسب من» and «الدرجة النهائية» once every item exists (through the scheme command and its rules).
+        foreach ($links as [$itemId, $node]) {
+            if ($itemId === null) {
+                continue;
+            }
+            $termOrder = $node['term_order'] ?? null;
+            app(UpdateAssessmentPlanItemHandler::class)->handle(new UpdateAssessmentPlanItemCommand(
+                schoolId: $schoolId,
+                planId: $planId,
+                itemId: $itemId,
+                title: (string) $node['title'],
+                kind: (int) $node['kind'],
+                termId: $termOrder === null ? null : ($terms[(int) $termOrder] ?? null),
+                examTypeId: null,
+                deliveryMode: isset($node['delivery_mode']) ? (int) $node['delivery_mode'] : null,
+                aggregation: isset($node['aggregation']) ? (int) $node['aggregation'] : null,
+                maxScore: $node['max'] ?? null,
+                weight: $node['weight'] ?? null,
+                actorUserId: $actorUserId,
+                idempotencyKey: $key.'-link-'.$itemId,
+                titleEn: $node['title_en'] ?? null,
+                passScore: $node['pass'] ?? null,
+                isRequired: (bool) ($node['required'] ?? true),
+                componentType: isset($node['component_type']) ? (int) $node['component_type'] : null,
+                function: isset($node['function']) ? (string) $node['function'] : null,
+                functionArg: $node['function_arg'] ?? null,
+                evaluationType: isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
+                functionParams: isset($node['function_params']) ? (array) $node['function_params'] : null,
+                sources: array_values(array_filter(array_map(static fn (mixed $ref): ?int => $refs[(string) $ref] ?? null, (array) ($node['sources'] ?? [])))) ?: null,
+                isFinal: (bool) ($node['final'] ?? false),
+            ));
+        }
 
         $s = $template['settings'];
         app(SetAssessmentPlanSettingsHandler::class)->handle(new SetAssessmentPlanSettingsCommand(
@@ -269,6 +355,9 @@ final class SchemeTemplateService
                     'function_arg' => $i->functionArg,
                     'evaluation_type' => $i->evaluationType,
                     'function_params' => $i->functionParams,
+                    'ref' => $i->id,
+                    'sources' => $i->sources,
+                    'final' => $i->isFinal ? true : null,
                     'term_order' => $i->termId === null ? null : ($termOrder[$i->termId] ?? null),
                     'children' => $build($i->id),
                 ], static fn (mixed $v): bool => $v !== null && $v !== []);

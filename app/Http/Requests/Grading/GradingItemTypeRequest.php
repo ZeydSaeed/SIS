@@ -15,6 +15,7 @@ final class GradingItemTypeRequest extends AssessmentPlanRequest
             'name' => ['nullable', 'string', 'max:100'],
             'archive' => ['nullable', 'boolean'],
             'built_in_code' => ['nullable', 'integer', 'min:1', 'max:99'],
+            'code' => ['nullable', 'integer', 'min:100', 'max:32767'],
         ];
     }
 }
