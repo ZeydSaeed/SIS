@@ -116,4 +116,9 @@ final class GradingException extends SisDomainException
     {
         return new self('Another template of the school already has this name.', 'grading.template_name_taken');
     }
+
+    public static function typeNameTaken(): self
+    {
+        return new self('Another type of the school already has this name.', 'grading.type_name_taken');
+    }
 }

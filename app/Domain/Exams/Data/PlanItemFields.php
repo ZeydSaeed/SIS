@@ -4,6 +4,7 @@ namespace App\Domain\Exams\Data;
 
 use App\Domain\Exams\ValueObjects\DeliveryMode;
 use App\Domain\Exams\ValueObjects\PlanAggregation;
+use App\Domain\Exams\ValueObjects\PlanFunction;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
 
 /** The editable fields of a plan item, already checked by AssessmentPlanRules::fields(). */
@@ -23,5 +24,11 @@ final readonly class PlanItemFields
         public ?string $passScore = null,
         public bool $isRequired = true,
         public ?int $componentType = null,
+        /** «دالة» (aggregation 4): the function and its number (n, or a pass percentage); a school's own evaluation type (>= 100). */
+        public ?PlanFunction $function = null,
+        public ?string $functionArg = null,
+        public ?int $evaluationType = null,
+        /** The condition of a conditional function (PlanFunction::normalizeParams). @var array<string, string>|null */
+        public ?array $functionParams = null,
     ) {}
 }

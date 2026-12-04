@@ -20,14 +20,19 @@ import {
     Rows3,
     Percent,
     PenLine,
+    ChevronRight,
+    ChevronLeft,
+    House,
     type LucideIcon,
 } from 'lucide-react';
-import { useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
+    AttendanceWindow,
     useAttendanceZoom,
     zoomGroup,
     type IconTone,
 } from '@/components/attendance/attendance-chrome';
+import { Button } from '@/components/ui/button';
 import { DaySideFrame, type DayTotalRow } from '@/components/attendance/day-board';
 import { usePageError } from '@/components/sis/page-error-context';
 import { sisListPageClass } from '@/components/sis/page-theme';
@@ -160,9 +165,10 @@ export function GradingPage({ title, current, children }: { title: string; curre
     const panels = useShellPanels();
     const hideSide = panels.isHidden('calendar') && panels.isHidden('totals');
     useRegisterPageTitlebarHome(useMemo(() => ({ href: '/exams', ariaLabel: t().overview.back }), []));
+    useSmoothWindowScroll();
 
     return (
-        <>
+        <WindowTrailProvider>
             <Head title={title} />
             <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar">
                 <div className="sis-admission-page-body">
@@ -192,8 +198,130 @@ export function GradingPage({ title, current, children }: { title: string; curre
                     )}
                 </div>
             </div>
-        </>
+        </WindowTrailProvider>
     );
+}
+
+// ── Windows (owner's request, 2026-12-04) ─────────────────────────────────────────────────────────────────────────
+
+type TrailLayer = { id: string; close: () => void; reopen?: () => void };
+type TrailApi = {
+    layers: string[];
+    forward: number;
+    register: (id: string, layer: { current: TrailLayer }) => () => void;
+    back: (id: string) => void;
+    next: () => void;
+    home: () => void;
+};
+
+const WindowTrailContext = createContext<TrailApi | null>(null);
+
+/**
+ * The windows open on a «نظام الدرجات» page, in the order they opened: every window offers «السابق» (back to the
+ * window under it — or the page), «التالي» (reopen the window just left with «السابق») and «الرئيسية» (close them all).
+ */
+function WindowTrailProvider({ children }: { children: ReactNode }) {
+    const refs = useRef(new Map<string, { current: TrailLayer }>());
+    const [layers, setLayers] = useState<string[]>([]);
+    const forward = useRef<Array<() => void>>([]);
+    const [forwardCount, setForwardCount] = useState(0);
+    const reopening = useRef(false);
+
+    const register = useCallback((id: string, layer: { current: TrailLayer }) => {
+        refs.current.set(id, layer);
+        setLayers((list) => [...list.filter((x) => x !== id), id]);
+        if (!reopening.current) {
+            forward.current = [];
+            setForwardCount(0);
+        }
+        reopening.current = false;
+
+        return () => {
+            refs.current.delete(id);
+            setLayers((list) => list.filter((x) => x !== id));
+        };
+    }, []);
+    const back = useCallback((id: string) => {
+        const layer = refs.current.get(id)?.current;
+        if (!layer) {
+            return;
+        }
+        if (layer.reopen) {
+            forward.current.push(layer.reopen);
+            setForwardCount(forward.current.length);
+        }
+        layer.close();
+    }, []);
+    const next = useCallback(() => {
+        const reopen = forward.current.pop();
+        setForwardCount(forward.current.length);
+        if (reopen) {
+            reopening.current = true;
+            reopen();
+        }
+    }, []);
+    const home = useCallback(() => {
+        [...layers].reverse().forEach((id) => refs.current.get(id)?.current.close());
+        forward.current = [];
+        setForwardCount(0);
+    }, [layers]);
+    const value = useMemo(() => ({ layers, forward: forwardCount, register, back, next, home }), [layers, forwardCount, register, back, next, home]);
+
+    return <WindowTrailContext.Provider value={value}>{children}</WindowTrailContext.Provider>;
+}
+
+/**
+ * The window of every «نظام الدرجات» page: the system's window (AttendanceWindow, one source) with the trail buttons
+ * «السابق / التالي / الرئيسية». `reopen` lets «التالي» bring the window back after «السابق».
+ */
+export function GradingWindow({ reopen, footer, ...props }: ComponentProps<typeof AttendanceWindow> & { reopen?: () => void }) {
+    const trail = useContext(WindowTrailContext);
+    const id = useId();
+    const layer = useRef<TrailLayer>({ id, close: props.onClose, reopen });
+    layer.current = { id, close: props.onClose, reopen };
+    const register = trail?.register;
+    useEffect(() => (register ? register(id, layer) : undefined), [register, id]);
+    const nav = t().grading.schemes.nav;
+    const top = trail !== null && trail.layers[trail.layers.length - 1] === id;
+    // Only a window opened from another window shows «السابق / التالي / الرئيسية» (owner's request, 2026-12-04).
+    // A main window shows them only to go forward again to the sub-window just left with «السابق».
+    const sub = trail !== null && (trail.layers.indexOf(id) > 0 || (top && trail.forward > 0));
+
+    return (
+        <AttendanceWindow
+            {...props}
+            footer={
+                <>
+                    {trail !== null && sub ? (
+                        <span className="sis-grading-window-nav" role="group" aria-label={`${nav.back} / ${nav.next} / ${nav.home}`}>
+                            <Button type="button" variant="outline" title={nav.backTitle} onClick={() => trail.back(id)}>
+                                <ChevronRight className="size-4" aria-hidden /> {nav.back}
+                            </Button>
+                            <Button type="button" variant="outline" title={nav.nextTitle} disabled={!top || trail.forward === 0} onClick={trail.next}>
+                                {nav.next} <ChevronLeft className="size-4" aria-hidden />
+                            </Button>
+                            <Button type="button" variant="outline" title={nav.homeTitle} onClick={trail.home}>
+                                <House className="size-4" aria-hidden /> {nav.home}
+                            </Button>
+                        </span>
+                    ) : null}
+                    {footer}
+                </>
+            }
+        />
+    );
+}
+
+/**
+ * «نظام الدرجات» windows (owner's request, 2026-12-04): the vertical scrollbar is hidden and the window's content
+ * scrolls smoothly (wheel, keyboard, touch); the horizontal bar stays as everywhere else (CSS `.sis-grading-windows`).
+ */
+function useSmoothWindowScroll(): void {
+    useEffect(() => {
+        document.body.classList.add('sis-grading-windows');
+
+        return () => document.body.classList.remove('sis-grading-windows');
+    }, []);
 }
 
 function sectionCommands(current: GradingSection, prefix: string): PageRibbonCommand[] {
@@ -247,7 +375,9 @@ export function useGradingRibbon(
             // Each group stays its own box on the ribbon (owner's request, 2026-12-03: groups separated, not merged).
             ...page.edit,
             zoomGroup(zoom),
-            { id: 'grading-sections', label: g.title, commands: sectionCommands(current, 'grading-section') },
+            // «نظام الدرجات»: one folded box (icon, title, arrow) opening the sections under it — as «محرك الجدول» on
+            // «الجدول الدراسي» (owner's request, 2026-12-04).
+            { id: 'grading-sections', label: g.title, commands: sectionCommands(current, 'grading-section'), folded: true },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [page.edit, zoom, current],
@@ -345,7 +475,15 @@ export function gradingPost(url: string, data: Record<string, unknown>, options:
         preserveState: true,
         headers: { 'X-Idempotency-Key': gradingKey('w') },
         ...(options.only ? { only: options.only } : {}),
-        onSuccess: options.onSuccess,
+        // The server reports a refused write as a flash error on a normal response: the window stays open behind the
+        // message (owner's request, 2026-12-04) — only a write that went through runs the page's «done» step.
+        onSuccess: (page) => {
+            const flash = (page.props as { flash?: { error?: string | null } }).flash;
+            if (typeof flash?.error === 'string' && flash.error.trim() !== '') {
+                return;
+            }
+            options.onSuccess?.();
+        },
     });
 }
 

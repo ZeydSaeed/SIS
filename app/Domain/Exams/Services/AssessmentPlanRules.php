@@ -8,6 +8,7 @@ use App\Domain\Exams\Data\PlanTreeIssue;
 use App\Domain\Exams\Exceptions\AssessmentPlanException;
 use App\Domain\Exams\ValueObjects\DeliveryMode;
 use App\Domain\Exams\ValueObjects\PlanAggregation;
+use App\Domain\Exams\ValueObjects\PlanFunction;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
 
 /**
@@ -60,6 +61,10 @@ final class AssessmentPlanRules
         ?string $passScore = null,
         bool $isRequired = true,
         ?int $componentType = null,
+        ?string $function = null,
+        ?string $functionArg = null,
+        ?int $evaluationType = null,
+        ?array $functionParams = null,
     ): PlanItemFields {
         $kindValue = PlanItemKind::tryFrom($kind) ?? throw AssessmentPlanException::invalidKind();
 
@@ -85,7 +90,11 @@ final class AssessmentPlanRules
         if ($pass !== null && $score !== null && bccomp($pass, $score, 2) > 0) {
             throw AssessmentPlanException::invalidScore();
         }
-        if ($componentType !== null && ! (($componentType >= 1 && $componentType <= 13) || $componentType === 99)) {
+        // Component types: the built-in 1–13 and 99, or a school's own type (>= 100, «إضافة نوع المكوّن»).
+        if ($componentType !== null && ! (($componentType >= 1 && $componentType <= 13) || $componentType === 99 || ($componentType >= 100 && $componentType <= 32767))) {
+            throw AssessmentPlanException::invalidKind();
+        }
+        if ($evaluationType !== null && ! ($evaluationType >= 100 && $evaluationType <= 32767)) {
             throw AssessmentPlanException::invalidKind();
         }
 
@@ -105,9 +114,28 @@ final class AssessmentPlanRules
             ),
         };
 
+        // «دالة»: a function from the library, with its number when it takes one (else none is stored).
+        $fn = null;
+        $arg = null;
+        $params = null;
+        if ($base->aggregation === PlanAggregation::Formula) {
+            $fn = PlanFunction::tryFrom((string) $function) ?? throw AssessmentPlanException::aggregationRequired();
+            if ($fn->needsArgument()) {
+                $arg = $functionArg === null || trim($functionArg) === '' ? $fn->defaultArgument() : trim($functionArg);
+                if ($arg === null || ! $fn->acceptsArgument($arg)) {
+                    throw AssessmentPlanException::invalidScore();
+                }
+                $arg = bcadd($arg, '0', 2);
+            }
+            if ($fn->conditional()) {
+                $params = $fn->normalizeParams($functionParams) ?? throw AssessmentPlanException::invalidScore();
+            }
+        }
+
         return new PlanItemFields(
             $base->kind, $base->title, $base->termId, $base->examTypeId, $base->deliveryMode, $base->aggregation,
             $base->maxScore, $base->weight, $titleEn, $pass, $isRequired, $componentType,
+            $fn, $arg, $base->kind === PlanItemKind::Exam ? $evaluationType : null, $params,
         );
     }
 

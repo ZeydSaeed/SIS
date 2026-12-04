@@ -2,7 +2,6 @@ import { Ban, Check, Gavel, LayoutGrid, Plus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
-    AttendanceWindow,
     selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
@@ -12,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingPage, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
@@ -186,7 +185,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
             {viewer.element}
 
             {form !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={exemptions ? d.newExemption : d.newAdjustment}
                     columns={2}
                     confirmLabel={d.propose}
@@ -230,7 +229,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
             ) : null}
 
             {applying !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={d.applyTitle}
                     confirmLabel={d.apply}
                     confirmDisabled={applying === ''}
@@ -257,7 +256,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
             ) : null}
 
             {deciding !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={`${deciding.decision === 2 ? d.approve : deciding.decision === 3 ? d.reject : d.cancel} (${deciding.rows.length})`}
                     confirmLabel={deciding.decision === 2 ? d.approve : deciding.decision === 3 ? d.reject : d.cancel}
                     danger={deciding.decision !== 2}

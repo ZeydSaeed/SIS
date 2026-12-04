@@ -57,6 +57,41 @@ final class EloquentTermRepository implements TermRepositoryInterface
         return $row === null ? null : $this->map($row);
     }
 
+    public function insert(int $academicYearId, string $code, string $name, int $order, string $start, string $end): int
+    {
+        return (int) DB::table(SchemaHelper::qualified('academic', 'terms'))->insertGetId([
+            'academic_year_id' => $academicYearId, 'code' => $code, 'name' => $name, 'term_order' => $order,
+            'start_date' => $start, 'end_date' => $end, 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function update(int $id, string $code, string $name, int $order, string $start, string $end): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'terms'))->where('id', $id)->update([
+            'code' => $code, 'name' => $name, 'term_order' => $order, 'start_date' => $start, 'end_date' => $end, 'status' => 1, 'updated_at' => now(),
+        ]);
+    }
+
+    public function park(int $id): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'terms'))->where('id', $id)->update(['code' => 'TMP'.$id]);
+    }
+
+    public function stop(int $id, string $code): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'terms'))->where('id', $id)->update(['status' => 2, 'code' => substr($code, 0, 20), 'updated_at' => now()]);
+    }
+
+    public function usage(int $id): int
+    {
+        $count = 0;
+        foreach ([['exams', 'assessment_plan_items'], ['exams', 'exams'], ['results', 'result_publications'], ['results', 'term_results'], ['timetable', 'activities']] as [$schema, $table]) {
+            $count += DB::table(SchemaHelper::qualified($schema, $table))->where('term_id', $id)->limit(1)->count();
+        }
+
+        return $count;
+    }
+
     private function map(object $row): TermSnapshot
     {
         return new TermSnapshot(

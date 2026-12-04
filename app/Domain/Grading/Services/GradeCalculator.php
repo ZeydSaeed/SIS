@@ -4,6 +4,7 @@ namespace App\Domain\Grading\Services;
 
 use App\Domain\Exams\Data\PlanItemSnapshot;
 use App\Domain\Exams\ValueObjects\PlanAggregation;
+use App\Domain\Exams\ValueObjects\PlanFunction;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
 use App\Domain\Grading\Data\CalcAdjustment;
 use App\Domain\Grading\Data\CalcExemption;
@@ -22,8 +23,9 @@ use App\Domain\Grading\ValueObjects\SubjectResultStatus;
  * - A leaf (an assessment, exercise or part without children) is an entered mark: a score, absent (= 0) or absent
  *   with an excuse (left out). Nothing entered = missing.
  * - An assessment or exercise with children = the sum of its children (scaled to its own maximum when it has one).
- * - A group combines its children: sum, mean (of each child's share of its maximum), or weighted (by each child's
- *   weight). A group's maximum = the sum of its children's (sum), else their common maximum, else 100.
+ * - A group combines its children: sum, mean (of each child's share of its maximum), weighted (by each child's
+ *   weight), or a function («دالة», PlanFunction — on the children's shares). A group's maximum = the sum of its
+ *   children's (sum, or the sum function), else their common maximum, else 100.
  * - Left-out children (excused, or missing but optional) do not count: the rest is prorated to the full maximum.
  * - A missing required mark makes the node — and the subject — incomplete (never published as a result).
  * - Several top-level items = their sum.
@@ -90,6 +92,7 @@ final class GradeCalculator
         $fingerprint = hash('sha256', (string) json_encode([
             'items' => array_map(static fn (PlanItemSnapshot $i): array => [
                 $i->id, $i->parentId, $i->kind->value, $i->aggregation?->value, $i->maxScore, $i->weight, $i->passScore, $i->isRequired, $i->sortOrder,
+                ...($i->function === null ? [] : [$i->function->value, $i->functionArg, $i->functionParams]),
             ], $items),
             'marks' => array_map(static fn (Mark $m): array => [$m->state->value, $m->score, $m->gradeId], self::sortedByKey($marks)),
             'settings' => [$settings->passScore, $settings->subjectPassGrade, $settings->decimals, $settings->decisionCap],
@@ -135,7 +138,7 @@ final class GradeCalculator
                 $values[] = self::node($k, $children, $marks, $settings, $trace, $failed);
             }
             $aggregation = $item->kind === PlanItemKind::Group ? ($item->aggregation ?? PlanAggregation::Sum) : PlanAggregation::Sum;
-            $value = self::combine($aggregation, $item->kind === PlanItemKind::Group ? null : $item->maxScore, $kids, $values, $settings->decimals);
+            $value = self::combine($aggregation, $item->kind === PlanItemKind::Group ? null : $item->maxScore, $kids, $values, $settings->decimals, $aggregation === PlanAggregation::Formula ? $item : null);
         }
         $value['required'] = $item->isRequired;
 
@@ -149,6 +152,7 @@ final class GradeCalculator
             'title' => $item->title,
             'kind' => $item->kind->value,
             'aggregation' => $kids === [] ? null : ($item->aggregation?->value ?? PlanAggregation::Sum->value),
+            'function' => $kids === [] || $item->function === null ? null : ['code' => $item->function->value, 'arg' => $item->functionArg, 'params' => $item->functionParams],
             'weight' => $item->weight,
             'max' => $value['max'],
             'score' => $value['score'],
@@ -178,9 +182,10 @@ final class GradeCalculator
      * @param  list<array{score: ?string, max: string, state: string, required: bool}>  $values
      * @return array{score: ?string, max: string, state: string, required: bool}
      */
-    private static function combine(PlanAggregation $aggregation, ?string $ownMax, array $kids, array $values, int $decimals): array
+    private static function combine(PlanAggregation $aggregation, ?string $ownMax, array $kids, array $values, int $decimals, ?PlanItemSnapshot $formula = null): array
     {
-        $max = $ownMax ?? self::groupMax($aggregation, $values);
+        $function = $formula?->function ?? PlanFunction::Average;
+        $max = $ownMax ?? self::groupMax($aggregation === PlanAggregation::Formula && $function === PlanFunction::Sum ? PlanAggregation::Sum : $aggregation, $values);
         $included = [];
         $anyExcused = false;
         foreach ($values as $i => $value) {
@@ -196,7 +201,7 @@ final class GradeCalculator
 
                 continue;
             }
-            $included[] = ['value' => $value, 'weight' => $kids[$i]->weight];
+            $included[] = ['value' => $value, 'weight' => $kids[$i]->weight, 'pass' => $kids[$i]->passScore];
         }
         if ($included === []) {
             return ['score' => null, 'max' => $max, 'state' => $anyExcused ? 'excused' : 'missing', 'required' => true];
@@ -206,11 +211,17 @@ final class GradeCalculator
             PlanAggregation::Sum => self::sumShare($included),
             PlanAggregation::Mean => self::meanShare($included),
             PlanAggregation::Weighted => self::weightedShare($included),
+            PlanAggregation::Formula => self::functionShare($function, $formula?->functionArg, $formula?->functionParams, $included, count($kids)),
         };
         $allAbsent = array_reduce($included, static fn (bool $carry, array $x): bool => $carry && $x['value']['state'] === 'absent', true);
+        $score = bcmul($share, $max, self::SCALE);
+        if ($aggregation === PlanAggregation::Formula) {
+            $score = self::functionRound($function, $formula?->functionArg, $score);
+            $score = bccomp($score, $max, self::SCALE) > 0 ? $max : $score;
+        }
 
         return [
-            'score' => self::round(bcmul($share, $max, self::SCALE), $decimals),
+            'score' => self::round($score, $decimals),
             'max' => $max,
             'state' => $allAbsent ? 'absent' : 'ok',
             'required' => true,
@@ -262,6 +273,184 @@ final class GradeCalculator
         }
 
         return bccomp($weights, '0', self::SCALE) === 0 ? self::meanShare($included) : bcdiv($total, $weights, self::SCALE);
+    }
+
+    /**
+     * «دالة»: the function on the children's shares (score ÷ max, 0 … 1). Conditions compare each share as a
+     * percentage. GEOMEAN, HARMEAN, POWER use floating point rounded to 8 places (deterministic); the rest is bcmath.
+     *
+     * @param  array<string, string>|null  $params
+     * @param  list<array{value: array{score: ?string, max: string, state: string, required: bool}, weight: ?string, pass: ?string}>  $included
+     */
+    private static function functionShare(PlanFunction $function, ?string $arg, ?array $params, array $included, int $children): string
+    {
+        $shares = [];
+        $passed = 0;
+        $percent = bcdiv($arg ?? '50', '100', self::SCALE);
+        foreach ($included as $x) {
+            $share = bccomp($x['value']['max'], '0', self::SCALE) === 0 ? '0' : bcdiv((string) $x['value']['score'], $x['value']['max'], self::SCALE);
+            $shares[] = $share;
+            $threshold = $x['pass'] !== null && bccomp($x['value']['max'], '0', self::SCALE) > 0 ? bcdiv($x['pass'], $x['value']['max'], self::SCALE) : $percent;
+            if (bccomp($share, $threshold, self::SCALE) >= 0) {
+                $passed++;
+            }
+        }
+        $desc = $shares;
+        usort($desc, static fn (string $a, string $b): int => bccomp($b, $a, self::SCALE));
+        $asc = array_reverse($desc);
+        $count = count($shares);
+        $n = max(1, (int) ($arg ?? '1'));
+        $mean = static fn (array $list): string => $list === [] ? '0' : bcdiv(array_reduce($list, static fn (string $c, string $v): string => bcadd($c, $v, self::SCALE), '0'), (string) count($list), self::SCALE);
+        $median = static function (array $sorted): string {
+            $c = count($sorted);
+
+            return $c === 0 ? '0' : ($c % 2 === 1 ? $sorted[intdiv($c, 2)] : bcdiv(bcadd($sorted[$c / 2 - 1], $sorted[$c / 2], self::SCALE), '2', self::SCALE));
+        };
+        $percentile = static function (array $sorted, string $k): string {
+            $c = count($sorted);
+            $rank = bcmul($k, (string) ($c - 1), self::SCALE);
+            $low = (int) bcadd($rank, '0', 0);
+            $high = min($c - 1, $low + 1);
+            $frac = bcsub($rank, (string) $low, self::SCALE);
+
+            return bcadd($sorted[$low], bcmul($frac, bcsub($sorted[$high], $sorted[$low], self::SCALE), self::SCALE), self::SCALE);
+        };
+        $float = static fn (float $v): string => number_format(max(0.0, $v), 8, '.', '');
+        $matches = static function (string $share) use ($params): bool {
+            $v = bcmul($share, '100', self::SCALE);
+            $c = bccomp($v, (string) ($params['value'] ?? '0'), self::SCALE);
+
+            return match ($params['op'] ?? '>=') {
+                '>' => $c > 0, '<=' => $c <= 0, '<' => $c < 0, '=' => $c === 0, '<>' => $c !== 0, default => $c >= 0,
+            };
+        };
+        $chosen = array_values(array_filter($shares, $matches));
+        $chosenItems = [];
+        $allMax = '0';
+        foreach ($included as $i => $x) {
+            $allMax = bcadd($allMax, $x['value']['max'], self::SCALE);
+            if ($matches($shares[$i])) {
+                $chosenItems[] = $x;
+            }
+        }
+        $allMax = bccomp($allMax, '0', self::SCALE) === 0 ? '1' : $allMax;
+        $result = static function (string $key) use ($params, $mean, $median, $shares, $desc, $asc, $included): string {
+            return match ($params[$key] ?? ($key === 'then' ? 'average' : 'min')) {
+                'max' => $desc[0],
+                'min' => end($desc),
+                'sum' => self::sumShare($included),
+                'median' => $median($asc),
+                'value' => bcdiv((string) ($params[$key.'_value'] ?? '0'), '100', self::SCALE),
+                default => $mean($shares),
+            };
+        };
+
+        return match ($function) {
+            PlanFunction::Sum => self::sumShare($included),
+            PlanFunction::Average, PlanFunction::RoundUpAverage, PlanFunction::Round, PlanFunction::RoundUp, PlanFunction::RoundDown,
+            PlanFunction::Int, PlanFunction::Trunc, PlanFunction::Ceiling, PlanFunction::Floor, PlanFunction::MRound => $mean($shares),
+            PlanFunction::Sqrt => bcsqrt($mean($shares), self::SCALE),
+            PlanFunction::Power => $float(((float) $mean($shares)) ** ((float) ($arg ?? '2'))),
+            PlanFunction::Product => array_reduce($shares, static fn (string $c, string $v): string => bcmul($c, $v, self::SCALE), '1'),
+            PlanFunction::SumProduct => self::weightedShare($included),
+            PlanFunction::Max => $desc[0],
+            PlanFunction::Min => $desc[$count - 1],
+            PlanFunction::Median => $median($asc),
+            PlanFunction::Mode => self::mode($desc) ?? $mean($shares),
+            PlanFunction::Large => $desc[min($n, $count) - 1],
+            PlanFunction::Small => $asc[min($n, $count) - 1],
+            PlanFunction::GeoMean => in_array(0, array_map(static fn (string $v): int => bccomp($v, '0', self::SCALE), $shares), true)
+                ? '0'
+                : $float(exp(array_sum(array_map(static fn (string $v): float => log((float) $v), $shares)) / $count)),
+            PlanFunction::HarMean => in_array(0, array_map(static fn (string $v): int => bccomp($v, '0', self::SCALE), $shares), true)
+                ? '0'
+                : $float($count / array_sum(array_map(static fn (string $v): float => 1 / (float) $v, $shares))),
+            PlanFunction::TrimMean => $mean(array_slice($asc, intdiv(intdiv((int) floor($count * (float) ($arg ?? '20') / 100), 2) * 2, 2), $count - intdiv((int) floor($count * (float) ($arg ?? '20') / 100), 2) * 2)),
+            PlanFunction::Percentile => $percentile($asc, bcdiv($arg ?? '50', '100', self::SCALE)),
+            PlanFunction::Quartile => $percentile($asc, bcdiv($arg ?? '2', '4', self::SCALE)),
+            PlanFunction::Count => bcdiv((string) $count, (string) max(1, $children), self::SCALE),
+            PlanFunction::BestOf => $mean(array_slice($desc, 0, min($n, $count))),
+            PlanFunction::DropLowest => $mean(array_slice($desc, 0, max(1, $count - $n))),
+            PlanFunction::IfAverage => $matches($mean($shares)) ? $result('then') : $result('else'),
+            PlanFunction::AndAll => count($chosen) === $count ? $result('then') : $result('else'),
+            PlanFunction::OrAny => $chosen !== [] ? $result('then') : $result('else'),
+            PlanFunction::CountIf => bcdiv((string) count($chosen), (string) $count, self::SCALE),
+            PlanFunction::SumIf => bcdiv(
+                array_reduce($chosenItems, static fn (string $c, array $x): string => bcadd($c, (string) $x['value']['score'], self::SCALE), '0'),
+                $allMax,
+                self::SCALE,
+            ),
+            PlanFunction::AverageIf => $mean($chosen),
+            PlanFunction::MaxIfs => $chosen === [] ? '0' : self::extreme($chosen, true),
+            PlanFunction::MinIfs => $chosen === [] ? '0' : self::extreme($chosen, false),
+            PlanFunction::PassRatio => bcdiv((string) $passed, (string) $count, self::SCALE),
+            PlanFunction::AverageIfAllPass => $passed === $count ? $mean($shares) : $desc[$count - 1],
+        };
+    }
+
+    /** @param  list<string>  $list */
+    private static function extreme(array $list, bool $highest): string
+    {
+        $best = $list[0];
+        foreach ($list as $v) {
+            if (($highest && bccomp($v, $best, self::SCALE) > 0) || (! $highest && bccomp($v, $best, self::SCALE) < 0)) {
+                $best = $v;
+            }
+        }
+
+        return $best;
+    }
+
+    /** MODE.SNGL: the most frequent share (to 4 places); a tie goes to the higher one; all different → null. @param  list<string>  $desc */
+    private static function mode(array $desc): ?string
+    {
+        $counts = [];
+        foreach ($desc as $v) {
+            $key = bcadd($v, '0', 4);
+            $counts[$key] = ($counts[$key] ?? 0) + 1;
+        }
+        $top = max($counts);
+        if ($top < 2) {
+            return null;
+        }
+
+        return (string) array_search($top, $counts, true);
+    }
+
+    /** The rounding functions round the mark itself (ROUND / ROUNDUP / ROUNDDOWN / INT / TRUNC by digits, CEILING / FLOOR / MROUND by step). */
+    private static function functionRound(PlanFunction $function, ?string $arg, string $score): string
+    {
+        $digits = (int) ($arg ?? '0');
+        $step = $arg === null || bccomp($arg, '0', 2) <= 0 ? '1' : $arg;
+        $down = static fn (string $v, int $d): string => bcadd($v, '0', $d);
+        $up = static function (string $v, int $d) use ($down): string {
+            $t = $down($v, $d);
+
+            return bccomp($t, $v, self::SCALE) < 0 ? bcadd($t, $d === 0 ? '1' : '0.'.str_repeat('0', $d - 1).'1', $d) : $t;
+        };
+        $multiple = static function (string $v, string $s, string $how) use ($down): string {
+            $q = bcdiv($v, $s, self::SCALE);
+            $whole = $down($q, 0);
+            $q = match ($how) {
+                'up' => bccomp($whole, $q, self::SCALE) < 0 ? bcadd($whole, '1', 0) : $whole,
+                'down' => $whole,
+                default => $down(bcadd($q, '0.5', self::SCALE), 0),
+            };
+
+            return bcmul($q, $s, self::SCALE);
+        };
+
+        return match ($function) {
+            PlanFunction::RoundUpAverage => $up($score, 0),
+            PlanFunction::Round => self::round($score, $digits),
+            PlanFunction::RoundUp => $up($score, $digits),
+            PlanFunction::RoundDown, PlanFunction::Trunc => $down($score, $digits),
+            PlanFunction::Int => $down($score, 0),
+            PlanFunction::Ceiling => $multiple($score, $step, 'up'),
+            PlanFunction::Floor => $multiple($score, $step, 'down'),
+            PlanFunction::MRound => $multiple($score, $step, 'near'),
+            default => $score,
+        };
     }
 
     /**

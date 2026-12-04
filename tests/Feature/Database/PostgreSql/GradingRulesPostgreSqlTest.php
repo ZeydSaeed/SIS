@@ -337,6 +337,120 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function an_item_may_use_a_function_and_the_school_types(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $items = SchemaHelper::qualified('exams', 'assessment_plan_items');
+        $types = SchemaHelper::qualified('grading', 'item_types');
+
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'FN', 'name' => 'دوال', 'source' => 'blank'], 'fn-create')->assertSessionHas('success');
+        $plan = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'FN')->value('id');
+
+        // The school's own types: codes from 100, names unique per category, archived not deleted.
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 1, 'name' => 'ميداني'], 'fn-type-1')->assertSessionHas('success', 'grading.flash.type_saved');
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 2, 'name' => 'تقويم أداء'], 'fn-type-2')->assertSessionHas('success');
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 1, 'name' => 'ميداني'], 'fn-type-dup')->assertSessionHas('error', 'grading.type_name_taken');
+        $this->assertSame([100, 100], DB::table($types)->orderBy('category')->pluck('code')->map(fn ($c) => (int) $c)->all());
+
+        // «دالة»: a group of two periods with «متوسط أفضل n» (n = 1).
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['kind' => 1, 'titles' => ['الأفضل'], 'aggregation' => 4, 'function_code' => 'best_of', 'function_arg' => '1'], 'fn-group')->assertSessionHas('success');
+        $group = DB::table($items)->where('plan_id', $plan)->where('title', 'الأفضل')->first();
+        $this->assertSame(4, (int) $group->aggregation);
+        $this->assertSame('best_of', $group->function_code);
+        $this->assertSame('1.00', (string) $group->function_arg);
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['kind' => 1, 'titles' => ['بلا دالة'], 'aggregation' => 4], 'fn-missing')->assertSessionHas('error');
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", [
+            'parent_id' => $group->id, 'kind' => 2, 'titles' => ['أ', 'ب'], 'max' => '100', 'delivery_mode' => 1, 'component_type' => 100, 'evaluation_type' => 100,
+        ], 'fn-periods')->assertSessionHas('success');
+        $period = DB::table($items)->where('plan_id', $plan)->where('title', 'أ')->first();
+        $this->assertSame(100, (int) $period->component_type);
+        $this->assertSame(100, (int) $period->evaluation_type);
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['parent_id' => $group->id, 'kind' => 2, 'titles' => ['ج'], 'max' => '100', 'delivery_mode' => 1, 'component_type' => 150], 'fn-unknown-type')
+            ->assertSessionHasErrors('component_type');
+
+        // A plain aggregation never keeps a function; the database refuses the mismatch too.
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$group->id}/update", ['kind' => 1, 'title' => 'الأفضل', 'aggregation' => 1, 'function_code' => 'max'], 'fn-plain')->assertSessionHas('success');
+        $this->assertNull(DB::table($items)->where('id', $group->id)->value('function_code'));
+        try {
+            DB::transaction(fn () => DB::table($items)->where('id', $group->id)->update(['function_code' => 'max']));
+            $this->fail('aggregation 1 with a function must be refused');
+        } catch (\Illuminate\Database\QueryException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $type = (int) DB::table($types)->where('category', 1)->value('id');
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 1, 'type_id' => $type, 'archive' => true], 'fn-type-archive')->assertSessionHas('success');
+        $this->assertSame(2, (int) DB::table($types)->where('id', $type)->value('status'));
+        $flags = DB::selectOne("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'grading.item_types'::regclass");
+        $this->assertTrue((bool) $flags->relrowsecurity && (bool) $flags->relforcerowsecurity);
+
+        $teacher = $this->user('GradesTeacher', $p['school']);
+        $this->send($teacher, $p['school'], '/exams/schemes/types', ['category' => 1, 'name' => 'x'], 'fn-teacher')->assertForbidden();
+    }
+
+    #[Test]
+    public function templates_are_edited_and_copied_types_overridden_and_terms_saved(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $tpl = SchemaHelper::qualified('grading', 'scheme_templates');
+        $terms = SchemaHelper::qualified('academic', 'terms');
+
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'SRC', 'name' => 'مصدر', 'source' => 'template', 'months_per_term' => 1, 'delivery_mode' => 1, 'scheme_type' => 'نظري',
+            'settings' => ['pass' => '45', 'decimals' => 1]], 'e-create')->assertSessionHas('success');
+        $plan = DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'SRC')->first();
+        $this->assertSame('45.00', (string) $plan->pass_score, 'the new form\'s settings are applied');
+        $this->send($m, $p['school'], '/exams/schemes/templates', ['plan_id' => $plan->id, 'name' => 'قالب'], 'e-save')->assertSessionHas('success');
+        $template = DB::table($tpl)->first();
+        $this->assertSame('نظري', json_decode((string) $template->settings, true)['scheme_type']);
+
+        // «تحرير القالب»: a new tree with a conditional function; a bad node is refused.
+        $tree = [['kind' => 1, 'title' => 'النهائية', 'aggregation' => 4, 'function' => 'if', 'function_params' => ['op' => '>=', 'value' => '50', 'then' => 'average', 'else' => 'min'], 'children' => [
+            ['kind' => 2, 'title' => 'أ', 'max' => '100', 'delivery_mode' => 1, 'term_order' => 1],
+            ['kind' => 2, 'title' => 'ب', 'max' => '100', 'delivery_mode' => 1, 'term_order' => 2],
+        ]]];
+        $this->send($m, $p['school'], '/exams/schemes/templates', ['template_id' => $template->id, 'name' => 'قالب معدّل', 'tree' => $tree, 'settings' => ['decimals' => 0, 'scheme_type' => 'عملي']], 'e-edit')->assertSessionHas('success');
+        $saved = DB::table($tpl)->where('id', $template->id)->first();
+        $this->assertSame('قالب معدّل', $saved->name);
+        $this->assertSame('if', json_decode((string) $saved->tree, true)[0]['function']);
+        $this->send($m, $p['school'], '/exams/schemes/templates', ['template_id' => $template->id, 'name' => 'x', 'tree' => [['kind' => 3, 'title' => 'جذر خطأ', 'max' => '5']]], 'e-bad')->assertSessionHas('error');
+
+        // «نسخ القالب» ×2, then a scheme from a copy keeps the function and its condition.
+        $this->send($m, $p['school'], '/exams/schemes/templates/copy', ['template_id' => $template->id, 'copies' => 2], 'e-copy')->assertSessionHas('success', 'grading.flash.templates_copied?count=2');
+        $this->assertSame(3, DB::table($tpl)->where('status', 1)->count());
+        $copy = (int) DB::table($tpl)->where('name', 'قالب معدّل (نسخة 2)')->value('id');
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'FROMCOPY', 'name' => 'من النسخة', 'source' => 'saved', 'template_id' => $copy], 'e-use')->assertSessionHas('success');
+        $root = DB::table(SchemaHelper::qualified('exams', 'assessment_plan_items'))->where('plan_id', DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'FROMCOPY')->value('id'))->whereNull('parent_id')->first();
+        $this->assertSame('if', $root->function_code);
+        $this->assertSame('>=', json_decode((string) $root->function_params, true)['op']);
+
+        // A built-in type renamed, then hidden; «أخرى» is not offered (code 6 refused).
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 2, 'built_in_code' => 2, 'name' => 'عملي ميداني'], 't-rename')->assertSessionHas('success');
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 2, 'built_in_code' => 2, 'archive' => true], 't-hide')->assertSessionHas('success');
+        $this->assertSame(2, (int) DB::table(SchemaHelper::qualified('grading', 'item_types'))->where('code', 2)->value('status'));
+        $this->send($m, $p['school'], '/exams/schemes/types', ['category' => 2, 'built_in_code' => 6, 'name' => 'أخرى'], 't-other')->assertSessionHas('error', 'grading.input_invalid');
+
+        // «الفصول الدراسية» (shared): needs the academic permission; a used term cannot be removed; a pattern saves.
+        $this->send($m, $p['school'], '/exams/schemes/terms', ['academic_year_id' => $p['year'], 'terms' => [['code' => 'C1', 'name' => 'الكورس الأول', 'order' => 1, 'start' => '2026-09-01', 'end' => '2027-01-31']]], 'tm-noright')->assertForbidden();
+        $academic = $this->user('GradesManager', $p['school']);
+        app(SecurityPermissionSeeder::class)->grantEnrollmentManager($academic, $p['school']);
+        $ids = DB::table($terms)->where('academic_year_id', $p['year'])->orderBy('term_order')->pluck('id')->all();
+        $this->send($academic, $p['school'], '/exams/schemes/terms', ['academic_year_id' => $p['year'], 'terms' => [['id' => $ids[0], 'code' => 'C1', 'name' => 'الكورس الأول', 'order' => 1, 'start' => '2026-09-01', 'end' => '2027-01-15']]], 'tm-used')
+            ->assertSessionHas('error', 'academic.terms.in_use');
+        $this->send($academic, $p['school'], '/exams/schemes/terms', ['academic_year_id' => $p['year'], 'terms' => [
+            ['id' => $ids[0], 'code' => 'C1', 'name' => 'الكورس الأول', 'order' => 1, 'start' => '2026-09-01', 'end' => '2027-01-15'],
+            ['id' => $ids[1], 'code' => 'C2', 'name' => 'الكورس الثاني', 'order' => 2, 'start' => '2027-02-01', 'end' => '2027-06-15'],
+            ['code' => 'C3', 'name' => 'الكورس الصيفي', 'order' => 3, 'start' => '2027-06-16', 'end' => '2027-06-30'],
+        ]], 'tm-save')->assertSessionHas('success');
+        $this->assertSame(['C1', 'C2', 'C3'], DB::table($terms)->where('academic_year_id', $p['year'])->where('status', 1)->orderBy('term_order')->pluck('code')->all());
+        $this->send($academic, $p['school'], '/exams/schemes/terms', ['academic_year_id' => $p['year'], 'terms' => [
+            ['id' => $ids[0], 'code' => 'C1', 'name' => 'أ', 'order' => 1, 'start' => '2026-09-01', 'end' => '2027-03-01'],
+            ['id' => $ids[1], 'code' => 'C2', 'name' => 'ب', 'order' => 2, 'start' => '2027-02-01', 'end' => '2027-06-15'],
+        ]], 'tm-overlap')->assertSessionHas('error', 'academic.terms.overlap');
+    }
+
+    #[Test]
     public function grading_tables_force_rls_and_refuse_deletes(): void
     {
         $p = $this->place();

@@ -247,6 +247,7 @@ type RibbonGroup = {
     label: string;
     items?: RibbonItem[];
     custom?: ReactNode;
+    folded?: boolean;
 };
 
 const FILE_RIBBON_GROUPS: RibbonGroup[] = [
@@ -787,6 +788,7 @@ export function TitleBarRibbon({
             id: group.id,
             label: group.label,
             custom: group.custom,
+            folded: group.folded,
             items: group.custom
                 ? undefined
                 : group.commands.map((command) => ({
@@ -1108,7 +1110,7 @@ export function TitleBarRibbon({
                                 aria-hidden
                             />
                         ) : null}
-                        {index >= firstCollapsed ? (
+                        {index >= firstCollapsed || group.folded ? (
                             <div
                                 className="sis-ribbon__group sis-ribbon__group--collapsed"
                                 data-group-id={group.id}

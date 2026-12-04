@@ -1530,6 +1530,14 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 **Grading fields (2026-12-01, same migration as the grading system, ADR-026):** `title_en VARCHAR(150)`, `pass_score NUMERIC(6,2)` (independent pass of a component, ≤ `max_score`), `is_required BOOLEAN NOT NULL DEFAULT true`, `component_type SMALLINT` (1 نظري … 13 تقويم مستمر, 99 مخصص); `UNIQUE (id, school_id)` for the composite FKs. Activation no longer needs a mark type or a term on an assessment item (no exam types are created by the template).
 
+**Functions and school types (2026-12-04, migration `2026_12_05_100000_grading_item_functions_and_types`):** `aggregation` may be 4 («دالة»); `function_code VARCHAR(30)` (PlanFunction: sum, average, round_up_average, max, min, median, best_of, drop_lowest, pass_ratio, average_if_all_pass) and `function_arg NUMERIC(8,2)` (n or a pass percentage) — CHECK a function is stored exactly when aggregation = 4. `component_type` may also be ≥ 100 (a school type, category 1); `evaluation_type SMALLINT` NULL or ≥ 100 on an assessment period only (a school type, category 2; the delivery mode stays).
+
+**Conditions (2026-12-04, migration `2026_12_05_110000_grading_item_function_params`):** `function_params JSONB` on `exams.assessment_plan_items` (op, value %, then / else, then_value / else_value) — CHECK only with a function and an object. `grading.item_types.code` ≥ 1: a row with code < 100 overrides a built-in type for the school (renamed, or hidden when status 2).
+
+### `grading.item_types` (2026-12-04, migration `2026_12_05_100000_grading_item_functions_and_types`)
+
+> The school's own «نوع المكوّن» (category 1) and «نوع التقويم» (category 2). `code SMALLINT ≥ 100` (UNIQUE per school + category), `name VARCHAR(100)` (unique among active per school + category, case-insensitive), `status` 1 active / 2 archived; `created_by`, `updated_by`, timestamps. ENABLE + FORCE RLS on `school_id`; DELETE rejected (`grading.reject_delete`). Codes are taken under `pg_advisory_xact_lock`.
+
 ## Schema: `grading` (6 tables — «نظام الدرجات», 2026-12-01, migration `2026_12_01_200000_create_grading_system`, ADR-026)
 
 Grades themselves stay in `exams.student_grades` (assessment path). Every table: `school_id` + ENABLE + FORCE RLS (`app.current_school_id`), hard DELETE rejected by trigger (ENABLE ALWAYS). Schema listed in `SchemaHelper::schemas()`.

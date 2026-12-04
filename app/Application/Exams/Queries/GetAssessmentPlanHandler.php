@@ -94,6 +94,10 @@ final class GetAssessmentPlanHandler
             'pass_score' => $item->passScore,
             'is_required' => $item->isRequired,
             'component_type' => $item->componentType,
+            'function_code' => $item->function?->value,
+            'function_arg' => $item->functionArg,
+            'evaluation_type' => $item->evaluationType,
+            'function_params' => $item->functionParams,
         ];
     }
 }

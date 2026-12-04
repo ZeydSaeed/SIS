@@ -496,6 +496,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/delete', [\App\Http\Controllers\Grading\SchemeController::class, 'destroy'])->name('delete');
             Route::post('/templates', [\App\Http\Controllers\Grading\SchemeController::class, 'saveTemplate'])->name('templates.save');
             Route::post('/templates/delete', [\App\Http\Controllers\Grading\SchemeController::class, 'deleteTemplates'])->name('templates.delete');
+            Route::post('/types', [\App\Http\Controllers\Grading\SchemeController::class, 'saveType'])->name('types.save');
+            Route::post('/templates/copy', [\App\Http\Controllers\Grading\SchemeController::class, 'copyTemplate'])->name('templates.copy');
+            Route::post('/terms', [\App\Http\Controllers\Grading\SchemeController::class, 'saveTerms'])->name('terms.save');
             Route::get('/{plan}', [\App\Http\Controllers\Grading\SchemeController::class, 'show'])->whereNumber('plan')->name('show');
             Route::post('/{plan}/rename', [\App\Http\Controllers\Grading\SchemeController::class, 'rename'])->whereNumber('plan')->name('rename');
             Route::post('/{plan}/settings', [\App\Http\Controllers\Grading\SchemeController::class, 'settings'])->whereNumber('plan')->name('settings');

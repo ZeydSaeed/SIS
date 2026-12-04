@@ -37,10 +37,20 @@ use App\Application\Grading\Commands\DeleteSchemeTemplatesCommand;
 use App\Application\Grading\Commands\DeleteSchemeTemplatesHandler;
 use App\Application\Grading\Commands\SaveSchemeTemplateCommand;
 use App\Application\Grading\Commands\SaveSchemeTemplateHandler;
+use App\Application\Grading\Commands\SaveGradingItemTypeCommand;
+use App\Application\Grading\Commands\SaveGradingItemTypeHandler;
+use App\Application\Grading\Contracts\GradingItemTypeStorePort;
 use App\Application\Grading\Contracts\SchemeTemplateStorePort;
 use App\Domain\Exams\Data\PlanScope;
 use App\Domain\Shared\Exceptions\SisDomainException;
 use App\Http\Requests\Grading\CreateSchemeRequest;
+use App\Http\Requests\Grading\GradingItemTypeRequest;
+use App\Http\Requests\Grading\GradingTermsRequest;
+use App\Http\Requests\Grading\SchemeTemplateCopyRequest;
+use App\Application\Grading\Commands\CopySchemeTemplateCommand;
+use App\Application\Grading\Commands\CopySchemeTemplateHandler;
+use App\Application\Academic\Commands\SaveAcademicTermsCommand;
+use App\Application\Academic\Commands\SaveAcademicTermsHandler;
 use App\Http\Requests\Grading\SchemeActionRequest;
 use App\Http\Requests\Grading\SchemeDeleteRequest;
 use App\Http\Requests\Grading\SchemeTemplateDeleteRequest;
@@ -61,7 +71,7 @@ use Inertia\Response;
  */
 final class SchemeController extends GradingController
 {
-    public function index(Request $request, ListAssessmentPlansHandler $handler, SchemeTemplateStorePort $templates, GetAssessmentPlanHandler $detail, AssessmentPlanReadRepositoryInterface $plans): Response
+    public function index(Request $request, ListAssessmentPlansHandler $handler, SchemeTemplateStorePort $templates, GetAssessmentPlanHandler $detail, AssessmentPlanReadRepositoryInterface $plans, GradingItemTypeStorePort $types, \App\Domain\Academic\Repositories\TermRepositoryInterface $termRepo, \App\Domain\Academic\Repositories\AcademicYearRepositoryInterface $yearRepo): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
@@ -81,6 +91,20 @@ final class SchemeController extends GradingController
             'detail' => self::optionalInt($request, 'scheme') === null ? null : $detail->handle(new GetAssessmentPlanQuery($this->schoolId(), (int) self::optionalInt($request, 'scheme'))),
             'terms' => $plans->terms($yearId),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
+            'itemTypes' => $types->list($this->schoolId()),
+            // Each template's tree and settings: shown when it is chosen, and edited in «إدارة القوالب».
+            'templateDetails' => array_values(array_filter(array_map(fn (array $t): ?array => $templates->find($this->schoolId(), (int) $t['id']), $templates->list($this->schoolId())))),
+            // «الفصول الدراسية» (shared by every school): the year's terms with dates, and whether each is in use.
+            'yearTerms' => array_map(static fn (\App\Domain\Academic\Data\TermSnapshot $t): array => [
+                'id' => $t->id, 'code' => $t->code, 'name' => $t->name, 'order' => $t->termOrder,
+                'start' => substr($t->startDate, 0, 10), 'end' => substr($t->endDate, 0, 10), 'used' => $termRepo->usage($t->id) > 0,
+            ], array_values(array_filter($termRepo->listAll($yearId), static fn (\App\Domain\Academic\Data\TermSnapshot $t): bool => $t->status === 1))),
+            'year' => ($y = $yearRepo->findById($yearId)) === null ? null : ['start' => substr($y->startDate, 0, 10), 'end' => substr($y->endDate, 0, 10), 'name' => $y->name],
+            'canEditTerms' => $request->user() !== null && app(\App\Security\Authorization\Contracts\AuthorizationServiceInterface::class)->userHasPermission($request->user(), \App\Security\Authorization\Permission::ENROLLMENT_CREATE),
+            'functions' => array_map(static fn (\App\Domain\Exams\ValueObjects\PlanFunction $f): array => [
+                'code' => $f->value, 'excel' => $f->excelName(), 'category' => $f->category(), 'arg' => $f->argKind(), 'default' => $f->defaultArgument(),
+                'conditional' => $f->conditional(), 'branches' => $f->branches(),
+            ], \App\Domain\Exams\ValueObjects\PlanFunction::cases()),
         ]);
     }
 
@@ -137,6 +161,18 @@ final class SchemeController extends GradingController
         $type = $request->validated('scheme_type');
         if (is_string($type) && trim($type) !== '') {
             app(RenameAssessmentPlanHandler::class)->handle(new RenameAssessmentPlanCommand($this->schoolId(), $planId, (string) $request->validated('name'), $this->userId($request), $this->key($request).'-type', null, $type));
+        }
+        // The form's grading settings (filled from the chosen template or scheme, then edited) win over the source's.
+        $s = $request->validated('settings');
+        if (is_array($s)) {
+            app(SetAssessmentPlanSettingsHandler::class)->handle(new SetAssessmentPlanSettingsCommand(
+                $this->schoolId(), $planId,
+                isset($s['pass']) && trim((string) $s['pass']) !== '' ? (string) $s['pass'] : null,
+                (int) ($s['decimals'] ?? 2),
+                isset($s['max_failed_subjects']) ? (int) $s['max_failed_subjects'] : null,
+                isset($s['decision_cap']) && trim((string) $s['decision_cap']) !== '' ? (string) $s['decision_cap'] : null,
+                $this->userId($request), $this->key($request).'-settings',
+            ));
         }
     }
 
@@ -198,6 +234,10 @@ final class SchemeController extends GradingController
             passScore: $v['pass'] ?? null,
             isRequired: (bool) ($v['is_required'] ?? true),
             componentType: isset($v['component_type']) ? (int) $v['component_type'] : null,
+            function: isset($v['function_code']) ? (string) $v['function_code'] : null,
+            functionArg: $v['function_arg'] ?? null,
+            evaluationType: isset($v['evaluation_type']) ? (int) $v['evaluation_type'] : null,
+            functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');
@@ -224,6 +264,10 @@ final class SchemeController extends GradingController
             passScore: $v['pass'] ?? null,
             isRequired: (bool) ($v['is_required'] ?? true),
             componentType: isset($v['component_type']) ? (int) $v['component_type'] : null,
+            function: isset($v['function_code']) ? (string) $v['function_code'] : null,
+            functionArg: $v['function_arg'] ?? null,
+            evaluationType: isset($v['evaluation_type']) ? (int) $v['evaluation_type'] : null,
+            functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');
@@ -313,9 +357,56 @@ final class SchemeController extends GradingController
             description: $request->validated('description'),
             actorUserId: $this->userId($request),
             idempotencyKey: $this->key($request),
+            tree: $request->validated('tree'),
+            settings: $request->validated('settings'),
         ));
 
         return back()->with('success', 'grading.flash.template_saved');
+    }
+
+    /** «إضافة نوع المكوّن» / «إضافة نوع التقويم»: add, rename or archive one of the school's types. */
+    public function saveType(GradingItemTypeRequest $request, SaveGradingItemTypeHandler $handler): RedirectResponse
+    {
+        $handler->handle(new SaveGradingItemTypeCommand(
+            schoolId: $this->schoolId(),
+            category: (int) $request->validated('category'),
+            typeId: $request->validated('type_id') === null ? null : (int) $request->validated('type_id'),
+            name: (string) ($request->validated('name') ?? ''),
+            archive: (bool) ($request->validated('archive') ?? false),
+            builtInCode: $request->validated('built_in_code') === null ? null : (int) $request->validated('built_in_code'),
+            actorUserId: $this->userId($request),
+            idempotencyKey: $this->key($request),
+        ));
+
+        return back()->with('success', 'grading.flash.type_saved');
+    }
+
+    /** «الفصول الدراسية»: the year's terms, saved as one list (shared by every school, owner's decision 2026-12-04). */
+    public function saveTerms(GradingTermsRequest $request, SaveAcademicTermsHandler $handler): RedirectResponse
+    {
+        $out = $handler->handle(new SaveAcademicTermsCommand(
+            academicYearId: (int) $request->validated('academic_year_id'),
+            terms: array_map(static fn (array $t): array => [
+                'id' => isset($t['id']) ? (int) $t['id'] : null,
+                'code' => (string) $t['code'],
+                'name' => (string) $t['name'],
+                'order' => (int) $t['order'],
+                'start' => (string) $t['start'],
+                'end' => (string) $t['end'],
+            ], (array) $request->validated('terms')),
+            actorUserId: $this->userId($request),
+            idempotencyKey: $this->key($request),
+        ));
+
+        return back()->with('success', 'grading.flash.terms_saved?added='.$out->added.'&changed='.$out->changed.'&stopped='.$out->stopped);
+    }
+
+    /** «نسخ القالب»: one or several copies of a template. */
+    public function copyTemplate(SchemeTemplateCopyRequest $request, CopySchemeTemplateHandler $handler): RedirectResponse
+    {
+        $out = $handler->handle(new CopySchemeTemplateCommand($this->schoolId(), (int) $request->validated('template_id'), (int) $request->validated('copies'), $this->userId($request), $this->key($request)))->data;
+
+        return back()->with('success', 'grading.flash.templates_copied?count='.count((array) ($out['template_ids'] ?? [])));
     }
 
     public function deleteTemplates(SchemeTemplateDeleteRequest $request, DeleteSchemeTemplatesHandler $handler): RedirectResponse

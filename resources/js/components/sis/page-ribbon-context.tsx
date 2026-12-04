@@ -37,6 +37,8 @@ export type PageRibbonGroup = {
     label: string;
     commands: PageRibbonCommand[];
     custom?: ReactNode;
+    /** Always shown folded: one button (icon, label, arrow) that opens the group's commands under it. */
+    folded?: boolean;
 };
 
 export type PageRibbonRegistration = {

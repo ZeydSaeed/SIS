@@ -120,6 +120,7 @@ final class AssessmentPlanEditor
                 $fields->kind->value, $title, $fields->termId, $fields->examTypeId, $fields->deliveryMode?->value,
                 $fields->aggregation?->value, $fields->maxScore, $fields->weight,
                 $fields->titleEn, $fields->passScore, $fields->isRequired, $fields->componentType,
+                $fields->function?->value, $fields->functionArg, $fields->evaluationType, $fields->functionParams,
             );
             $ids[] = $this->plans->insertItem($planId, $schoolId, $parentId, $one, $sort++);
         }
@@ -396,6 +397,7 @@ final class AssessmentPlanEditor
                     $item->kind, $item->title, $item->termId, $item->examTypeId, $item->deliveryMode,
                     $item->aggregation, $item->maxScore, $item->weight,
                     $item->titleEn, $item->passScore, $item->isRequired, $item->componentType,
+                    $item->function, $item->functionArg, $item->evaluationType, $item->functionParams,
                 ), $item->sortOrder);
                 $ids[] = $id;
                 $copy($item->id, $id);

@@ -2,6 +2,9 @@ import {
     ArrowDown,
     ArrowUp,
     BookmarkPlus,
+    CalendarRange,
+    ChevronsDownUp,
+    ChevronsUpDown,
     Eye,
     FolderOpen,
     LayoutGrid,
@@ -12,13 +15,17 @@ import {
     Power,
     PowerOff,
     Save,
+    Shapes,
+    SquareFunction,
+    SquareMinus,
+    SquarePlus,
+    Tags,
     Trash2,
     X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
-    AttendanceWindow,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useAttendanceSelection,
@@ -28,7 +35,8 @@ import {
     WindowFact,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { evaluationValue, ItemFormWindow, ItemTypesWindow, itemBody, KIND_CHILDREN, TermsWindow, typeName, type FunctionDef, type FunctionParams, type ItemForm, type ItemType, type YearTerm } from '@/components/grading/scheme-tools';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
 import { usePageError } from '@/components/sis/page-error-context';
@@ -74,6 +82,10 @@ type Item = {
     pass_score: string | null;
     is_required: boolean;
     component_type: number | null;
+    function_code: string | null;
+    function_arg: string | null;
+    evaluation_type: number | null;
+    function_params: FunctionParams | null;
 };
 type Scope = { branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_id: number | null };
 type Detail = {
@@ -85,17 +97,28 @@ type Detail = {
 type Option = { id: number; name: string };
 type Lookups = { branches: Option[]; departments: Array<Option & { branch_id: number | null }>; classes: Option[]; sections: Array<Option & { class_id: number; class_name: string }>; subjects: Option[] };
 type Template = { id: number; name: string; description: string | null; version: number; nodes: number; periods: number; updated_at: string };
+type Term = { id: number; name: string; order: number };
 type Props = {
     yearId: number;
     filters: { status: number | null };
     list: { rows: Scheme[]; counts: Record<string, number>; copy_sources: Array<{ id: number; code: string; name: string }> };
     templates: Template[];
     detail: Detail | null;
-    terms: Array<{ id: number; name: string; order: number }>;
+    terms: Term[];
     lookups: Lookups;
+    itemTypes: ItemType[];
+    functions: FunctionDef[];
+    templateDetails: TemplateDetail[];
+    yearTerms: YearTerm[];
+    year: { start: string; end: string; name: string } | null;
+    canEditTerms: boolean;
 };
-type ScopeKind = 'school' | 'branch' | 'department' | 'class' | 'section' | 'subject';
-type ScopeForm = { kind: ScopeKind; values: string[] };
+/** A template node as stored (terms by order). */
+type TemplateNode = { kind: number; title: string; title_en?: string; aggregation?: number; delivery_mode?: number; max?: string; weight?: string; pass?: string; required?: boolean; component_type?: number; function?: string; function_arg?: string; evaluation_type?: number; function_params?: FunctionParams; term_order?: number; children?: TemplateNode[] };
+type TemplateSettings = { pass_score?: string | null; decimals?: number; max_failed_subjects?: number | null; decision_cap?: string | null; scheme_type?: string | null };
+type TemplateDetail = { id: number; name: string; description: string | null; tree: TemplateNode[]; settings: TemplateSettings; version: number };
+/** «النطاق» (owner's request, 2026-12-04): the whole school, or any branches × specializations × classes × sections × subjects (empty = all). */
+type ScopeForm = { whole: boolean; branches: string[]; departments: string[]; classes: string[]; sections: string[]; subjects: string[] };
 type SchemeForm = {
     id: number | null;
     code: string;
@@ -112,12 +135,11 @@ type SchemeForm = {
     cap: string;
     failed: string;
 };
-type ItemForm = { mode: 'add' | 'edit'; id: number | null; parent_id: number | null; kind: string; title: string; title_en: string; max: string; weight: string; pass: string; aggregation: string; delivery: string; component: string; term: string; required: boolean };
-
-const KIND_CHILDREN: Record<number, number[]> = { 0: [1, 2], 1: [1, 2], 2: [3], 3: [4], 4: [] };
 const UNIT_CHOICES = ['1', '2', '3', '4', '5', '6', '7', '8'];
-const SCOPE_FIELD: Record<Exclude<ScopeKind, 'school'>, keyof Scope> = { branch: 'branch_id', department: 'department_id', class: 'class_id', section: 'section_id', subject: 'subject_id' };
 const STATUS_TONE: Record<number, number> = { 1: 4, 2: 1, 3: 4 };
+/** The server accepts up to 100 scope rules on a scheme. */
+const MAX_SCOPE_ROWS = 100;
+const NO_SCOPE: Scope = { branch_id: null, department_id: null, class_id: null, section_id: null, subject_id: null };
 
 /** «مخططات الدرجات» — one page (owner's request, 2026-12-04): the schemes, each opened in its window over the list. */
 export default function GradingSchemes(props: Props) {
@@ -133,7 +155,71 @@ export default function GradingSchemes(props: Props) {
     );
 }
 
-function SchemesContent({ yearId, filters, list, templates, detail, terms, lookups }: Props) {
+/** The scope rules of a form: every chosen branch × specialization × class/section × subject (an empty list = all). */
+function scopeRows(s: ScopeForm, lookups: Lookups): Scope[] {
+    if (s.whole) {
+        return [NO_SCOPE];
+    }
+    const num = (v: string) => Number(v);
+    const departmentBranch = (d: number) => lookups.departments.find((x) => x.id === d)?.branch_id ?? null;
+    const sectionClass = (sec: number) => lookups.sections.find((x) => x.id === sec)?.class_id ?? null;
+
+    const pairs: Array<[number | null, number | null]> = [];
+    const branches = s.branches.length === 0 ? [null] : s.branches.map(num);
+    const departments = s.departments.map(num);
+    for (const b of branches) {
+        const own = b === null ? departments : departments.filter((d) => departmentBranch(d) === b || departmentBranch(d) === null);
+        if (own.length === 0) {
+            pairs.push([b, null]);
+        } else {
+            own.forEach((d) => pairs.push([b, d]));
+        }
+    }
+
+    const places: Array<[number | null, number | null]> = [];
+    const classes = s.classes.map(num);
+    const sections = s.sections.map(num);
+    if (classes.length === 0) {
+        if (sections.length === 0) {
+            places.push([null, null]);
+        } else {
+            sections.forEach((sec) => places.push([sectionClass(sec), sec]));
+        }
+    } else {
+        classes.forEach((c) => {
+            const own = sections.filter((sec) => sectionClass(sec) === c);
+            if (own.length === 0) {
+                places.push([c, null]);
+            } else {
+                own.forEach((sec) => places.push([c, sec]));
+            }
+        });
+        sections.filter((sec) => !classes.includes(sectionClass(sec) ?? -1)).forEach((sec) => places.push([sectionClass(sec), sec]));
+    }
+
+    const subjects = s.subjects.length === 0 ? [null] : s.subjects.map(num);
+    const out = new Map<string, Scope>();
+    for (const [branch_id, department_id] of pairs) {
+        for (const [class_id, section_id] of places) {
+            for (const subject_id of subjects) {
+                const row = { branch_id, department_id, class_id, section_id, subject_id };
+                out.set(Object.values(row).join(':'), row);
+            }
+        }
+    }
+
+    return [...out.values()];
+}
+
+/** The form of stored scope rules (each field's chosen values). */
+function scopeForm(scopes: Scope[]): ScopeForm {
+    const pick = (field: keyof Scope) => [...new Set(scopes.map((s) => s[field]).filter((v): v is number => v !== null))].map(String);
+    const whole = scopes.length === 0 || scopes.every((s) => Object.values(s).every((v) => v === null));
+
+    return { whole, branches: pick('branch_id'), departments: pick('department_id'), classes: pick('class_id'), sections: pick('section_id'), subjects: pick('subject_id') };
+}
+
+function SchemesContent({ yearId, filters, list, templates, detail, terms, lookups, itemTypes, functions, templateDetails, yearTerms, year, canEditTerms }: Props) {
     const g = t().grading;
     const sc = g.schemes;
     const { showInfo } = usePageError();
@@ -141,28 +227,25 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
     const typeNames = [1, 2, 3, 4, 5].map((m) => g.deliveryMode[m]);
 
     // ── forms ────────────────────────────────────────────────────────────────────────────────────────────────────
-    const blank = (): SchemeForm => ({ id: null, code: '', name: '', source: 'template', copy: '', units: '2', unitsOther: '', type: g.deliveryMode[1], typeOther: '', scope: { kind: 'school', values: [] }, pass: '50', decimals: '2', cap: '', failed: '' });
+    const wholeSchool: ScopeForm = { whole: true, branches: [], departments: [], classes: [], sections: [], subjects: [] };
+    const blank = (): SchemeForm => ({ id: null, code: '', name: '', source: 'template', copy: '', units: '2', unitsOther: '', type: g.deliveryMode[1], typeOther: '', scope: wholeSchool, pass: '50', decimals: '2', cap: '', failed: '' });
     const [form, setForm] = useState<SchemeForm | null>(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('new') === '1' ? blank() : null));
     const [deleting, setDeleting] = useState<Scheme[] | null>(null);
     const [saving, setSaving] = useState<{ id: number; name: string; target: string; title: string; description: string } | null>(null);
     const [managing, setManaging] = useState(false);
     const [renaming, setRenaming] = useState<{ template: Template; name: string; description: string } | null>(null);
     const [editMode, setEditMode] = useState(false);
+    const [typesOf, setTypesOf] = useState<1 | 2 | null>(null);
+    const [showTerms, setShowTerms] = useState(false);
+    const [editingTemplate, setEditingTemplate] = useState<TemplateDetail | null>(null);
+    const [copying, setCopying] = useState<{ template: Template; copies: string } | null>(null);
 
-    const open = (row: Scheme, edit = false) => {
+    const open = (row: { id: number }, edit = false) => {
         setEditMode(edit);
         visitWith('/exams/schemes', { academic_year_id: yearId, status: filters.status, scheme: row.id });
     };
     const closeDetail = () => visitWith('/exams/schemes', { academic_year_id: yearId, status: filters.status });
 
-    const scopeOf = (scopes: Scope[]): ScopeForm => {
-        if (scopes.length === 0 || scopes.every((s) => Object.values(s).every((v) => v === null))) {
-            return { kind: 'school', values: [] };
-        }
-        const kind = (Object.keys(SCOPE_FIELD) as Array<Exclude<ScopeKind, 'school'>>).find((k) => scopes.every((s) => s[SCOPE_FIELD[k]] !== null)) ?? 'branch';
-
-        return { kind, values: scopes.map((s) => String(s[SCOPE_FIELD[kind]])) };
-    };
     const startModify = (row: Scheme, scopes: Scope[] = []) => {
         if (row.status === 2) {
             showInfo(sc.editInactiveOnly);
@@ -173,36 +256,42 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         setForm({
             id: row.id, code: row.code, name: row.name, source: '', copy: '', units: '2', unitsOther: '',
             type: row.scheme_type === null ? '' : listed ? row.scheme_type : 'other', typeOther: listed ? '' : (row.scheme_type ?? ''),
-            scope: scopeOf(scopes), pass: row.pass_score ?? '', decimals: String(row.decimals), cap: row.decision_cap ?? '', failed: row.max_failed_subjects === null ? '' : String(row.max_failed_subjects),
+            scope: scopeForm(scopes), pass: row.pass_score ?? '', decimals: String(row.decimals), cap: row.decision_cap ?? '', failed: row.max_failed_subjects === null ? '' : String(row.max_failed_subjects),
         });
     };
-    const scopeRows = (s: ScopeForm): Scope[] => {
-        const none: Scope = { branch_id: null, department_id: null, class_id: null, section_id: null, subject_id: null };
-        if (s.kind === 'school') {
-            return [none];
+    // «القالب» / «ينسخ من»: the form takes the chosen template's or scheme's data (name, type, grading settings) — then edited.
+    const fromSource = (f: SchemeForm): SchemeForm => {
+        const listedType = (v: string | null | undefined) => (v ? (typeNames.includes(v) ? { type: v, typeOther: '' } : { type: 'other', typeOther: v }) : { type: f.type, typeOther: f.typeOther });
+        if (f.source.startsWith('saved:')) {
+            const tp = templateDetails.find((x) => `saved:${x.id}` === f.source);
+            if (tp) {
+                const st = tp.settings ?? {};
+
+                return { ...f, name: tp.name, ...listedType(st.scheme_type), pass: st.pass_score ?? '', decimals: String(st.decimals ?? 2), cap: st.decision_cap ?? '', failed: st.max_failed_subjects == null ? '' : String(st.max_failed_subjects) };
+            }
         }
-        const field = SCOPE_FIELD[s.kind];
-        const all = scopeOptions(s.kind).map((o) => o.value);
-        const chosen = s.values.length === 0 ? all : s.values;
-        if (s.kind === 'section') {
-            return chosen.map((v) => ({ ...none, section_id: Number(v), class_id: lookups.sections.find((x) => String(x.id) === v)?.class_id ?? null }));
+        if (f.source === 'copy' && f.copy !== '') {
+            const row = list.rows.find((x) => String(x.id) === f.copy);
+            const src = list.copy_sources.find((x) => String(x.id) === f.copy);
+            if (row || src) {
+                return {
+                    ...f,
+                    name: `${row?.name ?? src?.name ?? ''} ${sc.copySuffix}`,
+                    code: f.code || `${row?.code ?? src?.code ?? ''}-2`,
+                    ...(row ? { ...listedType(row.scheme_type), pass: row.pass_score ?? '', decimals: String(row.decimals), cap: row.decision_cap ?? '', failed: row.max_failed_subjects === null ? '' : String(row.max_failed_subjects) } : {}),
+                };
+            }
         }
 
-        return chosen.map((v) => ({ ...none, [field]: Number(v) }));
+        return f;
     };
-    const scopeOptions = (kind: ScopeKind): Array<{ value: string; label: string }> =>
-        kind === 'branch' ? lookups.branches.map((x) => ({ value: String(x.id), label: x.name }))
-            : kind === 'department' ? lookups.departments.map((x) => ({ value: String(x.id), label: x.name }))
-                : kind === 'class' ? lookups.classes.map((x) => ({ value: String(x.id), label: x.name }))
-                    : kind === 'section' ? lookups.sections.map((x) => ({ value: String(x.id), label: `${x.class_name} — ${x.name}` }))
-                        : kind === 'subject' ? lookups.subjects.map((x) => ({ value: String(x.id), label: x.name }))
-                            : [];
     const typeValue = (f: SchemeForm) => (f.type === 'other' ? f.typeOther.trim() : f.type);
+    const formScopes = form === null ? [] : scopeRows(form.scope, lookups);
     const submit = () => {
         if (form === null) {
             return;
         }
-        const scopes = scopeRows(form.scope);
+        const scopes = formScopes;
         if (form.id === null) {
             const saved = form.source.startsWith('saved:');
             const units = form.units === 'other' ? Number(form.unitsOther) : Number(form.units);
@@ -218,6 +307,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                 delivery_mode: typeIndex >= 0 ? typeIndex + 1 : 6,
                 scheme_type: typeValue(form) || null,
                 scopes,
+                settings: { pass: form.pass.trim() || null, decimals: Number(form.decimals), max_failed_subjects: form.failed.trim() === '' ? null : Number(form.failed), decision_cap: form.cap.trim() || null },
             }, { onSuccess: () => setForm(null) });
 
             return;
@@ -299,12 +389,18 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
     );
     useGradingRibbon('schemes', {
         edit,
-        add: canConfigure
-            ? [
-                  { id: 'grading-schemes-add', label: sc.new, icon: Plus, iconTone: 'ok', onSelect: () => setForm(blank()) },
-                  { id: 'grading-schemes-add-template', label: sc.templates, icon: Library, iconTone: 'growth', onSelect: () => setManaging(true) },
-              ]
-            : [],
+        // «إضافة»: a scheme, a template, and the lists an item draws on (owner's request, 2026-12-04).
+        add: [
+            ...(canConfigure
+                ? [
+                      { id: 'grading-schemes-add', label: sc.new, icon: Plus, iconTone: 'ok' as const, onSelect: () => setForm(blank()) },
+                      { id: 'grading-schemes-add-template', label: sc.templates, icon: Library, iconTone: 'growth' as const, onSelect: () => setManaging(true) },
+                      { id: 'grading-schemes-add-component', label: sc.addComponentType, icon: Shapes, iconTone: 'education' as const, count: itemTypes.filter((x) => x.category === 1).length || undefined, onSelect: () => setTypesOf(1) },
+                      { id: 'grading-schemes-add-evaluation', label: sc.addEvaluationType, icon: Tags, iconTone: 'amber' as const, count: itemTypes.filter((x) => x.category === 2).length || undefined, onSelect: () => setTypesOf(2) },
+                  ]
+                : []),
+            { id: 'grading-schemes-add-terms', label: sc.addTerms, icon: CalendarRange, iconTone: 'sky' as const, count: yearTerms.length || undefined, title: sc.termsEdit, onSelect: () => setShowTerms(true) },
+        ],
     });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/schemes', { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
@@ -327,7 +423,67 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         { id: 'description', header: sc.templateDescription, kind: 'text', cell: (row) => row.description ?? '—' },
     ];
     const templateSelection = useAttendanceSelection(templates, (row) => row.id, 'grading-scheme-templates');
-    const kinds: ScopeKind[] = ['school', 'branch', 'department', 'class', 'section', 'subject'];
+    // «المخططات المحفوظة»: every scheme of the year (the list may be filtered by state).
+    const storedRows = list.copy_sources.map((src) => list.rows.find((x) => x.id === src.id) ?? ({ id: src.id, code: src.code, name: src.name, status: 1, version_no: 1, effective_from: null, items: 0, exams: 0, scopes: 0, updated_at: '', pass_score: null, decimals: 2, max_failed_subjects: null, decision_cap: null, scheme_type: null } as Scheme));
+    const storedSelection = useAttendanceSelection(storedRows, (row) => row.id, 'grading-scheme-stored');
+
+    // ── «النطاق»: branch → specialization → class → section (→ subject), several of each ──────────────────────────
+    const scopeFields = (f: SchemeForm) => {
+        const s = f.scope;
+        const set = (next: Partial<ScopeForm>) => {
+            const scope = { ...s, ...next };
+            // A specialization of a branch left out, or a section of a class left out, leaves the choice.
+            if (scope.branches.length > 0) {
+                scope.departments = scope.departments.filter((d) => {
+                    const b = lookups.departments.find((x) => String(x.id) === d)?.branch_id;
+
+                    return b === null || b === undefined || scope.branches.includes(String(b));
+                });
+            }
+            if (scope.classes.length > 0) {
+                scope.sections = scope.sections.filter((sec) => scope.classes.includes(String(lookups.sections.find((x) => String(x.id) === sec)?.class_id)));
+            }
+            setForm({ ...f, scope });
+        };
+        const departments = lookups.departments
+            .filter((d) => s.branches.length === 0 || d.branch_id === null || s.branches.includes(String(d.branch_id)))
+            .map((d) => ({ value: String(d.id), label: s.branches.length === 1 || d.branch_id === null ? d.name : `${d.name} — ${lookups.branches.find((b) => b.id === d.branch_id)?.name ?? ''}` }));
+        const sections = lookups.sections
+            .filter((x) => s.classes.length === 0 || s.classes.includes(String(x.class_id)))
+            .map((x) => ({ value: String(x.id), label: `${x.class_name} — ${x.name}` }));
+        const field = (label: string, values: string[], options: Array<{ value: string; label: string }>, key: keyof Omit<ScopeForm, 'whole'>) => (
+            <label className="flex min-w-0 flex-col gap-1">
+                <span className="sis-admission-sheet__label">{label}</span>
+                <SisMultiSelect values={values} options={options} allLabel={sc.scopeAllOf} ariaLabel={label} wrapChosen onChange={(next) => set({ [key]: next })} {...multi} />
+            </label>
+        );
+
+        return (
+            <>
+                <RegistryListField
+                    label={sc.scopeKind}
+                    editing
+                    required
+                    value={s.whole ? 'whole' : 'custom'}
+                    display={s.whole ? sc.scopeWhole : sc.scopeCustom}
+                    options={[{ value: 'whole', label: sc.scopeWhole }, { value: 'custom', label: sc.scopeCustom }]}
+                    onChange={(v) => set({ whole: v === 'whole' })}
+                />
+                {s.whole ? null : (
+                    <>
+                        {field(sc.scopeBranches, s.branches, lookups.branches.map((b) => ({ value: String(b.id), label: b.name })), 'branches')}
+                        {field(sc.scopeDepartments, s.departments, departments, 'departments')}
+                        {field(sc.scopeClasses, s.classes, lookups.classes.map((c) => ({ value: String(c.id), label: c.name })), 'classes')}
+                        {field(sc.scopeSections, s.sections, sections, 'sections')}
+                        {field(sc.scopeSubjects, s.subjects, lookups.subjects.map((x) => ({ value: String(x.id), label: x.name })), 'subjects')}
+                        <p className="sis-admission-sheet__label" role="status">
+                            {formScopes.length > MAX_SCOPE_ROWS ? sc.scopeTooMany.replace(':count', String(formScopes.length)).replace(':max', String(MAX_SCOPE_ROWS)) : sc.scopeRows.replace(':count', String(formScopes.length))}
+                        </p>
+                    </>
+                )}
+            </>
+        );
+    };
 
     return (
         <GradingPage title={sc.title} current="schemes">
@@ -338,10 +494,13 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                 <SchemeWindow
                     detail={detail}
                     terms={terms}
+                    itemTypes={itemTypes}
+                    functions={functions}
                     editMode={editMode}
                     setEditMode={setEditMode}
                     canConfigure={canConfigure}
                     onClose={closeDetail}
+                    reopen={() => open(detail.plan, editMode)}
                     onModify={() => {
                         const row = list.rows.find((r) => r.id === detail.plan.id);
                         if (row) {
@@ -352,13 +511,14 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
             ) : null}
 
             {form !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={form.id === null ? sc.new : `${sc.modifyScheme} — ${form.name}`}
                     columns={2}
                     confirmLabel={form.id === null ? sc.new : g.common.save}
-                    confirmDisabled={form.name.trim() === '' || form.code.trim() === '' || (form.source === 'copy' && form.copy === '') || (form.units === 'other' && !(Number(form.unitsOther) >= 1 && Number(form.unitsOther) <= 12)) || (form.type === 'other' && form.typeOther.trim() === '')}
+                    confirmDisabled={form.name.trim() === '' || form.code.trim() === '' || (form.source === 'copy' && form.copy === '') || (form.units === 'other' && !(Number(form.unitsOther) >= 1 && Number(form.unitsOther) <= 12)) || (form.type === 'other' && form.typeOther.trim() === '') || formScopes.length > MAX_SCOPE_ROWS}
                     onConfirm={submit}
                     onClose={() => setForm(null)}
+                    reopen={() => setForm(form)}
                     footer={
                         canConfigure && form.id === null ? (
                             <Button type="button" variant="outline" onClick={() => setManaging(true)}>
@@ -375,10 +535,10 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                                     <RegistryTextField label={sc.name} editing required value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
                                     {form.id === null ? <RegistryTextField label={sc.code} editing required dir="ltr" value={form.code} onChange={(v) => setForm({ ...form, code: v })} /> : <RegistryTextField label={sc.code} editing={false} dir="ltr" value={form.code} onChange={() => undefined} />}
                                     {form.id === null ? (
-                                        <RegistryListField label={sc.templateLabel} editing required value={form.source} display={shown(sources, form.source)} options={sources} onChange={(v) => setForm({ ...form, source: v })} />
+                                        <RegistryListField label={sc.templateLabel} editing required value={form.source} display={shown(sources, form.source)} options={sources} onChange={(v) => setForm(fromSource({ ...form, source: v }))} />
                                     ) : null}
                                     {form.id === null && form.source === 'copy' ? (
-                                        <RegistryListField label={sc.copyFrom} editing required value={form.copy} display={shown(copyOptions, form.copy)} options={copyOptions} onChange={(v) => setForm({ ...form, copy: v })} />
+                                        <RegistryListField label={sc.copyFrom} editing required value={form.copy} display={shown(copyOptions, form.copy)} options={copyOptions} onChange={(v) => setForm(fromSource({ ...form, copy: v }))} />
                                     ) : null}
                                     {form.id === null && form.source === 'template' ? (
                                         <>
@@ -408,28 +568,19 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                         {
                             id: 'grading-scheme-form-scope',
                             title: sc.scopeKind,
-                            content: (
-                                <>
-                                    <RegistryListField
-                                        label={sc.scopeKind}
-                                        editing
-                                        required
-                                        value={form.scope.kind}
-                                        display={sc.scopeKinds[form.scope.kind]}
-                                        options={kinds.map((k) => ({ value: k, label: sc.scopeKinds[k] }))}
-                                        onChange={(v) => setForm({ ...form, scope: { kind: v as ScopeKind, values: [] } })}
-                                    />
-                                    {form.scope.kind !== 'school' ? (
-                                        <label className="flex min-w-0 flex-col gap-1">
-                                            <span className="sis-admission-sheet__label">{sc.scopeValues}</span>
-                                            <SisMultiSelect values={form.scope.values} options={scopeOptions(form.scope.kind)} allLabel={sc.scopeAllOf} ariaLabel={sc.scopeValues} wrapChosen onChange={(values) => setForm({ ...form, scope: { ...form.scope, values } })} {...multi} />
-                                        </label>
-                                    ) : null}
-                                </>
-                            ),
+                            content: scopeFields(form),
                         },
-                        ...(form.id !== null
+                        ...(form.id === null && form.source.startsWith('saved:')
                             ? [
+                                  {
+                                      id: 'grading-scheme-form-preview',
+                                      title: sc.templatePreview,
+                                      plain: true,
+                                      content: <TemplateTree nodes={templateDetails.find((x) => `saved:${x.id}` === form.source)?.tree ?? []} terms={terms} itemTypes={itemTypes} storageKey="grading-template-preview" />,
+                                  },
+                              ]
+                            : []),
+                        ...[
                                   {
                                       id: 'grading-scheme-form-settings',
                                       title: sc.settings,
@@ -442,32 +593,33 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                                           </>
                                       ),
                                   },
-                              ]
-                            : []),
+                              ],
                     ]}
                 />
             ) : null}
 
             {deleting !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={`${sc.deleteConfirm} (${deleting.length})`}
                     wide
                     danger
                     confirmLabel={sc.deleteScheme}
                     onConfirm={() => gradingPost('/exams/schemes/delete', { ids: deleting.map((row) => row.id) }, { onSuccess: () => { setDeleting(null); selection.clear(); } })}
                     onClose={() => setDeleting(null)}
+                    reopen={() => setDeleting(deleting)}
                     sections={[{ id: 'grading-schemes-delete', title: sc.deleteInactive, plain: true, content: <AttendanceTable caption={sc.deleteConfirm} storageKey="grading-schemes-delete" rows={deleting} rowKey={(row) => row.id} columns={columns.slice(0, 4)} emptyText="—" fit={false} pageSize={100} /> }]}
                 />
             ) : null}
 
             {saving !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={`${sc.saveTemplate} — ${saving.name}`}
                     columns={2}
                     confirmLabel={sc.saveTemplate}
                     confirmDisabled={saving.title.trim() === ''}
                     onConfirm={() => gradingPost('/exams/schemes/templates', { plan_id: saving.id, template_id: saving.target === '' ? null : Number(saving.target), name: saving.title.trim(), description: saving.description.trim() || null }, { onSuccess: () => setSaving(null) })}
                     onClose={() => setSaving(null)}
+                    reopen={() => setSaving(saving)}
                     sections={[
                         {
                             id: 'grading-scheme-save-template',
@@ -492,34 +644,74 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
             ) : null}
 
             {managing ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={sc.templatesTitle}
                     wide
                     onClose={() => setManaging(false)}
+                    reopen={() => setManaging(true)}
                     footer={
                         canConfigure ? (
                             <>
+                                <Button type="button" variant="outline" disabled={templateSelection.targets.length !== 1} onClick={() => { const tp = templateSelection.targets[0]; if (tp) { setForm(fromSource({ ...blank(), source: `saved:${tp.id}` })); } }}>
+                                    <Plus className="size-4" aria-hidden /> {sc.templateNewScheme}
+                                </Button>
+                                <Button type="button" variant="outline" disabled={templateSelection.targets.length !== 1} onClick={() => { const d = templateDetails.find((x) => x.id === templateSelection.targets[0]?.id); if (d) { setEditingTemplate(d); } }}>
+                                    <Pencil className="size-4" aria-hidden /> {sc.templateEdit}
+                                </Button>
+                                <Button type="button" variant="outline" disabled={templateSelection.targets.length !== 1} onClick={() => { const tp = templateSelection.targets[0]; if (tp) { setCopying({ template: tp, copies: '1' }); } }}>
+                                    <Library className="size-4" aria-hidden /> {sc.templateCopy}
+                                </Button>
                                 <Button type="button" variant="outline" disabled={templateSelection.targets.length !== 1} onClick={() => { const tp = templateSelection.targets[0]; if (tp) { setRenaming({ template: tp, name: tp.name, description: tp.description ?? '' }); } }}>
                                     {sc.templateRename}
                                 </Button>
                                 <Button type="button" variant="outline" disabled={templateSelection.targets.length === 0} onClick={() => gradingPost('/exams/schemes/templates/delete', { ids: templateSelection.targets.map((tp) => tp.id) }, { onSuccess: () => templateSelection.clear() })}>
-                                    {sc.templateDelete}
+                                    <Trash2 className="size-4" aria-hidden /> {sc.templateDelete}
+                                </Button>
+                                <span className="sis-grading-window-nav" aria-hidden />
+                                <Button type="button" variant="outline" disabled={storedSelection.targets.length !== 1} onClick={() => { const row = storedSelection.targets[0]; if (row) { setManaging(false); open(row, true); } }}>
+                                    <FolderOpen className="size-4" aria-hidden /> {sc.storedOpen}
+                                </Button>
+                                <Button type="button" variant="outline" disabled={storedSelection.targets.length !== 1} onClick={() => { const row = storedSelection.targets[0]; if (row) { setSaving({ id: row.id, name: row.name, target: '', title: row.name, description: '' }); } }}>
+                                    <BookmarkPlus className="size-4" aria-hidden /> {sc.saveTemplate}
+                                </Button>
+                                <Button type="button" variant="outline" disabled={storedSelection.targets.length !== 1} onClick={() => { const row = storedSelection.targets[0]; if (row) { setForm(fromSource({ ...blank(), source: 'copy', copy: String(row.id) })); } }}>
+                                    <Plus className="size-4" aria-hidden /> {sc.storedCopy}
                                 </Button>
                             </>
                         ) : undefined
                     }
-                    sections={[{ id: 'grading-scheme-templates', title: `${sc.builtIn}: ${sc.template} · ${sc.blank} · ${sc.copy} — ${sc.templateHelp}`, plain: true, content: <AttendanceTable caption={sc.templatesTitle} storageKey="grading-scheme-templates" rows={templates} rowKey={(row) => row.id} columns={templateColumns} emptyText={sc.templatesEmpty} selection={templateSelection} fit={false} pageSize={50} /> }]}
+                    sections={[
+                        { id: 'grading-scheme-templates', title: `${sc.templatesTitle} — ${sc.builtIn}: ${sc.template} · ${sc.blank} · ${sc.copy}`, plain: true, content: <AttendanceTable caption={sc.templatesTitle} storageKey="grading-scheme-templates" rows={templates} rowKey={(row) => row.id} columns={templateColumns} emptyText={sc.templatesEmpty} selection={templateSelection} onOpen={(row) => { const d = templateDetails.find((x) => x.id === row.id); if (d && canConfigure) { setEditingTemplate(d); } }} fit={false} pageSize={50} /> },
+                        { id: 'grading-scheme-stored', title: sc.storedSchemes, plain: true, content: <AttendanceTable caption={sc.storedSchemes} storageKey="grading-scheme-stored" rows={storedRows} rowKey={(row) => row.id} columns={columns.slice(0, 7)} emptyText={sc.empty} selection={storedSelection} onOpen={(row) => { setManaging(false); open(row, true); }} fit={false} pageSize={50} /> },
+                    ]}
+                />
+            ) : null}
+
+            {editingTemplate !== null ? (
+                <TemplateEditor template={editingTemplate} terms={terms} itemTypes={itemTypes} functions={functions} typeNames={typeNames} onClose={() => setEditingTemplate(null)} reopen={() => setEditingTemplate(editingTemplate)} />
+            ) : null}
+
+            {copying !== null ? (
+                <GradingWindow
+                    title={`${sc.templateCopy} — ${copying.template.name}`}
+                    confirmLabel={sc.templateCopy}
+                    confirmDisabled={!(Number(copying.copies) >= 1 && Number(copying.copies) <= 20)}
+                    onConfirm={() => gradingPost('/exams/schemes/templates/copy', { template_id: copying.template.id, copies: Number(copying.copies) }, { onSuccess: () => setCopying(null) })}
+                    onClose={() => setCopying(null)}
+                    reopen={() => setCopying(copying)}
+                    sections={[{ id: 'grading-template-copies', title: sc.templateCopy, content: <RegistryTextField label={`${sc.templateCopies} (1–20)`} editing required dir="ltr" type="number" value={copying.copies} onChange={(v) => setCopying({ ...copying, copies: v })} /> }]}
                 />
             ) : null}
 
             {renaming !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={sc.templateRename}
                     columns={2}
                     confirmLabel={g.common.save}
                     confirmDisabled={renaming.name.trim() === ''}
                     onConfirm={() => gradingPost('/exams/schemes/templates', { template_id: renaming.template.id, name: renaming.name.trim(), description: renaming.description.trim() || null }, { onSuccess: () => setRenaming(null) })}
                     onClose={() => setRenaming(null)}
+                    reopen={() => setRenaming(renaming)}
                     sections={[
                         {
                             id: 'grading-template-rename',
@@ -534,33 +726,45 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                     ]}
                 />
             ) : null}
+
+            {typesOf !== null ? <ItemTypesWindow category={typesOf} itemTypes={itemTypes} canConfigure={canConfigure} onClose={() => setTypesOf(null)} reopen={() => setTypesOf(typesOf)} /> : null}
+
+            {showTerms ? <TermsWindow yearId={yearId} year={year} terms={yearTerms} canEdit={canEditTerms && canConfigure} onClose={() => setShowTerms(false)} reopen={() => setShowTerms(true)} /> : null}
         </GradingPage>
     );
 }
 
 /**
  * The scheme's window: «عرض البنية» lays the scheme out as it is calculated — one block per calculated item (its
- * parts, then its result), innermost first — and «تحرير البنود» edits the items in place (inactive schemes only).
+ * parts, then its result), innermost first — and «تحرير البنود» edits the items in place (inactive schemes only),
+ * shown as a tree: each item with branches has its own [+] / [−] (owner's request, 2026-12-04).
  */
 function SchemeWindow({
     detail,
     terms,
+    itemTypes,
+    functions,
     editMode,
     setEditMode,
     canConfigure,
     onClose,
+    reopen,
     onModify,
 }: {
     detail: Detail;
-    terms: Array<{ id: number; name: string }>;
+    terms: Term[];
+    itemTypes: ItemType[];
+    functions: FunctionDef[];
     editMode: boolean;
     setEditMode: (v: boolean) => void;
     canConfigure: boolean;
     onClose: () => void;
+    reopen: () => void;
     onModify: () => void;
 }) {
     const g = t().grading;
     const sc = g.schemes;
+    const fx = g.functions;
     const e = t().results.editing;
     const { showInfo } = usePageError();
     const { plan, items, scopes, issues } = detail;
@@ -570,8 +774,32 @@ function SchemeWindow({
     const [itemForm, setItemForm] = useState<ItemForm | null>(null);
     const [inline, setInline] = useState<Record<number, { title: string; max: string; weight: string; pass: string }> | null>(null);
     const [removing, setRemoving] = useState<Item[] | null>(null);
-    const selection = useAttendanceSelection(items, (row) => row.id, `grading-scheme-items-${plan.id}`);
+    const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
+    const byId = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
+    const shownItems = items.filter((row) => {
+        let parent = row.parent_id === null ? undefined : byId.get(row.parent_id);
+        while (parent) {
+            if (collapsed.has(parent.id)) {
+                return false;
+            }
+            parent = parent.parent_id === null ? undefined : byId.get(parent.parent_id);
+        }
+
+        return true;
+    });
+    const selection = useAttendanceSelection(shownItems, (row) => row.id, `grading-scheme-items-${plan.id}`);
     const selected = selection.targets.length === 1 ? selection.targets[0] : null;
+    const toggle = (id: number) => setCollapsed((set) => {
+        const next = new Set(set);
+        if (next.has(id)) {
+            next.delete(id);
+        } else {
+            next.add(id);
+        }
+
+        return next;
+    });
+    const componentName = (code: number | null) => typeName(itemTypes, 1, code);
 
     // ── «عرض البنية»: one block per calculated item, innermost first ─────────────────────────────────────────────
     const childrenOf = (id: number | null) => items.filter((i) => i.parent_id === id);
@@ -585,19 +813,23 @@ function SchemeWindow({
         }
     };
     walk(null);
-    const role = (i: Item) => (i.kind === 1 ? `${sc.computed} — ${i.aggregation ? g.aggregation[i.aggregation] : ''}` : `${g.itemKind[i.kind]}${i.children === 0 ? ` · ${sc.entered}` : ''}`);
+    const aggregationText = (i: Item) => (i.aggregation === 4 && i.function_code ? `${g.aggregation[4]}: ${fx.names[i.function_code] ?? i.function_code}${i.function_arg ? ` (${i.function_arg})` : ''}` : i.aggregation ? g.aggregation[i.aggregation] : '');
+    const role = (i: Item) => (i.kind === 1 ? `${sc.computed} — ${aggregationText(i)}` : `${i.kind === 2 ? `${g.itemKind[2]} · ${typeName(itemTypes, 2, i.evaluation_type ?? i.delivery_mode)}` : g.itemKind[i.kind]}${i.children === 0 ? ` · ${sc.entered}` : ''}`);
     const blockColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => row.title, sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: role, sort: false },
         { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{row.max_score ?? '—'}</span>, sort: false },
         { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.weight ?? '—'}</span>, sort: false },
         { id: 'pass', header: sc.passLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.pass_score ?? '—'}</span>, sort: false },
-        { id: 'component', header: sc.component, kind: 'text', cell: (row) => (row.component_type ? g.componentType[row.component_type] : '—'), sort: false },
+        { id: 'component', header: sc.component, kind: 'text', cell: (row) => componentName(row.component_type), sort: false },
         { id: 'term', header: sc.term, kind: 'text', cell: (row) => termName(row.effective_term_id), sort: false },
         { id: 'required', header: sc.requiredLabel, kind: 'status', tone: (row) => (row.is_required ? 1 : 0), cell: (row) => (row.is_required ? g.gradebook.required : g.gradebook.optional), sort: false },
     ];
     const formula = (b: Item) => {
         const parts = childrenOf(b.id).map((c) => (c.weight && b.aggregation === 3 ? `${c.title} × ${c.weight}%` : c.title));
+        if (b.kind === 1 && b.aggregation === 4 && b.function_code) {
+            return `${b.title} = ${fx.names[b.function_code] ?? b.function_code}${b.function_arg ? ` [${b.function_arg}]` : ''} (${parts.join(' ، ')})`;
+        }
         const glue = b.aggregation === 2 || b.kind !== 1 ? ' + ' : b.aggregation === 3 ? ' + ' : ' ، ';
         const head = b.kind !== 1 ? '' : b.aggregation === 1 ? `${g.aggregation[1]} (` : b.aggregation === 3 ? `${g.aggregation[3]} (` : '';
 
@@ -606,9 +838,10 @@ function SchemeWindow({
     const scopeText = scopes.length === 0 ? sc.noScope : `${scopes.length}`;
 
     // ── «تحرير البنود» ──────────────────────────────────────────────────────────────────────────────────────────
-    const openItem = (mode: 'add' | 'edit', parent: Item | null, item: Item | null) => {
+    const formOf = (mode: 'add' | 'edit', parent: Item | null, item: Item | null): ItemForm => {
         const kinds = KIND_CHILDREN[parent?.kind ?? 0];
-        setItemForm({
+
+        return {
             mode,
             id: item?.id ?? null,
             parent_id: mode === 'add' ? (parent?.id ?? null) : (item?.parent_id ?? null),
@@ -619,37 +852,25 @@ function SchemeWindow({
             weight: item?.weight ?? '',
             pass: item?.pass_score ?? '',
             aggregation: String(item?.aggregation ?? 1),
-            delivery: String(item?.delivery_mode ?? 1),
+            evaluation: evaluationValue(item?.delivery_mode ?? 1, item?.evaluation_type ?? null),
             component: item?.component_type ? String(item.component_type) : '',
             term: item?.term_id ? String(item.term_id) : '',
             required: item?.is_required ?? true,
-        });
+            fn: item?.function_code ?? '',
+            fnArg: item?.function_arg ?? '',
+            fnParams: item?.function_params ?? null,
+        };
     };
-    const body = (kind: number, f: { title: string; title_en: string | null; max: string; weight: string; pass: string; aggregation: number | null; delivery: number | null; component: number | null; term: number | null; required: boolean }) => ({
-        kind,
-        title: f.title.trim(),
-        titles: [f.title.trim()],
-        title_en: f.title_en?.trim() || null,
-        max: kind === 1 ? null : f.max.trim() || null,
-        weight: f.weight.trim() || null,
-        pass: f.pass.trim() || null,
-        aggregation: kind === 1 ? f.aggregation : null,
-        delivery_mode: kind === 2 ? f.delivery : null,
-        component_type: f.component,
-        term_id: kind <= 2 ? f.term : null,
-        is_required: f.required,
-    });
+    const openItem = (mode: 'add' | 'edit', parent: Item | null, item: Item | null) => setItemForm(formOf(mode, parent, item));
+    // «الفصل» is set once, on the item that opens a term (e.g. «الفصل الأول»): every item under it inherits it.
+    const parentOf = (f: ItemForm) => (f.parent_id === null ? undefined : byId.get(f.parent_id));
+    const inheritedTerm = (f: ItemForm) => parentOf(f)?.effective_term_id ?? null;
     const submitItem = () => {
         if (itemForm === null) {
             return;
         }
-        const kind = Number(itemForm.kind);
-        const data = body(kind, {
-            title: itemForm.title, title_en: itemForm.title_en, max: itemForm.max, weight: itemForm.weight, pass: itemForm.pass,
-            aggregation: Number(itemForm.aggregation), delivery: Number(itemForm.delivery), component: itemForm.component === '' ? null : Number(itemForm.component),
-            term: itemForm.term === '' ? null : Number(itemForm.term), required: itemForm.required,
-        });
-        gradingPost(itemForm.mode === 'add' ? `${base}/items` : `${base}/items/${itemForm.id}/update`, { ...data, parent_id: itemForm.parent_id }, { onSuccess: () => setItemForm(null) });
+        const term = inheritedTerm(itemForm) !== null || itemForm.term === '' ? null : Number(itemForm.term);
+        gradingPost(itemForm.mode === 'add' ? `${base}/items` : `${base}/items/${itemForm.id}/update`, { ...itemBody(itemForm, term), parent_id: itemForm.parent_id }, { onSuccess: () => setItemForm(null) });
     };
     const saveInline = () => {
         if (inline === null) {
@@ -669,7 +890,7 @@ function SchemeWindow({
         const post = (i: number) => {
             const row = changed[i];
             const d = inline[row.id];
-            gradingPost(`${base}/items/${row.id}/update`, body(row.kind, { title: d.title, title_en: row.title_en, max: d.max, weight: d.weight, pass: d.pass, aggregation: row.aggregation, delivery: row.delivery_mode, component: row.component_type, term: row.term_id, required: row.is_required }), {
+            gradingPost(`${base}/items/${row.id}/update`, itemBody({ ...formOf('edit', null, row), title: d.title, max: d.max, weight: d.weight, pass: d.pass }, row.term_id), {
                 onSuccess: () => (i + 1 < changed.length ? post(i + 1) : setInline(null)),
             });
         };
@@ -677,7 +898,6 @@ function SchemeWindow({
     };
     const removeItems = (targets: Item[]) => {
         const ids = new Set(targets.map((row) => row.id));
-        const byId = new Map(items.map((row) => [row.id, row]));
         const top = targets.filter((row) => {
             let parent = row.parent_id === null ? undefined : byId.get(row.parent_id);
             while (parent) {
@@ -702,20 +922,47 @@ function SchemeWindow({
             gradingPost(`${base}/items/${item.id}/move`, { parent_id: item.parent_id, position: target + 1 });
         }
     };
+    const treeTitle = (row: Item) => (
+        <span className="sis-grading-tree" style={{ paddingInlineStart: `${row.depth * 1.5}rem` }}>
+            {row.children > 0 ? (
+                <button
+                    type="button"
+                    className="sis-grading-tree__toggle"
+                    aria-expanded={!collapsed.has(row.id)}
+                    aria-label={`${collapsed.has(row.id) ? sc.expand : sc.collapse}: ${row.title}`}
+                    title={collapsed.has(row.id) ? sc.expand : sc.collapse}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        toggle(row.id);
+                    }}
+                >
+                    {collapsed.has(row.id) ? <SquarePlus className="size-4" aria-hidden /> : <SquareMinus className="size-4" aria-hidden />}
+                </button>
+            ) : (
+                <span className="sis-grading-tree__leaf" aria-hidden />
+            )}
+            <span className={row.children > 0 ? 'sis-grading-tree__title sis-grading-tree__title--branch' : 'sis-grading-tree__title'}>{row.title}</span>
+            {row.children > 0 ? (
+                <span className="sis-grading-tree__count" dir="ltr">
+                    {row.children}
+                </span>
+            ) : null}
+        </span>
+    );
     const cellInput = (row: Item, field: 'title' | 'max' | 'weight' | 'pass', label: string, display: string | null) =>
         inline?.[row.id] && !(field === 'max' && row.kind === 1) ? (
             <ResultsCellInput label={`${label}: ${row.title}`} type={field === 'title' ? 'text' : 'number'} width={field === 'title' ? undefined : '5.5rem'} value={inline[row.id][field]} onChange={(v) => setInline({ ...inline, [row.id]: { ...inline[row.id], [field]: v } })} />
         ) : field === 'title' ? (
-            <span style={{ display: 'inline-block', paddingInlineStart: `${row.depth * 1.25}rem` }}>{row.title}</span>
+            treeTitle(row)
         ) : (
             <span dir="ltr">{display ?? '—'}</span>
         );
     const treeColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => cellInput(row, 'title', sc.itemTitle, row.title), text: (row) => row.title, sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: role, sort: false },
-        { id: 'max', header: sc.maxScore, kind: 'plain', cell: (row) => cellInput(row, 'max', sc.maxScore, row.max_score) },
-        { id: 'weight', header: sc.weightLabel, kind: 'plain', cell: (row) => cellInput(row, 'weight', sc.weightLabel, row.weight) },
-        { id: 'pass', header: sc.passLabel, kind: 'plain', cell: (row) => cellInput(row, 'pass', sc.passLabel, row.pass_score) },
+        { id: 'max', header: sc.maxScore, kind: 'plain', cell: (row) => cellInput(row, 'max', sc.maxScore, row.max_score), sort: false },
+        { id: 'weight', header: sc.weightLabel, kind: 'plain', cell: (row) => cellInput(row, 'weight', sc.weightLabel, row.weight), sort: false },
+        { id: 'pass', header: sc.passLabel, kind: 'plain', cell: (row) => cellInput(row, 'pass', sc.passLabel, row.pass_score), sort: false },
         { id: 'term', header: sc.term, kind: 'text', cell: (row) => termName(row.effective_term_id), sort: false },
         { id: 'required', header: sc.requiredLabel, kind: 'status', tone: (row) => (row.is_required ? 1 : 0), cell: (row) => (row.is_required ? g.gradebook.required : g.gradebook.optional), sort: false },
     ];
@@ -726,11 +973,18 @@ function SchemeWindow({
 
     const kindOptions = (itemForm === null ? [] : KIND_CHILDREN[items.find((x) => x.id === itemForm.parent_id)?.kind ?? 0]).map((k) => ({ value: String(k), label: g.itemKind[k] }));
     const termOptions = [{ value: '', label: '—' }, ...terms.map((x) => ({ value: String(x.id), label: x.name }))];
+    const branches = items.filter((row) => row.children > 0).map((row) => row.id);
     const none = selection.targets.length === 0;
     const footer = editMode ? (
         <>
             <Button type="button" variant="outline" onClick={() => { setEditMode(false); setInline(null); }}>
                 <Eye className="size-4" aria-hidden /> {sc.viewStructure}
+            </Button>
+            <Button type="button" variant="outline" title={sc.expandAll} aria-label={sc.expandAll} disabled={collapsed.size === 0} onClick={() => setCollapsed(new Set())}>
+                <ChevronsUpDown className="size-4" aria-hidden />
+            </Button>
+            <Button type="button" variant="outline" title={sc.collapseAll} aria-label={sc.collapseAll} disabled={branches.length === 0} onClick={() => setCollapsed(new Set(branches))}>
+                <ChevronsDownUp className="size-4" aria-hidden />
             </Button>
             {editable ? (
                 <>
@@ -781,13 +1035,16 @@ function SchemeWindow({
             ) : null}
         </>
     );
+    const inherited = itemForm === null ? null : inheritedTerm(itemForm);
+    const formParent = itemForm === null ? undefined : parentOf(itemForm);
 
     return (
         <>
-            <AttendanceWindow
+            <GradingWindow
                 title={`${sc.details} — ${plan.name}`}
                 wide
                 onClose={onClose}
+                reopen={reopen}
                 footer={footer}
                 sections={[
                     {
@@ -815,7 +1072,7 @@ function SchemeWindow({
                                   id: 'scheme-tree',
                                   title: sc.editItems,
                                   plain: true,
-                                  content: <AttendanceTable caption={sc.editItems} storageKey={`grading-scheme-tree-${plan.id}`} rows={items} rowKey={(row) => row.id} columns={treeColumns} emptyText={sc.empty} selection={selection} onOpen={(row) => (editable && inline === null ? openItem('edit', null, row) : undefined)} fit={false} pageSize={500} />,
+                                  content: <AttendanceTable caption={sc.editItems} storageKey={`grading-scheme-tree-${plan.id}`} rows={shownItems} rowKey={(row) => row.id} columns={treeColumns} emptyText={sc.empty} selection={selection} onOpen={(row) => (editable && inline === null ? openItem('edit', null, row) : undefined)} fit={false} pageSize={500} />,
                               },
                           ]
                         : blocks.map((b) => ({
@@ -834,48 +1091,29 @@ function SchemeWindow({
             />
 
             {itemForm !== null ? (
-                <AttendanceWindow
-                    title={itemForm.mode === 'add' ? (itemForm.parent_id === null ? sc.addRoot : sc.addChild) : sc.editItem}
-                    columns={2}
-                    confirmLabel={g.common.save}
-                    confirmDisabled={itemForm.title.trim() === ''}
+                <ItemFormWindow
+                    form={itemForm}
+                    setForm={setItemForm}
+                    title={itemForm.mode === 'add' ? (itemForm.parent_id === null ? sc.addRoot : `${sc.addChild} — ${formParent?.title ?? ''}`) : `${sc.editItem} — ${itemForm.title}`}
+                    kindOptions={kindOptions}
+                    termOptions={termOptions}
+                    inheritedTerm={inherited === null ? null : { label: sc.termInherited.replace(':parent', formParent?.title ?? ''), name: termName(inherited) }}
+                    itemTypes={itemTypes}
+                    functions={functions}
                     onConfirm={submitItem}
                     onClose={() => setItemForm(null)}
-                    sections={[
-                        {
-                            id: 'scheme-item',
-                            title: g.itemKind[Number(itemForm.kind)],
-                            content: (
-                                <>
-                                    {itemForm.mode === 'add' ? <RegistryListField label={sc.kind} editing required value={itemForm.kind} display={g.itemKind[Number(itemForm.kind)]} options={kindOptions} onChange={(v) => setItemForm({ ...itemForm, kind: v })} /> : null}
-                                    <RegistryTextField label={sc.itemTitle} editing required value={itemForm.title} onChange={(v) => setItemForm({ ...itemForm, title: v })} />
-                                    <RegistryTextField label={sc.titleEn} editing dir="ltr" value={itemForm.title_en} onChange={(v) => setItemForm({ ...itemForm, title_en: v })} />
-                                    {itemForm.kind === '1' ? (
-                                        <RegistryListField label={sc.aggregationLabel} editing required value={itemForm.aggregation} display={g.aggregation[Number(itemForm.aggregation)]} options={[1, 2, 3].map((x) => ({ value: String(x), label: g.aggregation[x] }))} onChange={(v) => setItemForm({ ...itemForm, aggregation: v })} />
-                                    ) : (
-                                        <RegistryTextField label={sc.maxScore} editing required dir="ltr" value={itemForm.max} onChange={(v) => setItemForm({ ...itemForm, max: v })} />
-                                    )}
-                                    {itemForm.kind === '2' ? <RegistryListField label={sc.delivery} editing required value={itemForm.delivery} display={g.deliveryMode[Number(itemForm.delivery)]} options={[1, 2, 3, 4, 5, 6].map((x) => ({ value: String(x), label: g.deliveryMode[x] }))} onChange={(v) => setItemForm({ ...itemForm, delivery: v })} /> : null}
-                                    {Number(itemForm.kind) <= 2 ? <RegistryListField label={sc.term} editing value={itemForm.term} display={termOptions.find((o) => o.value === itemForm.term)?.label ?? '—'} options={termOptions} onChange={(v) => setItemForm({ ...itemForm, term: v })} /> : null}
-                                    <RegistryTextField label={sc.weightLabel} editing dir="ltr" value={itemForm.weight} onChange={(v) => setItemForm({ ...itemForm, weight: v })} />
-                                    <RegistryTextField label={sc.passLabel} editing dir="ltr" value={itemForm.pass} onChange={(v) => setItemForm({ ...itemForm, pass: v })} />
-                                    <RegistryListField label={sc.component} editing value={itemForm.component} display={itemForm.component === '' ? '—' : g.componentType[Number(itemForm.component)]} options={[{ value: '', label: '—' }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 99].map((x) => ({ value: String(x), label: g.componentType[x] }))]} onChange={(v) => setItemForm({ ...itemForm, component: v })} />
-                                    <RegistryListField label={sc.requiredLabel} editing value={itemForm.required ? '1' : '0'} display={itemForm.required ? g.gradebook.required : g.gradebook.optional} options={[{ value: '1', label: g.gradebook.required }, { value: '0', label: g.gradebook.optional }]} onChange={(v) => setItemForm({ ...itemForm, required: v === '1' })} />
-                                </>
-                            ),
-                        },
-                    ]}
                 />
             ) : null}
 
             {removing !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={`${sc.deleteItems} (${removing.length})`}
                     wide
                     danger
                     confirmLabel={sc.deleteScheme}
                     onConfirm={() => removeItems(removing)}
                     onClose={() => setRemoving(null)}
+                    reopen={() => setRemoving(removing)}
                     sections={[{ id: 'scheme-remove', title: sc.deleteItemsNote, plain: true, content: <AttendanceTable caption={sc.deleteItems} storageKey="grading-scheme-remove" rows={removing} rowKey={(row) => row.id} columns={blockColumns.slice(0, 3)} emptyText="—" fit={false} pageSize={200} /> }]}
                 />
             ) : null}
@@ -883,3 +1121,263 @@ function SchemeWindow({
     );
 }
 
+type FlatNode = { key: number; parent: number | null; depth: number; children: number; node: TemplateNode; termOrder: number | null };
+
+/** A template's nested nodes, flattened in tree order with each node's effective term (its own, else its parent's). */
+function flatten(nodes: TemplateNode[], keys: WeakMap<TemplateNode, number>): FlatNode[] {
+    const out: FlatNode[] = [];
+    const walk = (list: TemplateNode[], parent: number | null, depth: number, term: number | null) => {
+        for (const node of list) {
+            const key = keys.get(node) ?? 0;
+            const own = node.term_order ?? term;
+            out.push({ key, parent, depth, children: node.children?.length ?? 0, node, termOrder: own });
+            walk(node.children ?? [], key, depth + 1, own);
+        }
+    };
+    walk(nodes, null, 0, null);
+
+    return out;
+}
+
+function useNodeKeys() {
+    const [keys] = useState(() => new WeakMap<TemplateNode, number>());
+    const [counter] = useState(() => ({ n: 0 }));
+
+    return (nodes: TemplateNode[]) => {
+        const visit = (list: TemplateNode[]) =>
+            list.forEach((n) => {
+                if (!keys.has(n)) {
+                    keys.set(n, ++counter.n);
+                }
+                visit(n.children ?? []);
+            });
+        visit(nodes);
+
+        return keys;
+    };
+}
+
+/** A template's structure as a tree ([+] / [−]) — read only (preview) or with a selection (the template editor). */
+function TemplateTree({
+    nodes,
+    terms,
+    itemTypes,
+    storageKey,
+    rows: given,
+    selection,
+    onOpen,
+}: {
+    nodes: TemplateNode[];
+    terms: Term[];
+    itemTypes: ItemType[];
+    storageKey: string;
+    rows?: FlatNode[];
+    selection?: ReturnType<typeof useAttendanceSelection<FlatNode>>;
+    onOpen?: (row: FlatNode) => void;
+}) {
+    const g = t().grading;
+    const sc = g.schemes;
+    const keysOf = useNodeKeys();
+    const all = given ?? flatten(nodes, keysOf(nodes));
+    const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
+    const byKey = new Map(all.map((r) => [r.key, r]));
+    const shown = all.filter((r) => {
+        let p = r.parent === null ? undefined : byKey.get(r.parent);
+        while (p) {
+            if (collapsed.has(p.key)) {
+                return false;
+            }
+            p = p.parent === null ? undefined : byKey.get(p.parent);
+        }
+
+        return true;
+    });
+    const toggle = (key: number) => setCollapsed((set) => { const next = new Set(set); if (next.has(key)) { next.delete(key); } else { next.add(key); } return next; });
+    const role = (n: TemplateNode) => (n.kind === 1 ? `${sc.computed} — ${n.aggregation === 4 && n.function ? `${g.aggregation[4]}: ${g.functions.names[n.function] ?? n.function}` : g.aggregation[n.aggregation ?? 1]}` : n.kind === 2 ? `${g.itemKind[2]} · ${typeName(itemTypes, 2, n.evaluation_type ?? n.delivery_mode ?? 1)}` : g.itemKind[n.kind]);
+    const columns: AttendanceColumn<FlatNode>[] = [
+        {
+            id: 'title',
+            header: sc.itemTitle,
+            kind: 'name',
+            cell: (row) => (
+                <span className="sis-grading-tree" style={{ paddingInlineStart: `${row.depth * 1.5}rem` }}>
+                    {row.children > 0 ? (
+                        <button type="button" className="sis-grading-tree__toggle" aria-expanded={!collapsed.has(row.key)} aria-label={`${collapsed.has(row.key) ? sc.expand : sc.collapse}: ${row.node.title}`} onClick={(event) => { event.stopPropagation(); toggle(row.key); }}>
+                            {collapsed.has(row.key) ? <SquarePlus className="size-4" aria-hidden /> : <SquareMinus className="size-4" aria-hidden />}
+                        </button>
+                    ) : (
+                        <span className="sis-grading-tree__leaf" aria-hidden />
+                    )}
+                    <span className={row.children > 0 ? 'sis-grading-tree__title sis-grading-tree__title--branch' : 'sis-grading-tree__title'}>{row.node.title}</span>
+                </span>
+            ),
+            text: (row) => row.node.title,
+            sort: false,
+        },
+        { id: 'role', header: sc.kind, kind: 'text', cell: (row) => role(row.node), sort: false },
+        { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{row.node.max ?? '—'}</span>, sort: false },
+        { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.node.weight ?? '—'}</span>, sort: false },
+        { id: 'pass', header: sc.passLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.node.pass ?? '—'}</span>, sort: false },
+        { id: 'term', header: sc.term, kind: 'text', cell: (row) => (row.termOrder === null ? '—' : (terms.find((x) => x.order === row.termOrder)?.name ?? `${sc.termOrder} ${row.termOrder}`)), sort: false },
+    ];
+
+    return <AttendanceTable caption={sc.templatePreview} storageKey={storageKey} rows={shown} rowKey={(row) => row.key} columns={columns} emptyText={sc.empty} selection={selection} onOpen={onOpen} fit={false} pageSize={500} />;
+}
+
+/** «تحرير القالب»: the template's name, settings and tree — items added, changed, moved or removed, then saved as one. */
+function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onClose, reopen }: { template: TemplateDetail; terms: Term[]; itemTypes: ItemType[]; functions: FunctionDef[]; typeNames: string[]; onClose: () => void; reopen: () => void }) {
+    const g = t().grading;
+    const sc = g.schemes;
+    const [tree, setTree] = useState<TemplateNode[]>(() => JSON.parse(JSON.stringify(template.tree)) as TemplateNode[]);
+    const [name, setName] = useState(template.name);
+    const [description, setDescription] = useState(template.description ?? '');
+    const st = template.settings ?? {};
+    const [settings, setSettings] = useState({ type: st.scheme_type ?? '', pass: st.pass_score ?? '', decimals: String(st.decimals ?? 2), cap: st.decision_cap ?? '', failed: st.max_failed_subjects == null ? '' : String(st.max_failed_subjects) });
+    const keysOf = useNodeKeys();
+    const keys = keysOf(tree);
+    const rows = flatten(tree, keys);
+    const selection = useAttendanceSelection(rows, (row) => row.key, `grading-template-edit-${template.id}`);
+    const selected = selection.targets.length === 1 ? selection.targets[0] : null;
+    const [form, setForm] = useState<(ItemForm & { target: TemplateNode | null; parentNode: TemplateNode | null }) | null>(null);
+    const parentOf = (node: TemplateNode | null): TemplateNode | null => (node === null ? null : (rows.find((r) => r.node === node)?.parent ?? null) === null ? null : (rows.find((r) => r.key === rows.find((x) => x.node === node)?.parent)?.node ?? null));
+    const termOf = (node: TemplateNode | null) => (node === null ? null : (rows.find((r) => r.node === node)?.termOrder ?? null));
+    const siblingsOf = (node: TemplateNode): TemplateNode[] => parentOf(node)?.children ?? tree;
+    const update = () => setTree([...tree]);
+
+    const formOf = (mode: 'add' | 'edit', parentNode: TemplateNode | null, node: TemplateNode | null) => {
+        const kinds = KIND_CHILDREN[parentNode?.kind ?? 0];
+        setForm({
+            mode, id: null, parent_id: null, target: node, parentNode,
+            kind: String(node?.kind ?? kinds[0] ?? 2), title: node?.title ?? '', title_en: node?.title_en ?? '', max: node?.max ?? '', weight: node?.weight ?? '', pass: node?.pass ?? '',
+            aggregation: String(node?.aggregation ?? 1), evaluation: evaluationValue(node?.delivery_mode ?? 1, node?.evaluation_type ?? null),
+            component: node?.component_type ? String(node.component_type) : '', term: node?.term_order ? String(node.term_order) : '', required: node?.required ?? true,
+            fn: node?.function ?? '', fnArg: node?.function_arg ?? '', fnParams: node?.function_params ?? null,
+        });
+    };
+    const submit = () => {
+        if (form === null) {
+            return;
+        }
+        const inherited = termOf(form.parentNode) !== null;
+        const b = itemBody(form, null);
+        const next: TemplateNode = {
+            kind: b.kind, title: b.title, title_en: b.title_en ?? undefined, aggregation: b.aggregation ?? undefined, delivery_mode: b.delivery_mode ?? undefined, max: b.max ?? undefined,
+            weight: b.weight ?? undefined, pass: b.pass ?? undefined, required: b.is_required, component_type: b.component_type ?? undefined, function: b.function_code ?? undefined,
+            function_arg: b.function_arg ?? undefined, evaluation_type: b.evaluation_type ?? undefined, function_params: b.function_params ?? undefined,
+            term_order: !inherited && b.kind <= 2 && form.term !== '' ? Number(form.term) : undefined,
+            children: form.target?.children ?? [],
+        };
+        if (form.mode === 'edit' && form.target) {
+            const list = siblingsOf(form.target);
+            list[list.indexOf(form.target)] = next;
+        } else if (form.parentNode) {
+            form.parentNode.children = [...(form.parentNode.children ?? []), next];
+        } else {
+            tree.push(next);
+        }
+        update();
+        setForm(null);
+    };
+    const remove = () => {
+        selection.targets.forEach((r) => {
+            const list = siblingsOf(r.node);
+            const i = list.indexOf(r.node);
+            if (i >= 0) {
+                list.splice(i, 1);
+            }
+        });
+        selection.clear();
+        update();
+    };
+    const move = (delta: number) => {
+        if (selected === null) {
+            return;
+        }
+        const list = siblingsOf(selected.node);
+        const i = list.indexOf(selected.node);
+        const j = i + delta;
+        if (j >= 0 && j < list.length) {
+            [list[i], list[j]] = [list[j], list[i]];
+            update();
+        }
+    };
+    const strip = (nodes: TemplateNode[]): TemplateNode[] => nodes.map((n) => ({ ...n, children: strip(n.children ?? []) }));
+    const save = () =>
+        gradingPost('/exams/schemes/templates', {
+            template_id: template.id,
+            name: name.trim(),
+            description: description.trim() || null,
+            tree: strip(tree),
+            settings: { scheme_type: settings.type.trim() || null, pass_score: settings.pass.trim() || null, decimals: Number(settings.decimals), decision_cap: settings.cap.trim() || null, max_failed_subjects: settings.failed.trim() === '' ? null : Number(settings.failed) },
+        }, { onSuccess: onClose });
+    const termOptions = [{ value: '', label: '—' }, ...terms.map((x) => ({ value: String(x.order), label: x.name }))];
+    const inherited = form === null ? null : termOf(form.parentNode);
+
+    return (
+        <>
+            <GradingWindow
+                title={`${sc.templateEdit} — ${template.name}`}
+                wide
+                confirmLabel={g.common.save}
+                confirmDisabled={name.trim() === '' || tree.length === 0}
+                onConfirm={save}
+                onClose={onClose}
+                reopen={reopen}
+                footer={
+                    <>
+                        <Button type="button" variant="outline" onClick={() => formOf('add', null, null)}>
+                            <Plus className="size-4" aria-hidden /> {sc.addRoot}
+                        </Button>
+                        <Button type="button" variant="outline" disabled={selected === null || (KIND_CHILDREN[selected.node.kind] ?? []).length === 0} onClick={() => selected && formOf('add', selected.node, null)}>
+                            <Plus className="size-4" aria-hidden /> {sc.addChild}
+                        </Button>
+                        <Button type="button" variant="outline" disabled={selected === null} onClick={() => selected && formOf('edit', parentOf(selected.node), selected.node)}>
+                            <PencilLine className="size-4" aria-hidden /> {t().results.editing.modify}
+                        </Button>
+                        <Button type="button" variant="outline" disabled={selection.targets.length === 0} onClick={remove}>
+                            <Trash2 className="size-4" aria-hidden /> {sc.deleteScheme}
+                        </Button>
+                        <Button type="button" variant="outline" disabled={selected === null} aria-label={sc.moveUp} onClick={() => move(-1)}>
+                            <ArrowUp className="size-4" aria-hidden />
+                        </Button>
+                        <Button type="button" variant="outline" disabled={selected === null} aria-label={sc.moveDown} onClick={() => move(1)}>
+                            <ArrowDown className="size-4" aria-hidden />
+                        </Button>
+                    </>
+                }
+                sections={[
+                    {
+                        id: 'grading-template-data',
+                        title: sc.templateSettings,
+                        content: (
+                            <div className="grid grid-cols-1 gap-x-4 md:grid-cols-4">
+                                <RegistryTextField label={sc.templateName} editing required value={name} onChange={setName} />
+                                <RegistryTextField label={sc.templateDescription} editing value={description} onChange={setDescription} />
+                                <RegistryListField label={sc.schemeType} editing value={settings.type} display={settings.type || '—'} options={[{ value: '', label: '—' }, ...typeNames.map((n) => ({ value: n, label: n }))]} onChange={(v) => setSettings({ ...settings, type: v })} />
+                                <RegistryTextField label={sc.passScore} editing dir="ltr" value={settings.pass} onChange={(v) => setSettings({ ...settings, pass: v })} />
+                                <RegistryListField label={sc.decimals} editing value={settings.decimals} display={settings.decimals} options={['0', '1', '2', '3', '4'].map((x) => ({ value: x, label: x }))} onChange={(v) => setSettings({ ...settings, decimals: v })} />
+                                <RegistryTextField label={sc.decisionCap} editing dir="ltr" value={settings.cap} onChange={(v) => setSettings({ ...settings, cap: v })} />
+                                <RegistryTextField label={sc.maxFailed} editing dir="ltr" value={settings.failed} onChange={(v) => setSettings({ ...settings, failed: v })} />
+                            </div>
+                        ),
+                    },
+                    { id: 'grading-template-tree', title: sc.templatePreview, plain: true, content: <TemplateTree nodes={tree} rows={rows} terms={terms} itemTypes={itemTypes} storageKey={`grading-template-tree-${template.id}`} selection={selection} onOpen={(row) => formOf('edit', parentOf(row.node), row.node)} /> },
+                ]}
+            />
+            {form !== null ? (
+                <ItemFormWindow
+                    form={form}
+                    setForm={(f) => setForm({ ...form, ...f })}
+                    title={form.mode === 'add' ? (form.parentNode === null ? sc.addRoot : `${sc.addChild} — ${form.parentNode.title}`) : `${sc.editItem} — ${form.title}`}
+                    kindOptions={KIND_CHILDREN[form.parentNode?.kind ?? 0].map((k) => ({ value: String(k), label: g.itemKind[k] }))}
+                    termOptions={termOptions}
+                    inheritedTerm={inherited === null ? null : { label: sc.termInherited.replace(':parent', form.parentNode?.title ?? ''), name: terms.find((x) => x.order === inherited)?.name ?? String(inherited) }}
+                    itemTypes={itemTypes}
+                    functions={functions}
+                    onConfirm={submit}
+                    onClose={() => setForm(null)}
+                />
+            ) : null}
+        </>
+    );
+}

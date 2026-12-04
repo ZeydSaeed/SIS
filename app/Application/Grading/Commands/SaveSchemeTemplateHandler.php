@@ -22,8 +22,8 @@ final class SaveSchemeTemplateHandler implements CommandHandler
         assert($command instanceof SaveSchemeTemplateCommand);
 
         return SaveSchemeTemplateResult::fromPayload($this->runner->run(self::COMMAND_NAME, $command->schoolId, $command->actorUserId, $command->idempotencyKey,
-            [$command->planId, $command->templateId, $command->name, $command->description],
-            fn (): array => $this->templates->saveFromPlan($command->schoolId, $command->planId, $command->templateId, $command->name, $command->description, $command->actorUserId),
+            [$command->planId, $command->templateId, $command->name, $command->description, $command->tree, $command->settings],
+            fn (): array => $this->templates->saveFromPlan($command->schoolId, $command->planId, $command->templateId, $command->name, $command->description, $command->actorUserId, $command->tree, $command->settings),
         ));
     }
 }

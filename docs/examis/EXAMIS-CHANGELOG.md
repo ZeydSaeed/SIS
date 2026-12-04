@@ -2,6 +2,20 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-04 (44) — مكتبة الدوال، الأنواع، الفصول الدراسية، إدارة القوالب (DEC-074)
+
+- migration `2026_12_05_110000_grading_item_function_params` (`function_params JSONB`؛ رمز نوع ≥ 1 لتجاوز أنواع النظام). طُبّقت على `sis` بعد `storage/app/backups/sis-before-function-params-20261204-182158.dump`.
+- Domain: `PlanFunction` (39 دالة، argKind، شروط)، `GradeCalculator` (الدوال والتقريب)، `TermPlanRules` + `AcademicTermException`. Application: `SaveAcademicTerms` (+ `AcademicTermsWriter`)، `CopySchemeTemplate`، `GradingItemTypeService`، تحرير شجرة القالب في `SchemeTemplateService`. HTTP: `/exams/schemes/terms`، `/exams/schemes/templates/copy`، إعدادات في نموذج المخطط الجديد.
+- UI: `scheme-tools.tsx` (FunctionPicker بنمط إكسل، ItemTypesWindow، TermsWindow، ItemFormWindow)، `TemplateEditor` و`TemplateTree` في صفحة المخططات؛ `folded` اختياري في مجموعات الشريط (title-bar-ribbon، لا يغيّر الصفحات الأخرى).
+
+## 2026-12-04 (43) — دوال وأنواع المدرسة وشجرة البنود ونطاق مخصص ونوافذ «نظام الدرجات» (DEC-073)
+
+- migration `2026_12_05_100000_grading_item_functions_and_types` (إضافية فقط): `function_code` / `function_arg` / `evaluation_type` على `exams.assessment_plan_items`، تجميع 4، `component_type` ≥ 100؛ جدول `grading.item_types` (FORCE RLS، منع الحذف). طُبّقت على `sis` بعد `storage/app/backups/sis-before-grading-functions-20261204-153352.dump`.
+- Domain: `PlanFunction`، `PlanAggregation::Formula`، `AssessmentPlanRules::fields` (الدالة ومعاملها، أنواع ≥ 100)، `GradeCalculator::functionShare` (+ البصمة والأثر).
+- Application/Infra/Http: الحقول عبر الأوامر والمحرر والمستودع والقوالب؛ `SaveGradingItemType` (أمر/معالج/نتيجة) + `GradingItemTypeStorePort` / `EloquentGradingItemTypeStore`؛ `POST /exams/schemes/types`؛ `SchemeItemRequest` يتحقق من نوع المدرسة.
+- UI: `GradingWindow` (السابق/التالي/الرئيسية) في كل صفحات `/exams`؛ `gradingPost` لا يُغلق النافذة عند flash.error؛ تمرير أفقي سلس بلا شريط داخل النوافذ؛ «نظام الدرجات» في «تحرير» قائمة منسدلة؛ شجرة [+]/[−] في «تحرير البنود» مع توسيع/طي الكل؛ «إدراج دالة»؛ «الفصل» موروث؛ النطاق المخصص بخمس قوائم متعددة؛ «إضافة»: نوع المكوّن، نوع التقويم، الفصول الدراسية (عرض فقط).
+- ملاحظة: فحص المتصفح الأول حفظ بنداً «السعي السنوي» (مخطط 4 غير فعّال) بالقيم نفسها دون تغيير — لا تغيير في البيانات.
+
 ## 2026-12-04 (42) — «احتساب الكل» عبر الطابور (DEC-072)
 
 - `YearCalculationService`، `QueueYearCalculation` (أمر/معالج/نتيجة)، `GradingJobDispatcher` → `CalculateYearResultsJob` (`afterCommit`)، `GradingStatusStore` (كاش 7 أيام)، `GradebookStorePort::yearSections`؛ `POST /exams/results/calculate-all` (throttle 6/دقيقة)؛ زر «احتساب الكل» ورسالة الحالة في صفحة النتائج.

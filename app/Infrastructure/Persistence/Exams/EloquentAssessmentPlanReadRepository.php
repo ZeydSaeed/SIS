@@ -94,7 +94,7 @@ final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRe
     public function terms(int $academicYearId): array
     {
         return DB::table(SchemaHelper::qualified('academic', 'terms'))
-            ->where('academic_year_id', $academicYearId)
+            ->where('academic_year_id', $academicYearId)->where('status', 1)
             ->orderBy('term_order')->orderBy('id')
             ->get(['id', 'name', 'term_order'])
             ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name, 'order' => (int) $r->term_order])

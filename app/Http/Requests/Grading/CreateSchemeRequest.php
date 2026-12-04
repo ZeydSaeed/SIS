@@ -25,6 +25,11 @@ final class CreateSchemeRequest extends AssessmentPlanRequest
             'scopes.*.subject_id' => ['nullable', 'integer', 'min:1'],
             'scheme_type' => ['nullable', 'string', 'max:100'],
             'delivery_mode' => ['nullable', 'integer', 'between:1,6'],
+            'settings' => ['nullable', 'array'],
+            'settings.pass' => ['nullable', 'string', 'max:10'],
+            'settings.decimals' => ['nullable', 'integer', 'between:0,4'],
+            'settings.max_failed_subjects' => ['nullable', 'integer', 'between:0,50'],
+            'settings.decision_cap' => ['nullable', 'string', 'max:10'],
         ];
     }
 }

@@ -15,5 +15,8 @@ final readonly class SaveSchemeTemplateCommand implements Command
         public ?string $description,
         public int $actorUserId,
         public string $idempotencyKey,
+        /** «تحرير القالب»: the template's edited tree (nodes as stored) and settings; null keeps them. */
+        public ?array $tree = null,
+        public ?array $settings = null,
     ) {}
 }

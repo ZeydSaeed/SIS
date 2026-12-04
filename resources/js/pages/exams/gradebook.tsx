@@ -18,14 +18,13 @@ import {
 import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import {
     AttendanceTable,
-    AttendanceWindow,
     useAttendanceHomeFilters,
     useAttendanceMessages,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, gradingPost, STATUS_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -486,7 +485,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             ) : null}
 
             {step !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={g.steps[step]}
                     confirmLabel={g.steps[step]}
                     confirmDisabled={stepNote.trim() === ''}
@@ -497,7 +496,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             ) : null}
 
             {showLog && sheet !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={gb.log}
                     wide
                     onClose={() => setShowLog(false)}
@@ -513,7 +512,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             ) : null}
 
             {correcting !== null && sheet !== null && sheet.sheet !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={gb.correctTitle}
                     columns={2}
                     confirmLabel={g.common.save}

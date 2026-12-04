@@ -31,7 +31,7 @@ final class SchemeTemplateService
     ) {}
 
     /** @return array<string, mixed> */
-    public function saveFromPlan(int $schoolId, ?int $planId, ?int $templateId, string $name, ?string $description, int $actorUserId): array
+    public function saveFromPlan(int $schoolId, ?int $planId, ?int $templateId, string $name, ?string $description, int $actorUserId, ?array $editedTree = null, ?array $editedSettings = null): array
     {
         $this->assertConfigure($actorUserId, $schoolId);
         [$name, $description] = self::texts($name, $description);
@@ -54,7 +54,11 @@ final class SchemeTemplateService
             if ($tree === []) {
                 throw GradingException::invalidInput();
             }
-            $settings = ['pass_score' => $plan->passScore, 'decimals' => $plan->decimals, 'max_failed_subjects' => $plan->maxFailedSubjects, 'decision_cap' => $plan->decisionCap];
+            $settings = ['pass_score' => $plan->passScore, 'decimals' => $plan->decimals, 'max_failed_subjects' => $plan->maxFailedSubjects, 'decision_cap' => $plan->decisionCap, 'scheme_type' => $plan->schemeType];
+        } elseif ($editedTree !== null && $templateId !== null) {
+            // «تحرير القالب»: every node is checked by the scheme rules themselves before it is stored.
+            $tree = self::checkedTree($editedTree);
+            $settings = self::checkedSettings($editedSettings ?? []);
         } elseif ($templateId === null) {
             throw GradingException::invalidInput();
         }
@@ -67,6 +71,113 @@ final class SchemeTemplateService
         $this->templates->update($templateId, $name, $description, $tree, $settings, $planId, $actorUserId);
 
         return ['template_id' => $templateId, 'created' => false];
+    }
+
+    /**
+     * «نسخ القالب»: one or several copies of a template («الاسم (نسخة n)»), each a template of its own.
+     *
+     * @return array<string, mixed>
+     */
+    public function copy(int $schoolId, int $templateId, int $copies, int $actorUserId): array
+    {
+        $this->assertConfigure($actorUserId, $schoolId);
+        if ($copies < 1 || $copies > 20) {
+            throw GradingException::invalidInput();
+        }
+        $template = $this->templates->find($schoolId, $templateId) ?? throw GradingException::notFound();
+        $ids = [];
+        $n = 0;
+        while (count($ids) < $copies) {
+            $n++;
+            $name = mb_substr($template['name'], 0, 130).' (نسخة '.$n.')';
+            if ($n > 200) {
+                throw GradingException::templateNameTaken();
+            }
+            if ($this->templates->nameTaken($schoolId, $name, null)) {
+                continue;
+            }
+            $ids[] = $this->templates->insert($schoolId, $name, $template['description'], $template['tree'], $template['settings'], null, $actorUserId);
+        }
+
+        return ['template_ids' => $ids];
+    }
+
+    /**
+     * @param  array<int, mixed>  $nodes
+     * @return list<array<string, mixed>>
+     */
+    private static function checkedTree(array $nodes, int $parentKind = 0, int &$count = 0): array
+    {
+        $allowed = [0 => [1, 2], 1 => [1, 2], 2 => [3], 3 => [4], 4 => []];
+        $out = [];
+        foreach (array_values($nodes) as $node) {
+            if (! is_array($node) || ++$count > 300) {
+                throw GradingException::invalidInput();
+            }
+            $kind = (int) ($node['kind'] ?? 0);
+            if (! in_array($kind, $allowed[$parentKind] ?? [], true)) {
+                throw GradingException::invalidInput();
+            }
+            $f = \App\Domain\Exams\Services\AssessmentPlanRules::fields(
+                $kind, (string) ($node['title'] ?? ''), null, null,
+                isset($node['delivery_mode']) ? (int) $node['delivery_mode'] : null,
+                isset($node['aggregation']) ? (int) $node['aggregation'] : null,
+                isset($node['max']) ? (string) $node['max'] : null,
+                isset($node['weight']) ? (string) $node['weight'] : null,
+                isset($node['title_en']) ? (string) $node['title_en'] : null,
+                isset($node['pass']) ? (string) $node['pass'] : null,
+                (bool) ($node['required'] ?? true),
+                isset($node['component_type']) ? (int) $node['component_type'] : null,
+                isset($node['function']) ? (string) $node['function'] : null,
+                isset($node['function_arg']) ? (string) $node['function_arg'] : null,
+                isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
+                isset($node['function_params']) && is_array($node['function_params']) ? $node['function_params'] : null,
+            );
+            $termOrder = isset($node['term_order']) && $kind <= 2 ? (int) $node['term_order'] : null;
+            if ($termOrder !== null && ($termOrder < 1 || $termOrder > 20)) {
+                throw GradingException::invalidInput();
+            }
+            $out[] = array_filter([
+                'kind' => $kind,
+                'title' => $f->title,
+                'title_en' => $f->titleEn,
+                'aggregation' => $f->aggregation?->value,
+                'delivery_mode' => $f->deliveryMode?->value,
+                'max' => $f->maxScore,
+                'weight' => $f->weight,
+                'pass' => $f->passScore,
+                'required' => $f->isRequired,
+                'component_type' => $f->componentType,
+                'function' => $f->function?->value,
+                'function_arg' => $f->functionArg,
+                'evaluation_type' => $f->evaluationType,
+                'function_params' => $f->functionParams,
+                'term_order' => $termOrder,
+                'children' => self::checkedTree((array) ($node['children'] ?? []), $kind, $count),
+            ], static fn (mixed $v): bool => $v !== null && $v !== []);
+        }
+        if ($parentKind === 0 && $out === []) {
+            throw GradingException::invalidInput();
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $s
+     * @return array<string, mixed>
+     */
+    private static function checkedSettings(array $s): array
+    {
+        [$pass, $decimals, $failed, $cap] = \App\Domain\Exams\Services\AssessmentPlanRules::settings(
+            isset($s['pass_score']) && $s['pass_score'] !== '' ? (string) $s['pass_score'] : null,
+            (int) ($s['decimals'] ?? 2),
+            isset($s['max_failed_subjects']) && $s['max_failed_subjects'] !== '' ? (int) $s['max_failed_subjects'] : null,
+            isset($s['decision_cap']) && $s['decision_cap'] !== '' ? (string) $s['decision_cap'] : null,
+        );
+        $type = isset($s['scheme_type']) ? trim((string) $s['scheme_type']) : '';
+
+        return ['pass_score' => $pass, 'decimals' => $decimals, 'max_failed_subjects' => $failed, 'decision_cap' => $cap, 'scheme_type' => $type === '' ? null : mb_substr($type, 0, 100)];
     }
 
     /** @param  list<int>  $ids */
@@ -113,6 +224,10 @@ final class SchemeTemplateService
                     passScore: $node['pass'] ?? null,
                     isRequired: (bool) ($node['required'] ?? true),
                     componentType: isset($node['component_type']) ? (int) $node['component_type'] : null,
+                    function: isset($node['function']) ? (string) $node['function'] : null,
+                    functionArg: $node['function_arg'] ?? null,
+                    evaluationType: isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
+                    functionParams: isset($node['function_params']) ? (array) $node['function_params'] : null,
                 ))->itemIds;
                 $add((array) ($node['children'] ?? []), $itemIds[0] ?? null);
             }
@@ -150,6 +265,10 @@ final class SchemeTemplateService
                     'pass' => $i->passScore,
                     'required' => $i->isRequired,
                     'component_type' => $i->componentType,
+                    'function' => $i->function?->value,
+                    'function_arg' => $i->functionArg,
+                    'evaluation_type' => $i->evaluationType,
+                    'function_params' => $i->functionParams,
                     'term_order' => $i->termId === null ? null : ($termOrder[$i->termId] ?? null),
                     'children' => $build($i->id),
                 ], static fn (mixed $v): bool => $v !== null && $v !== []);

@@ -14,6 +14,8 @@ final class SchemeTemplateRequest extends AssessmentPlanRequest
             'template_id' => ['nullable', 'integer', 'min:1'],
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:500'],
+            'tree' => ['nullable', 'array', 'max:50'],
+            'settings' => ['nullable', 'array'],
         ];
     }
 }

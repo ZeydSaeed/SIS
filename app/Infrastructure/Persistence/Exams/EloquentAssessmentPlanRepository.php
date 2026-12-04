@@ -11,6 +11,7 @@ use App\Domain\Exams\Repositories\AssessmentPlanRepositoryInterface;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
 use App\Domain\Exams\ValueObjects\DeliveryMode;
 use App\Domain\Exams\ValueObjects\PlanAggregation;
+use App\Domain\Exams\ValueObjects\PlanFunction;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,7 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
 {
     private const PLAN_COLUMNS = ['id', 'school_id', 'academic_year_id', 'code', 'name', 'status', 'version_no', 'based_on_plan_id', 'effective_from', 'effective_to', 'pass_score', 'decimals', 'max_failed_subjects', 'decision_cap', 'scheme_type'];
 
-    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type'];
+    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type', 'function_code', 'function_arg', 'evaluation_type', 'function_params'];
 
     public function yearExists(int $academicYearId): bool
     {
@@ -285,6 +286,10 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             'pass_score' => $f->passScore,
             'is_required' => $f->isRequired,
             'component_type' => $f->componentType,
+            'function_code' => $f->function?->value,
+            'function_arg' => $f->functionArg,
+            'evaluation_type' => $f->evaluationType,
+            'function_params' => $f->functionParams === null ? null : json_encode($f->functionParams, JSON_UNESCAPED_UNICODE),
         ];
     }
 
@@ -328,6 +333,10 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             passScore: ($r->pass_score ?? null) === null ? null : bcadd((string) $r->pass_score, '0', 2),
             isRequired: (bool) ($r->is_required ?? true),
             componentType: ($r->component_type ?? null) === null ? null : (int) $r->component_type,
+            function: ($r->function_code ?? null) === null ? null : PlanFunction::tryFrom((string) $r->function_code),
+            functionArg: ($r->function_arg ?? null) === null ? null : bcadd((string) $r->function_arg, '0', 2),
+            evaluationType: ($r->evaluation_type ?? null) === null ? null : (int) $r->evaluation_type,
+            functionParams: ($r->function_params ?? null) === null ? null : (array) json_decode((string) $r->function_params, true),
         );
     }
 

@@ -378,6 +378,7 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(\App\Application\Grading\Contracts\GradingJobDispatcher::class, \App\Infrastructure\Grading\QueuedGradingJobs::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingStatusStore::class, \App\Infrastructure\Grading\CacheGradingStatusStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\SchemeTemplateStorePort::class, \App\Infrastructure\Persistence\Grading\EloquentSchemeTemplateStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradingItemTypeStorePort::class, \App\Infrastructure\Persistence\Grading\EloquentGradingItemTypeStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\TeachingAssignmentsPort::class, \App\Infrastructure\Grading\TeachingAssignmentsReader::class);
         $this->app->bind(ExamTypeWeightVersionRepositoryInterface::class, EloquentExamTypeWeightVersionRepository::class);
         $this->app->bind(GradeListStudentsReadRepositoryInterface::class, EloquentGradeListStudentsReadRepository::class);

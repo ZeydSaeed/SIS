@@ -3,7 +3,6 @@ import { Calculator, CheckCheck, LayoutGrid, Route, Sigma } from 'lucide-react';
 import { useMemo } from 'react';
 import {
     AttendanceTable,
-    AttendanceWindow,
     selectionGroup,
     useAttendanceHomeFilters,
     useAttendanceMessages,
@@ -13,7 +12,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -249,7 +248,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
             {viewer.element}
 
             {preview !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={r.previewTitle}
                     wide
                     onClose={() => go({ preview: null })}
@@ -271,7 +270,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
             ) : null}
 
             {detail !== null ? (
-                <AttendanceWindow
+                <GradingWindow
                     title={`${r.trace} — ${detail.student_name} · ${detail.subject_name}`}
                     wide
                     onClose={() => go({ result: null })}
