@@ -16,7 +16,6 @@ import {
     PowerOff,
     Save,
     Shapes,
-    SquareFunction,
     SquareMinus,
     SquarePlus,
     Tags,
@@ -35,7 +34,7 @@ import {
     WindowFact,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup } from '@/components/grading/grading-chrome';
 import { evaluationValue, ItemFormWindow, ItemTypesWindow, itemBody, KIND_CHILDREN, TermsWindow, typeName, type FunctionDef, type FunctionParams, type ItemForm, type ItemType, type YearTerm } from '@/components/grading/scheme-tools';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -485,8 +484,9 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         );
     };
 
+    const panel = [statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], filters.status, (v) => visitWith('/exams/schemes', { academic_year_id: yearId, status: v }))];
     return (
-        <GradingPage title={sc.title} current="schemes">
+        <GradingPage title={sc.title} current="schemes" panel={panel}>
             <AttendanceTable caption={sc.title} storageKey="grading-schemes" rows={list.rows} rowKey={(row) => row.id} columns={columns} emptyText={sc.empty} selection={selection} onOpen={(row) => open(row)} />
             {viewer.element}
 
@@ -667,7 +667,6 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                                 <Button type="button" variant="outline" disabled={templateSelection.targets.length === 0} onClick={() => gradingPost('/exams/schemes/templates/delete', { ids: templateSelection.targets.map((tp) => tp.id) }, { onSuccess: () => templateSelection.clear() })}>
                                     <Trash2 className="size-4" aria-hidden /> {sc.templateDelete}
                                 </Button>
-                                <span className="sis-grading-window-nav" aria-hidden />
                                 <Button type="button" variant="outline" disabled={storedSelection.targets.length !== 1} onClick={() => { const row = storedSelection.targets[0]; if (row) { setManaging(false); open(row, true); } }}>
                                     <FolderOpen className="size-4" aria-hidden /> {sc.storedOpen}
                                 </Button>

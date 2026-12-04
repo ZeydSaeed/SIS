@@ -62,11 +62,12 @@ final class GradingPageController extends GradingController
         return Inertia::render('exams/review', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['status' => $status, 'section_id' => self::optionalInt($request, 'section_id'), 'subject_id' => self::optionalInt($request, 'subject_id')],
+            'filters' => ['status' => $status, 'section_id' => self::optionalInt($request, 'section_id'), 'subject_id' => self::optionalInt($request, 'subject_id'), ...self::place($request)],
             'sheets' => $this->queries->reads()->sheets($this->schoolId(), $yearId, [
                 'status' => $status,
                 'section_id' => self::optionalInt($request, 'section_id'),
                 'subject_id' => self::optionalInt($request, 'subject_id'),
+                ...self::place($request),
             ]),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
         ]);
@@ -92,11 +93,12 @@ final class GradingPageController extends GradingController
         return Inertia::render('exams/results', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'status' => self::optionalInt($request, 'status')],
+            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'status' => self::optionalInt($request, 'status'), ...self::place($request)],
             'results' => $this->queries->reads()->results($this->schoolId(), $yearId, [
                 'section_id' => $sectionId,
                 'subject_id' => $subjectId,
                 'status' => self::optionalInt($request, 'status'),
+                ...self::place($request),
             ]),
             'preview' => $preview,
             'previewError' => $previewError,
@@ -116,8 +118,8 @@ final class GradingPageController extends GradingController
         return Inertia::render('exams/transcript', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['enrollment_id' => $enrollmentId, 'q' => $search],
-            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200),
+            'filters' => ['enrollment_id' => $enrollmentId, 'q' => $search, ...self::place($request)],
+            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200, self::place($request)),
             'transcript' => $enrollmentId === null ? null : $this->queries->reads()->transcript($this->schoolId(), $yearId, $enrollmentId),
         ]);
     }
@@ -132,8 +134,8 @@ final class GradingPageController extends GradingController
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'kind' => $table,
-            'filters' => ['status' => self::optionalInt($request, 'status')],
-            'rows' => $this->queries->reads()->decisions($table, $this->schoolId(), $yearId, self::optionalInt($request, 'status')),
+            'filters' => ['status' => self::optionalInt($request, 'status'), ...self::place($request)],
+            'rows' => $this->queries->reads()->decisions($table, $this->schoolId(), $yearId, self::optionalInt($request, 'status'), self::place($request)),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
             'students' => $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
         ]);
@@ -149,6 +151,16 @@ final class GradingPageController extends GradingController
             'yearId' => $yearId,
             'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId),
         ]);
+    }
+
+    /**
+     * The side panel's place filters (owner's request, 2026-12-04): branch, specialization, class.
+     *
+     * @return array{branch_id: ?int, department_id: ?int, class_id: ?int}
+     */
+    private static function place(Request $request): array
+    {
+        return ['branch_id' => self::optionalInt($request, 'branch_id'), 'department_id' => self::optionalInt($request, 'department_id'), 'class_id' => self::optionalInt($request, 'class_id')];
     }
 
     public function assignments(Request $request): Response

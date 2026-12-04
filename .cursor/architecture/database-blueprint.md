@@ -1534,6 +1534,10 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 **Conditions (2026-12-04, migration `2026_12_05_110000_grading_item_function_params`):** `function_params JSONB` on `exams.assessment_plan_items` (op, value %, then / else, then_value / else_value) — CHECK only with a function and an object. `grading.item_types.code` ≥ 1: a row with code < 100 overrides a built-in type for the school (renamed, or hidden when status 2).
 
+### `grading.page_settings` (2026-12-04, migration `2026_12_05_120000_create_grading_page_settings`)
+
+> Settings of the «نظام الدرجات» pages: `school_id`, `academic_year_id`, `key` (`format` = the marks' colour rules), `settings JSONB` (object), `version`, `updated_by`, timestamps; UNIQUE (school, year, key); FORCE RLS; DELETE rejected.
+
 ### `grading.item_types` (2026-12-04, migration `2026_12_05_100000_grading_item_functions_and_types`)
 
 > The school's own «نوع المكوّن» (category 1) and «نوع التقويم» (category 2). `code SMALLINT ≥ 100` (UNIQUE per school + category), `name VARCHAR(100)` (unique among active per school + category, case-insensitive), `status` 1 active / 2 archived; `created_by`, `updated_by`, timestamps. ENABLE + FORCE RLS on `school_id`; DELETE rejected (`grading.reject_delete`). Codes are taken under `pg_advisory_xact_lock`.

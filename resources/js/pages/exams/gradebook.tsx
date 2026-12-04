@@ -24,7 +24,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -121,6 +121,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     const columns = sheet?.columns ?? [];
     const rows = sheet?.rows ?? [];
+    const format = useGradeFormat();
     const valueOf = (row: Row, col: Column): string => draft[key(row.enrollment_id, col.id)] ?? row.cells[String(col.id)]?.value ?? '';
     const changed = useMemo(
         () =>
@@ -325,7 +326,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
                     return cell?.editable ? (
                         <input
-                            className="sis-att-cell-input"
+                            className={`sis-att-cell-input ${format.className(value, col.max)}`}
                             dir="ltr"
                             inputMode="decimal"
                             data-gb-cell={`${r}:${c}`}
@@ -342,7 +343,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                             onDoubleClick={(event) => event.stopPropagation()}
                         />
                     ) : (
-                        <span dir="ltr" title={cell?.finalized ? gb.finalized : undefined}>
+                        <span dir="ltr" className={format.className(value, col.max)} title={cell?.finalized ? gb.finalized : undefined}>
                             {value === '' ? '—' : value}
                         </span>
                     );
@@ -469,8 +470,9 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'note', header: g.common.note, kind: 'text', cell: (e) => e.note ?? '—' },
     ];
 
+    const panel = usePlaceFilters('/exams/gradebook', { academic_year_id: yearId, ...filters }, ['class', 'section', 'subject']);
     return (
-        <GradingPage title={title} current="gradebook">
+        <GradingPage title={title} current="gradebook" panel={panel}>
             {sheet !== null ? (
                 <AttendanceTable
                     caption={`${sheet.period.title} — ${sheet.plan.name} (v${sheet.plan.version}) · ${gb.students}: ${sheet.stats.students} · ${gb.missing}: ${sheet.stats.missing}`}

@@ -11,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, STATUS_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, STATUS_TONE, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -141,8 +141,9 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
         [yearId, filters, lookups, yearSpec.options.length],
     );
 
+    const panel = [statusGroup(g.common.status, g.sheetStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v })), ...usePlaceFilters('/exams/review', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'subject'])];
     return (
-        <GradingPage title={g.review.title} current="review">
+        <GradingPage title={g.review.title} current="review" panel={panel}>
             <AttendanceTable
                 caption={g.review.title}
                 storageKey="grading-review"

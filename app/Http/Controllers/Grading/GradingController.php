@@ -81,6 +81,10 @@ abstract class GradingController extends Controller
             'today' => $today,
             'weekday' => (int) date('w', (int) strtotime($date)),
             'abilities' => $this->queries->abilities($this->userId($request), $this->schoolId()),
+            // The side panel's filter buttons (branches, specializations, classes, sections, subjects).
+            'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
+            // «التنسيق الشرطي» of the marks (owner's request, 2026-12-04), stored per school and year.
+            'formatting' => app(\App\Application\Grading\Contracts\GradingSettingsStorePort::class)->find($this->schoolId(), $yearId, 'format'),
             'totals' => [
                 'students' => $d['students'],
                 'sections' => $d['sections'],

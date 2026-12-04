@@ -11,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
@@ -179,8 +179,9 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     };
     const display = (options: Array<{ value: string; label: string }>, value: string) => options.find((o) => o.value === value)?.label ?? '—';
 
+    const panel = [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], filters.status, (v) => visitWith(`/exams/${kind}`, { academic_year_id: yearId, ...filters, status: v })), ...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class'])];
     return (
-        <GradingPage title={title} current={kind}>
+        <GradingPage title={title} current={kind} panel={panel}>
             <AttendanceTable caption={title} storageKey={`grading-${kind}`} rows={rows} rowKey={(row) => row.id} columns={columns} emptyText={d.empty} selection={selection} onOpen={(row) => viewer.open([row])} />
             {viewer.element}
 

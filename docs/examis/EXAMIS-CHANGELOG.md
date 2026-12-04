@@ -2,6 +2,13 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-04 (45) — تمرير ناعم، إغلاق إلى الأم، التنسيق الشرطي، لوحة التصفية (DEC-075)
+
+- migration `2026_12_05_120000_create_grading_page_settings` (FORCE RLS، منع الحذف). طُبّقت على `sis` بعد `storage/app/backups/sis-before-grading-page-settings-20261204-185851.dump`.
+- Application: `SaveGradingFormat` (+ `GradingSettingsStorePort` / `EloquentGradingSettingsStore`)؛ `POST /exams/format`. Read: مرشّحات المكان في `sheets` / `results` / `students` / `decisions`؛ `gradingShell.lookups` و`gradingShell.formatting`.
+- UI: `grading-chrome` (GradingSidePanel، usePlaceFilters، statusGroup، useGradeFormat، FormattedMark، FormatWindow، تمرير ناعم، رفع النافذة الأم عند الإغلاق)؛ الصفحات: المراجعة، النتائج، كشف الطالب، القرارات، الدفتر، المخططات.
+- حادث محلي: سكربت في مجلد المسودات اسمه `types.py` حجب وحدة بايثون القياسية فأعاد كتابة ملفات نوع البند بنسخة قديمة؛ استُعيدت من Git (HEAD) وأُزيلت المسارات المكررة قبل أي اختبار؛ أُعيدت تسميته.
+
 ## 2026-12-04 (44) — مكتبة الدوال، الأنواع، الفصول الدراسية، إدارة القوالب (DEC-074)
 
 - migration `2026_12_05_110000_grading_item_function_params` (`function_params JSONB`؛ رمز نوع ≥ 1 لتجاوز أنواع النظام). طُبّقت على `sis` بعد `storage/app/backups/sis-before-function-params-20261204-182158.dump`.

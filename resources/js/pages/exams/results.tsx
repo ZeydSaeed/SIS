@@ -12,7 +12,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -89,9 +89,9 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
         { id: 'class', header: g.common.className, kind: 'text', cell: (row) => `${row.class_name} — ${row.section_name}` },
-        { id: 'raw', header: r.raw, kind: 'num', cell: (row) => num(row.raw_score), sort: (row) => Number(row.raw_score ?? -1) },
+        { id: 'raw', header: r.raw, kind: 'num', cell: (row) => <FormattedMark value={row.raw_score} max={row.max_score} />, sort: (row) => Number(row.raw_score ?? -1) },
         { id: 'adj', header: r.adjustments, kind: 'num', cell: (row) => num(row.adjustment_total), sort: (row) => Number(row.adjustment_total ?? 0) },
-        { id: 'final', header: r.final, kind: 'num', cell: (row) => num(row.final_score), sort: (row) => Number(row.final_score ?? -1) },
+        { id: 'final', header: r.final, kind: 'num', cell: (row) => <FormattedMark value={row.final_score} max={row.max_score} />, sort: (row) => Number(row.final_score ?? -1) },
         { id: 'max', header: g.common.max, kind: 'num', cell: (row) => num(row.max_score) },
         { id: 'pass', header: g.common.pass, kind: 'num', cell: (row) => num(row.pass_score) },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => RESULT_TONE[row.status] ?? 0, cell: (row) => g.resultStatus[row.status] },
@@ -100,9 +100,9 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
     const viewer = useRowViewer(columns, (row) => `${row.student_name} — ${row.subject_name}`);
     const previewColumns: AttendanceColumn<PreviewRow>[] = [
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.name },
-        { id: 'raw', header: r.raw, kind: 'num', cell: (row) => num(row.raw_score) },
+        { id: 'raw', header: r.raw, kind: 'num', cell: (row) => <FormattedMark value={row.raw_score} max={row.max_score} /> },
         { id: 'adj', header: r.adjustments, kind: 'num', cell: (row) => num(row.adjustment_total) },
-        { id: 'final', header: r.final, kind: 'num', cell: (row) => num(row.final_score) },
+        { id: 'final', header: r.final, kind: 'num', cell: (row) => <FormattedMark value={row.final_score} max={row.max_score} /> },
         { id: 'max', header: g.common.max, kind: 'num', cell: (row) => num(row.max_score) },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => RESULT_TONE[row.status] ?? 0, cell: (row) => g.resultStatus[row.status] },
         { id: 'failed', header: r.failedParts, kind: 'text', cell: (row) => (row.failed_components.length > 0 ? row.failed_components.join('، ') : '—') },
@@ -233,8 +233,9 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         r.title,
     );
 
+    const panel = [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v })), ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject'])];
     return (
-        <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results">
+        <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel}>
             <AttendanceTable
                 caption={r.title}
                 storageKey="grading-results"

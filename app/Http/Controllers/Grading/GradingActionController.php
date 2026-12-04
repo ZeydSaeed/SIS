@@ -133,6 +133,16 @@ final class GradingActionController extends GradingController
         return back()->with('success', 'grading.flash.decisions_applied?helped='.($out['helped'] ?? 0).'&given='.($out['given'] ?? 0).'&marks='.($out['marks'] ?? 0));
     }
 
+    /** «التنسيق الشرطي»: the colour rules of the marks, stored for the school and year (whoever configures grading). */
+    public function saveFormat(\App\Http\Requests\Grading\GradingFormatRequest $request, \App\Application\Grading\Commands\SaveGradingFormatHandler $handler): RedirectResponse
+    {
+        $handler->handle(new \App\Application\Grading\Commands\SaveGradingFormatCommand(
+            $this->schoolId(), (int) $request->validated('academic_year_id'), (array) $request->validated('settings'), $this->userId($request), (string) $request->header('X-Idempotency-Key'),
+        ));
+
+        return back()->with('success', 'grading.flash.format_saved');
+    }
+
     /** «احتساب الكل»: the year's decisions and results for every section, on the queue (never in this request). */
     public function calculateYear(CalculateYearRequest $request, QueueYearCalculationHandler $handler, SecurityAuditLoggerInterface $audit): RedirectResponse
     {

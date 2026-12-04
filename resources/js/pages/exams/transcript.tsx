@@ -12,7 +12,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, RESULT_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, RESULT_TONE, useGradingRibbon, usePlaceFilters, FormattedMark } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -54,9 +54,9 @@ function TranscriptContent({ yearId, filters, students, transcript }: Props) {
     const viewer = useRowViewer(studentColumns, (row) => row.name);
     const resultColumns: AttendanceColumn<Result>[] = [
         { id: 'subject', header: g.common.subject, kind: 'name', cell: (row) => row.subject_name },
-        { id: 'raw', header: g.results.raw, kind: 'num', cell: (row) => <span dir="ltr">{row.raw_score ?? '—'}</span> },
+        { id: 'raw', header: g.results.raw, kind: 'num', cell: (row) => <FormattedMark value={row.raw_score} max={row.max_score} /> },
         { id: 'adj', header: g.results.adjustments, kind: 'num', cell: (row) => <span dir="ltr">{row.adjustment_total ?? '—'}</span> },
-        { id: 'final', header: g.results.final, kind: 'num', cell: (row) => <span dir="ltr">{row.final_score ?? '—'}</span> },
+        { id: 'final', header: g.results.final, kind: 'num', cell: (row) => <FormattedMark value={row.final_score} max={row.max_score} /> },
         { id: 'max', header: g.common.max, kind: 'num', cell: (row) => <span dir="ltr">{row.max_score}</span> },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => RESULT_TONE[row.status] ?? 0, cell: (row) => g.resultStatus[row.status] },
     ];
@@ -96,8 +96,9 @@ function TranscriptContent({ yearId, filters, students, transcript }: Props) {
         ? `${s.full_name}${s.student_code ? ` (${s.student_code})` : ''} — ${s.class_name} ${s.section_name}${s.department_name ? ` · ${s.department_name}` : ''}${s.branch_name ? ` · ${s.branch_name}` : ''} — ${tr.passed}: ${passed} · ${tr.failed}: ${failed}${average ? ` · ${tr.average}: ${average}%` : ''}`
         : tr.title;
 
+    const panel = usePlaceFilters('/exams/transcript', { academic_year_id: yearId, ...filters, enrollment_id: null }, ['branch', 'department', 'class']);
     return (
-        <GradingPage title={tr.title} current="transcript">
+        <GradingPage title={tr.title} current="transcript" panel={panel}>
             {transcript !== null ? (
                 <AttendanceTable caption={caption} storageKey="grading-transcript-results" rows={results} rowKey={(row) => row.id} columns={resultColumns} emptyText={tr.empty} fit={false} pageSize={100} />
             ) : null}

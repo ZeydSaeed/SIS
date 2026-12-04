@@ -451,6 +451,35 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function marks_formatting_is_saved_and_pages_filter_by_place(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $teacher = $this->user('GradesTeacher', $p['school']);
+        $settings = ['enabled' => true, 'rules' => [['from' => 0, 'to' => 50, 'color' => 'red', 'bold' => true], ['from' => 50, 'to' => 100, 'color' => 'green']]];
+
+        $this->send($m, $p['school'], '/exams/format', ['academic_year_id' => $p['year'], 'settings' => $settings], 'fmt-save')->assertSessionHas('success', 'grading.flash.format_saved');
+        $this->send($m, $p['school'], '/exams/format', ['academic_year_id' => $p['year'], 'settings' => ['enabled' => true, 'rules' => [['from' => 60, 'to' => 10, 'color' => 'red']]]], 'fmt-bad')->assertSessionHasErrors();
+        $this->send($teacher, $p['school'], '/exams/format', ['academic_year_id' => $p['year'], 'settings' => $settings], 'fmt-teacher')->assertSessionHas('error', 'grading.forbidden');
+
+        $page = $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/results?academic_year_id='.$p['year'].'&branch_id=999999&class_id='.$p['class']);
+        $page->assertOk()->assertInertia(fn ($a) => $a
+            ->where('filters.branch_id', 999999)
+            ->where('filters.class_id', $p['class'])
+            ->where('gradingShell.formatting.settings.rules.0.color', 'red')
+            ->has('gradingShell.lookups.classes'));
+        $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/transcript?academic_year_id='.$p['year'].'&class_id='.$p['class'])
+            ->assertOk()->assertInertia(fn ($a) => $a->has('students', 2));
+        $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/transcript?academic_year_id='.$p['year'].'&branch_id=999999')
+            ->assertOk()->assertInertia(fn ($a) => $a->has('students', 0));
+        $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/review?academic_year_id='.$p['year'].'&department_id=999999')->assertOk();
+    }
+
+    #[Test]
     public function grading_tables_force_rls_and_refuse_deletes(): void
     {
         $p = $this->place();

@@ -20,20 +20,26 @@ import {
     Rows3,
     Percent,
     PenLine,
-    ChevronRight,
-    ChevronLeft,
-    House,
+    BookOpen,
+    GitBranch,
+    ListChecks,
+    Palette,
+    School,
+    Shapes,
     type LucideIcon,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
+    AttendanceTable,
     AttendanceWindow,
     useAttendanceZoom,
+    visitWith,
     zoomGroup,
     type IconTone,
 } from '@/components/attendance/attendance-chrome';
 import { Button } from '@/components/ui/button';
-import { DaySideFrame, type DayTotalRow } from '@/components/attendance/day-board';
+import { type DayTotalRow } from '@/components/attendance/day-board';
+import { ResultsCellInput } from '@/components/results/results-chrome';
 import { usePageError } from '@/components/sis/page-error-context';
 import { sisListPageClass } from '@/components/sis/page-theme';
 import {
@@ -43,6 +49,7 @@ import {
 } from '@/components/sis/page-ribbon-context';
 import { useRegisterPageTitlebarHome } from '@/components/sis/page-titlebar-home-context';
 import {
+    PanelHead,
     SideStrip,
     useRailTitlebarToggle,
     useShellPanels,
@@ -82,6 +89,14 @@ export type GradingShell = {
     abilities: Record<string, boolean>;
     totals: { students: number; sections: number; marks: number; approved: number; sheets: number };
     counts: Partial<Record<GradingSection, number>>;
+    lookups?: {
+        branches: Array<{ id: number; name: string }>;
+        departments: Array<{ id: number; name: string; branch_id: number | null }>;
+        classes: Array<{ id: number; name: string }>;
+        sections: Array<{ id: number; name: string; class_id: number; class_name: string }>;
+        subjects: Array<{ id: number; name: string }>;
+    };
+    formatting?: { settings: Record<string, unknown>; version: number } | null;
 };
 
 export function useGradingShell(): GradingShell | null {
@@ -147,25 +162,24 @@ function shellRows(totals: GradingShell['totals']): DayTotalRow[] {
     ];
 }
 
-function goToDate(date: string): void {
-    const params: Record<string, string> = {};
-    new URLSearchParams(window.location.search).forEach((value, key) => {
-        params[key] = value;
-    });
-    params.date = date;
-    router.get(window.location.pathname, params, { preserveScroll: true, preserveState: true });
-}
-
 /**
  * Page shell of every «نظام الدرجات» page — the attendance / results layout (one source): side panel (day card,
  * calendar, the year's grading summary), the page, and the rail of the sections.
  */
-export function GradingPage({ title, current, children }: { title: string; current: GradingSection; children: ReactNode }) {
+export function GradingPage({ title, current, children, panel = [] }: { title: string; current: GradingSection; children: ReactNode; panel?: PanelGroup[] }) {
     const shell = useGradingShell();
     const panels = useShellPanels();
     const hideSide = panels.isHidden('calendar') && panels.isHidden('totals');
     useRegisterPageTitlebarHome(useMemo(() => ({ href: '/exams', ariaLabel: t().overview.back }), []));
     useSmoothWindowScroll();
+    const [formatOpen, setFormatOpen] = useState(false);
+    const pageYear = Number(usePage<{ yearId?: number }>().props.yearId ?? 0);
+    useEffect(() => {
+        const open = () => setFormatOpen(true);
+        window.addEventListener(FORMAT_EVENT, open);
+
+        return () => window.removeEventListener(FORMAT_EVENT, open);
+    }, []);
 
     return (
         <WindowTrailProvider>
@@ -180,14 +194,7 @@ export function GradingPage({ title, current, children }: { title: string; curre
                                 {hideSide ? (
                                     <SideStrip />
                                 ) : (
-                                    <DaySideFrame
-                                        date={shell.date}
-                                        today={shell.today}
-                                        weekday={shell.weekday}
-                                        onGo={goToDate}
-                                        rows={shellRows(shell.totals)}
-                                        totalsTitle={t().grading.shell.summary}
-                                    />
+                                    <GradingSidePanel groups={panel} current={current} />
                                 )}
                             </aside>
                             <div className="sis-att-shell__main">{children}</div>
@@ -198,130 +205,409 @@ export function GradingPage({ title, current, children }: { title: string; curre
                     )}
                 </div>
             </div>
+            {formatOpen && shell ? <FormatWindow yearId={pageYear} onClose={() => setFormatOpen(false)} /> : null}
         </WindowTrailProvider>
     );
 }
 
 // ── Windows (owner's request, 2026-12-04) ─────────────────────────────────────────────────────────────────────────
 
-type TrailLayer = { id: string; close: () => void; reopen?: () => void };
-type TrailApi = {
-    layers: string[];
-    forward: number;
-    register: (id: string, layer: { current: TrailLayer }) => () => void;
-    back: (id: string) => void;
-    next: () => void;
-    home: () => void;
-};
+type TrailApi = { register: (id: string) => () => void };
 
 const WindowTrailContext = createContext<TrailApi | null>(null);
 
+const windowClass = (id: string) => `sis-gw-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
+
 /**
- * The windows open on a «نظام الدرجات» page, in the order they opened: every window offers «السابق» (back to the
- * window under it — or the page), «التالي» (reopen the window just left with «السابق») and «الرئيسية» (close them all).
+ * The windows open on a «نظام الدرجات» page, in the order they opened. Closing a window that was opened from another
+ * one brings that window back to the front with the focus (owner's request: «إغلاق» returns to the form it came from).
  */
 function WindowTrailProvider({ children }: { children: ReactNode }) {
-    const refs = useRef(new Map<string, { current: TrailLayer }>());
-    const [layers, setLayers] = useState<string[]>([]);
-    const forward = useRef<Array<() => void>>([]);
-    const [forwardCount, setForwardCount] = useState(0);
-    const reopening = useRef(false);
-
-    const register = useCallback((id: string, layer: { current: TrailLayer }) => {
-        refs.current.set(id, layer);
-        setLayers((list) => [...list.filter((x) => x !== id), id]);
-        if (!reopening.current) {
-            forward.current = [];
-            setForwardCount(0);
-        }
-        reopening.current = false;
+    const layers = useRef<string[]>([]);
+    const register = useCallback((id: string) => {
+        layers.current = [...layers.current.filter((x) => x !== id), id];
 
         return () => {
-            refs.current.delete(id);
-            setLayers((list) => list.filter((x) => x !== id));
+            const list = layers.current;
+            const index = list.indexOf(id);
+            const parent = index > 0 && index === list.length - 1 ? list[index - 1] : null;
+            layers.current = list.filter((x) => x !== id);
+            if (parent !== null) {
+                requestAnimationFrame(() => {
+                    const el = document.querySelector<HTMLElement>(`.${windowClass(parent)}`);
+                    if (el) {
+                        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                        el.focus({ preventScroll: true });
+                    }
+                });
+            }
         };
     }, []);
-    const back = useCallback((id: string) => {
-        const layer = refs.current.get(id)?.current;
-        if (!layer) {
-            return;
-        }
-        if (layer.reopen) {
-            forward.current.push(layer.reopen);
-            setForwardCount(forward.current.length);
-        }
-        layer.close();
-    }, []);
-    const next = useCallback(() => {
-        const reopen = forward.current.pop();
-        setForwardCount(forward.current.length);
-        if (reopen) {
-            reopening.current = true;
-            reopen();
-        }
-    }, []);
-    const home = useCallback(() => {
-        [...layers].reverse().forEach((id) => refs.current.get(id)?.current.close());
-        forward.current = [];
-        setForwardCount(0);
-    }, [layers]);
-    const value = useMemo(() => ({ layers, forward: forwardCount, register, back, next, home }), [layers, forwardCount, register, back, next, home]);
+    const value = useMemo(() => ({ register }), [register]);
 
     return <WindowTrailContext.Provider value={value}>{children}</WindowTrailContext.Provider>;
 }
 
 /**
- * The window of every «نظام الدرجات» page: the system's window (AttendanceWindow, one source) with the trail buttons
- * «السابق / التالي / الرئيسية». `reopen` lets «التالي» bring the window back after «السابق».
+ * The window of every «نظام الدرجات» page: the system's window (AttendanceWindow, one source); closing it returns to
+ * the window it was opened from. `reopen` is kept for callers (no longer used).
  */
-export function GradingWindow({ reopen, footer, ...props }: ComponentProps<typeof AttendanceWindow> & { reopen?: () => void }) {
+export function GradingWindow({ reopen, className, ...props }: ComponentProps<typeof AttendanceWindow> & { reopen?: () => void }) {
+    void reopen;
     const trail = useContext(WindowTrailContext);
     const id = useId();
-    const layer = useRef<TrailLayer>({ id, close: props.onClose, reopen });
-    layer.current = { id, close: props.onClose, reopen };
     const register = trail?.register;
-    useEffect(() => (register ? register(id, layer) : undefined), [register, id]);
-    const nav = t().grading.schemes.nav;
-    const top = trail !== null && trail.layers[trail.layers.length - 1] === id;
-    // Only a window opened from another window shows «السابق / التالي / الرئيسية» (owner's request, 2026-12-04).
-    // A main window shows them only to go forward again to the sub-window just left with «السابق».
-    const sub = trail !== null && (trail.layers.indexOf(id) > 0 || (top && trail.forward > 0));
+    useEffect(() => (register ? register(id) : undefined), [register, id]);
 
-    return (
-        <AttendanceWindow
-            {...props}
-            footer={
-                <>
-                    {trail !== null && sub ? (
-                        <span className="sis-grading-window-nav" role="group" aria-label={`${nav.back} / ${nav.next} / ${nav.home}`}>
-                            <Button type="button" variant="outline" title={nav.backTitle} onClick={() => trail.back(id)}>
-                                <ChevronRight className="size-4" aria-hidden /> {nav.back}
-                            </Button>
-                            <Button type="button" variant="outline" title={nav.nextTitle} disabled={!top || trail.forward === 0} onClick={trail.next}>
-                                {nav.next} <ChevronLeft className="size-4" aria-hidden />
-                            </Button>
-                            <Button type="button" variant="outline" title={nav.homeTitle} onClick={trail.home}>
-                                <House className="size-4" aria-hidden /> {nav.home}
-                            </Button>
-                        </span>
-                    ) : null}
-                    {footer}
-                </>
-            }
-        />
-    );
+    return <AttendanceWindow {...props} className={[className ?? '', windowClass(id)].filter(Boolean).join(' ')} />;
 }
 
 /**
- * «نظام الدرجات» windows (owner's request, 2026-12-04): the vertical scrollbar is hidden and the window's content
- * scrolls smoothly (wheel, keyboard, touch); the horizontal bar stays as everywhere else (CSS `.sis-grading-windows`).
+ * «نظام الدرجات» windows (owner's request, 2026-12-04): no scrollbar (CSS `.sis-grading-windows`) and a very smooth
+ * wheel — each turn eases the nearest scrolling box toward its target instead of jumping.
  */
 function useSmoothWindowScroll(): void {
     useEffect(() => {
         document.body.classList.add('sis-grading-windows');
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            return () => document.body.classList.remove('sis-grading-windows');
+        }
+        const state = new WeakMap<HTMLElement, { target: number; frame: number }>();
+        const scroller = (from: EventTarget | null, down: boolean): HTMLElement | null => {
+            let el = from instanceof Element ? from : null;
+            while (el !== null) {
+                if (el instanceof HTMLElement && el.scrollHeight > el.clientHeight + 1) {
+                    const overflow = getComputedStyle(el).overflowY;
+                    const room = down ? el.scrollTop < el.scrollHeight - el.clientHeight - 1 : el.scrollTop > 0;
+                    if ((overflow === 'auto' || overflow === 'scroll') && room) {
+                        return el;
+                    }
+                }
+                if (el.classList.contains('sis-registry-sheet')) {
+                    return null;
+                }
+                el = el.parentElement;
+            }
 
-        return () => document.body.classList.remove('sis-grading-windows');
+            return null;
+        };
+        const onWheel = (event: WheelEvent) => {
+            if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || !(event.target instanceof Element) || !event.target.closest('.sis-registry-sheet')) {
+                return;
+            }
+            const el = scroller(event.target, event.deltaY > 0);
+            if (el === null) {
+                return;
+            }
+            event.preventDefault();
+            const delta = event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? el.clientHeight : 1);
+            const s = state.get(el) ?? { target: el.scrollTop, frame: 0 };
+            if (s.frame === 0) {
+                s.target = el.scrollTop;
+            }
+            s.target = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, s.target + delta));
+            state.set(el, s);
+            if (s.frame === 0) {
+                const step = () => {
+                    const diff = s.target - el.scrollTop;
+                    if (Math.abs(diff) < 0.6) {
+                        el.scrollTop = s.target;
+                        s.frame = 0;
+
+                        return;
+                    }
+                    el.scrollTop += diff * 0.14;
+                    s.frame = requestAnimationFrame(step);
+                };
+                s.frame = requestAnimationFrame(step);
+            }
+        };
+        document.addEventListener('wheel', onWheel, { passive: false });
+
+        return () => {
+            document.body.classList.remove('sis-grading-windows');
+            document.removeEventListener('wheel', onWheel);
+        };
     }, []);
+}
+
+// ── «التنسيق الشرطي» (owner's request, 2026-12-04) ────────────────────────────────────────────────────────────
+
+export type FormatRule = { from: number; to: number; color: string; bold?: boolean };
+export type GradeFormat = { enabled: boolean; rules: FormatRule[] };
+export const FORMAT_COLORS = ['red', 'orange', 'yellow', 'lime', 'green', 'teal', 'blue', 'steel'];
+export const DEFAULT_FORMAT: GradeFormat = {
+    enabled: true,
+    rules: [
+        { from: 0, to: 50, color: 'red', bold: true },
+        { from: 50, to: 65, color: 'orange' },
+        { from: 65, to: 85, color: 'lime' },
+        { from: 85, to: 100, color: 'green', bold: true },
+    ],
+};
+const FORMAT_EVENT = 'sis-grading-format-open';
+
+export function useGradeFormat(): GradeFormat & { className: (value: string | null | undefined, max: string | number | null | undefined) => string } {
+    const stored = useGradingShell()?.formatting?.settings as GradeFormat | undefined;
+    const format = stored && Array.isArray(stored.rules) ? stored : DEFAULT_FORMAT;
+
+    return {
+        ...format,
+        className: (value, max) => {
+            const v = Number(value);
+            const m = Number(max);
+            if (!format.enabled || value === null || value === undefined || value === '' || !Number.isFinite(v) || !Number.isFinite(m) || m <= 0) {
+                return '';
+            }
+            const pct = (v / m) * 100;
+            const rule = format.rules.find((x) => pct >= x.from && (pct < x.to || (x.to >= 100 && pct <= 100)));
+
+            return rule ? `sis-grade-fmt sis-grade-fmt--${rule.color}${rule.bold ? ' sis-grade-fmt--bold' : ''}` : '';
+        },
+    };
+}
+
+/** A mark shown with the conditional formatting. */
+export function FormattedMark({ value, max }: { value: string | null | undefined; max: string | number | null | undefined }) {
+    const format = useGradeFormat();
+
+    return (
+        <span dir="ltr" className={format.className(value, max)}>
+            {value ?? '—'}
+        </span>
+    );
+}
+
+function FormatWindow({ yearId, onClose }: { yearId: number; onClose: () => void }) {
+    const g = t().grading;
+    const f = g.format;
+    const shell = useGradingShell();
+    const stored = shell?.formatting?.settings as GradeFormat | undefined;
+    const [format, setFormat] = useState<GradeFormat>(() => (stored && Array.isArray(stored.rules) ? stored : DEFAULT_FORMAT));
+    const canSave = shell?.abilities.configure === true;
+    const set = (i: number, patch: Partial<FormatRule>) => setFormat({ ...format, rules: format.rules.map((r, n) => (n === i ? { ...r, ...patch } : r)) });
+    const valid = format.rules.every((r) => r.from >= 0 && r.to <= 100 && r.from <= r.to);
+    const rows = format.rules.map((r, n) => ({ ...r, n: n + 1 }));
+
+    return (
+        <GradingWindow
+            title={f.title}
+            wide
+            confirmLabel={canSave ? g.common.save : undefined}
+            confirmDisabled={!valid}
+            onConfirm={canSave ? () => gradingPost('/exams/format', { academic_year_id: yearId, version: shell?.formatting?.version ?? null, settings: format }, { onSuccess: onClose }) : undefined}
+            onClose={onClose}
+            footer={
+                canSave ? (
+                    <>
+                        <Button type="button" variant="outline" disabled={format.rules.length >= 12} onClick={() => setFormat({ ...format, rules: [...format.rules, { from: 0, to: 100, color: 'blue' }] })}>
+                            {f.add}
+                        </Button>
+                        <Button type="button" variant="outline" onClick={() => setFormat(DEFAULT_FORMAT)}>
+                            {f.reset}
+                        </Button>
+                    </>
+                ) : undefined
+            }
+            sections={[
+                {
+                    id: 'grading-format-on',
+                    title: f.title,
+                    content: (
+                        <div className="flex min-w-0 flex-col gap-2">
+                            <label className="flex items-center gap-2">
+                                <input type="checkbox" checked={format.enabled} disabled={!canSave} onChange={(e) => setFormat({ ...format, enabled: e.target.checked })} />
+                                <span>{f.enabled}</span>
+                            </label>
+                            <p className="sis-admission-sheet__label">{f.help}</p>
+                            <div className="sis-grade-fmt-preview" aria-label={f.preview}>
+                                {[35, 55, 72, 92].map((v) => (
+                                    <span key={v} className={formatPreview(format, v)}>
+                                        {v}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    ),
+                },
+                {
+                    id: 'grading-format-rules',
+                    title: f.rules,
+                    plain: true,
+                    content: (
+                        <AttendanceTable
+                            caption={f.rules}
+                            storageKey="grading-format-rules"
+                            rows={rows}
+                            rowKey={(row) => row.n}
+                            columns={[
+                                { id: 'from', header: f.from, kind: 'plain', sort: false, cell: (row) => (canSave ? <ResultsCellInput label={f.from} type="number" width="5rem" value={String(row.from)} onChange={(v) => set(row.n - 1, { from: Number(v) })} /> : <span dir="ltr">{row.from}</span>) },
+                                { id: 'to', header: f.to, kind: 'plain', sort: false, cell: (row) => (canSave ? <ResultsCellInput label={f.to} type="number" width="5rem" value={String(row.to)} onChange={(v) => set(row.n - 1, { to: Number(v) })} /> : <span dir="ltr">{row.to}</span>) },
+                                {
+                                    id: 'color',
+                                    header: f.color,
+                                    kind: 'plain',
+                                    sort: false,
+                                    cell: (row) => (
+                                        <span className="sis-grade-fmt-swatches" role="radiogroup" aria-label={f.color}>
+                                            {FORMAT_COLORS.map((c) => (
+                                                <button key={c} type="button" role="radio" aria-checked={row.color === c} aria-label={f.colors[c]} title={f.colors[c]} disabled={!canSave} className={`sis-grade-fmt-swatch sis-grade-fmt--${c}`} onClick={() => set(row.n - 1, { color: c })} />
+                                            ))}
+                                        </span>
+                                    ),
+                                },
+                                { id: 'bold', header: f.bold, kind: 'plain', sort: false, cell: (row) => <input type="checkbox" aria-label={f.bold} checked={row.bold === true} disabled={!canSave} onChange={(e) => set(row.n - 1, { bold: e.target.checked })} /> },
+                                { id: 'remove', header: f.remove, kind: 'plain', sort: false, cell: (row) => (canSave ? <Button type="button" variant="outline" aria-label={f.remove} onClick={() => setFormat({ ...format, rules: format.rules.filter((_, n) => n !== row.n - 1) })}>×</Button> : null) },
+                            ]}
+                            emptyText="—"
+                            fit={false}
+                            pageSize={12}
+                        />
+                    ),
+                },
+            ]}
+        />
+    );
+}
+
+function formatPreview(format: GradeFormat, pct: number): string {
+    const rule = format.enabled ? format.rules.find((x) => pct >= x.from && (pct < x.to || (x.to >= 100 && pct <= 100))) : undefined;
+
+    return rule ? `sis-grade-fmt sis-grade-fmt--${rule.color}${rule.bold ? ' sis-grade-fmt--bold' : ''}` : '';
+}
+
+// ── The side panel (owner's request, 2026-12-04): filter buttons in place of the calendar ─────────────────────
+
+export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number };
+export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void };
+
+/**
+ * The page's filter buttons by place — branch, specialization, class, section, subject (each page chooses its keys),
+ * every click filters the page on the server. `values` are the page's current filters.
+ */
+export function usePlaceFilters(path: string, values: Record<string, unknown>, keys: Array<'branch' | 'department' | 'class' | 'section' | 'subject'>): PanelGroup[] {
+    const lookups = useGradingShell()?.lookups;
+    const p = t().grading.panel;
+    if (!lookups) {
+        return [];
+    }
+    const go = (key: string, value: number | null) => {
+        const params: Record<string, unknown> = { ...values, [key]: value };
+        if (key === 'branch_id') {
+            params.department_id = null;
+        }
+        if (key === 'class_id') {
+            params.section_id = null;
+        }
+        visitWith(path, params as never);
+    };
+    const current = (key: string) => (values[key] === null || values[key] === undefined || values[key] === '' ? null : Number(values[key]));
+    const group = (id: string, key: string, title: string, icon: LucideIcon, tone: string, options: Array<{ id: number; name: string }>): PanelGroup => ({
+        id,
+        title,
+        icon,
+        tone,
+        onClear: current(key) === null ? undefined : () => go(key, null),
+        items: options.map((o) => ({ key: `${id}-${o.id}`, label: o.name, active: current(key) === o.id, onSelect: () => go(key, current(key) === o.id ? null : o.id) })),
+    });
+    const branch = current('branch_id');
+    const klass = current('class_id');
+    const out: PanelGroup[] = [];
+    for (const k of keys) {
+        if (k === 'branch') {
+            out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches));
+        } else if (k === 'department') {
+            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => branch === null || d.branch_id === null || d.branch_id === branch)));
+        } else if (k === 'class') {
+            out.push(group('class', 'class_id', p.class, School, 'sky', lookups.classes));
+        } else if (k === 'section') {
+            out.push(group('section', 'section_id', p.section, Rows3, 'amber', lookups.sections.filter((x) => klass === null || x.class_id === klass).map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
+        } else {
+            out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', lookups.subjects));
+        }
+    }
+
+    return out.filter((g) => g.items.length > 0);
+}
+
+/** A status group of filter buttons (the page's own statuses). */
+export function statusGroup(title: string, labels: Record<number, string>, codes: number[], active: number | null, onSelect: (code: number | null) => void): PanelGroup {
+    return {
+        id: 'status',
+        title,
+        icon: ListChecks,
+        tone: 'ok',
+        onClear: active === null ? undefined : () => onSelect(null),
+        items: codes.map((c) => ({ key: `status-${c}`, label: labels[c], active: active === c, onSelect: () => onSelect(active === c ? null : c) })),
+    };
+}
+
+function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: GradingSection }) {
+    const shell = useGradingShell();
+    const panels = useShellPanels();
+    const p = t().grading.panel;
+    const shown = !panels.isHidden('calendar');
+    const list: PanelGroup[] =
+        groups.length > 0
+            ? groups
+            : [
+                  {
+                      id: 'sections',
+                      title: p.sections,
+                      icon: LayoutDashboard,
+                      tone: 'authority',
+                      items: SECTIONS.map((s) => ({ key: s.key, label: sectionLabel(s.key), active: s.key === current, onSelect: () => s.key !== current && router.visit(s.href) })),
+                  },
+              ];
+
+    return (
+        <>
+            <PanelHead panel="calendar" calendarTitle={p.title} />
+            {shown ? (
+                <div className="sis-grading-panel">
+                    {list.map((g) => (
+                        <section key={g.id} className="sis-grading-panel__group" data-tone={g.tone} aria-label={g.title}>
+                            <header className="sis-grading-panel__head">
+                                <g.icon className={`sis-att-tone sis-att-tone--${g.tone} size-4 shrink-0`} aria-hidden />
+                                <span className="sis-grading-panel__title">{g.title}</span>
+                                {g.onClear ? (
+                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onClear}>
+                                        {p.all}
+                                    </button>
+                                ) : null}
+                            </header>
+                            <div className="sis-grading-panel__chips">
+                                {g.items.map((item) => (
+                                    <button key={item.key} type="button" className="sis-grading-chip" aria-pressed={item.active} title={item.label} onClick={item.onSelect}>
+                                        <span className="sis-grading-chip__label">{item.label}</span>
+                                        {item.count !== undefined ? <span className="sis-grading-chip__count" dir="ltr">{item.count}</span> : null}
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                    ))}
+                </div>
+            ) : null}
+            {shell ? (
+                <>
+                    <PanelHead panel="totals" totalsTitle={t().grading.shell.summary} />
+                    {!panels.isHidden('totals') ? (
+                        <dl className="sis-att-board__totals">
+                            {shellRows(shell.totals).map((row) => (
+                                <div key={row.id} className={`sis-att-board__total${row.main ? ' sis-att-board__total--main' : ''}`}>
+                                    <dt>
+                                        <row.icon className={`sis-att-tone sis-att-tone--${row.tone} size-4 shrink-0`} aria-hidden />
+                                        {row.label}
+                                    </dt>
+                                    <dd dir="ltr">{row.value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    ) : null}
+                </>
+            ) : null}
+        </>
+    );
 }
 
 function sectionCommands(current: GradingSection, prefix: string): PageRibbonCommand[] {
@@ -422,6 +708,7 @@ export function useGradingRibbon(
                 id: 'grading-tools-standard',
                 label: g.common.actions,
                 commands: [
+                    { id: 'grading-tool-format', label: g.format.title, icon: Palette, iconTone: 'rose', title: g.format.help, onSelect: () => window.dispatchEvent(new Event(FORMAT_EVENT)) },
                     { id: 'grading-tool-refresh', label: g.common.refresh, icon: RefreshCw, iconTone: 'sky', onSelect: () => router.reload() },
                     { id: 'grading-tool-print', label: g.common.print, icon: Printer, iconTone: 'steel', onSelect: () => window.print() },
                     {

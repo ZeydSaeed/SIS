@@ -110,6 +110,8 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->when(($filters['status'] ?? null) !== null, static fn ($q) => $q->where('g.status', $filters['status']))
             ->when(($filters['section_id'] ?? null) !== null, static fn ($q) => $q->where('g.section_id', $filters['section_id']))
             ->when(($filters['subject_id'] ?? null) !== null, static fn ($q) => $q->where('g.subject_id', $filters['subject_id']))
+            ->when(($filters['class_id'] ?? null) !== null, static fn ($q) => $q->where('c.id', $filters['class_id']))
+            ->when(($filters['branch_id'] ?? null) !== null || ($filters['department_id'] ?? null) !== null, fn ($q) => $this->enrolledIn($q, 'e.section_id', 'g.section_id', $filters))
             ->orderByDesc('g.updated_at')->orderByDesc('g.id')
             ->limit(500)
             ->get(self::SHEET_COLUMNS)
@@ -160,6 +162,8 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->when(($filters['section_id'] ?? null) !== null, static fn ($q) => $q->where('r.section_id', $filters['section_id']))
             ->when(($filters['subject_id'] ?? null) !== null, static fn ($q) => $q->where('r.subject_id', $filters['subject_id']))
             ->when(($filters['status'] ?? null) !== null, static fn ($q) => $q->where('r.status', $filters['status']))
+            ->when(($filters['class_id'] ?? null) !== null, static fn ($q) => $q->where('c.id', $filters['class_id']))
+            ->when(($filters['branch_id'] ?? null) !== null || ($filters['department_id'] ?? null) !== null, fn ($q) => $this->enrolledIn($q, 'e.id', 'r.enrollment_id', $filters))
             ->orderBy('su.name')->orderBy('st.full_name')
             ->limit(2000)
             ->get(self::RESULT_COLUMNS)
@@ -205,7 +209,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
         return ['student' => (array) $student, 'results' => $results];
     }
 
-    public function students(int $schoolId, int $academicYearId, string $search, int $limit): array
+    public function students(int $schoolId, int $academicYearId, string $search, int $limit, array $place = []): array
     {
         $search = trim($search);
 
@@ -215,6 +219,9 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'e.section_id')
             ->where('e.school_id', $schoolId)->where('e.academic_year_id', $academicYearId)
             ->where('e.status', 1)->whereNull('e.effective_to')
+            ->when(($place['branch_id'] ?? null) !== null, static fn ($q) => $q->where('e.branch_id', $place['branch_id']))
+            ->when(($place['department_id'] ?? null) !== null, static fn ($q) => $q->where('e.department_id', $place['department_id']))
+            ->when(($place['class_id'] ?? null) !== null, static fn ($q) => $q->where('e.class_id', $place['class_id']))
             ->when($search !== '', static fn ($q) => $q->where(static fn ($w) => $w
                 ->where('st.full_name', 'ilike', '%'.$search.'%')->orWhere('st.student_code', 'ilike', '%'.$search.'%')))
             ->orderBy('st.full_name')
@@ -229,7 +236,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ])->all();
     }
 
-    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status): array
+    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status, array $place = []): array
     {
         $exemptions = $table === 'exemptions';
         $q = DB::table(self::t('grading', $exemptions ? 'exemptions' : 'adjustments').' as x')
@@ -240,6 +247,9 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->leftJoin('users as du', 'du.id', '=', 'x.decided_by')
             ->where('x.school_id', $schoolId)->where('x.academic_year_id', $academicYearId)
             ->when($status !== null, static fn ($w) => $w->where('x.status', $status))
+            ->when(($place['branch_id'] ?? null) !== null, static fn ($w) => $w->where('e.branch_id', $place['branch_id']))
+            ->when(($place['department_id'] ?? null) !== null, static fn ($w) => $w->where('e.department_id', $place['department_id']))
+            ->when(($place['class_id'] ?? null) !== null, static fn ($w) => $w->where('e.class_id', $place['class_id']))
             ->orderByDesc('x.id')->limit(1000);
         $columns = ['x.id', 'x.status', 'x.reason', 'x.reference', 'x.requested_at', 'x.decided_at', 'x.decision_note', 'x.requested_by',
             'su.name as subject_name', 'st.full_name as student_name', 'ru.name as requested_name', 'du.name as decided_name', 'x.enrollment_id'];
@@ -373,6 +383,19 @@ final class EloquentGradingReadRepository implements GradingReadPort
         'i.title as item_title', 'su.name as subject_name', 's.name as section_name', 'c.name as class_name', 'p.name as plan_name',
         'sb.name as submitted_name', 'ab.name as approved_name', 'g.submitted_by', 'g.approved_by',
     ];
+
+    /**
+     * Rows with an active enrollment of the chosen branch / specialization (side panel filters, 2026-12-04).
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    private function enrolledIn(\Illuminate\Database\Query\Builder $q, string $enrollmentColumn, string $outerColumn, array $filters): \Illuminate\Database\Query\Builder
+    {
+        return $q->whereExists(static fn ($w) => $w->select(DB::raw(1))->from(self::t('enrollment', 'enrollments').' as e')
+            ->whereColumn($enrollmentColumn, $outerColumn)->where('e.status', 1)->whereNull('e.effective_to')
+            ->when(($filters['branch_id'] ?? null) !== null, static fn ($x) => $x->where('e.branch_id', $filters['branch_id']))
+            ->when(($filters['department_id'] ?? null) !== null, static fn ($x) => $x->where('e.department_id', $filters['department_id'])));
+    }
 
     private function sheetQuery(int $schoolId): \Illuminate\Database\Query\Builder
     {

@@ -22312,56 +22312,21 @@ body .sis-admission-sheet-dialog.sis-leave-window.sis-leave-window.sis-leave-win
 }
 
 
-/* «نظام الدرجات» windows (owner's request, 2026-12-04): no vertical scrollbar — the content scrolls smoothly (wheel,
-   keyboard, touch); a horizontal bar stays thin. Chromium needs scrollbar-width auto for the ::-webkit rules. */
-body.sis-grading-windows .sis-registry-sheet,
-body.sis-grading-windows .sis-registry-sheet * {
-    scroll-behavior: smooth;
+/* «نظام الدرجات» windows (owner's request, 2026-12-04): no scrollbar at all — the content scrolls by wheel (eased by
+   grading-chrome `useSmoothWindowScroll`), keyboard and touch. The repeated class outweighs the sheets' own rules. */
+body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-sheet,
+body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-sheet * {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+    scroll-behavior: auto !important;
     overscroll-behavior: contain;
-    scrollbar-width: auto;
-    scrollbar-color: auto;
 }
 
-body.sis-grading-windows .sis-registry-sheet::-webkit-scrollbar:vertical,
-body.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar:vertical {
-    width: 0;
-}
-
-body.sis-grading-windows .sis-registry-sheet::-webkit-scrollbar:horizontal,
-body.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar:horizontal {
-    height: 4px;
-}
-
-body.sis-grading-windows .sis-registry-sheet::-webkit-scrollbar-thumb,
-body.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar-thumb {
-    background: var(--sis-mist);
-    border-radius: 999px;
-}
-
-body.sis-grading-windows .sis-registry-sheet::-webkit-scrollbar-track,
-body.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-@supports not selector(::-webkit-scrollbar) {
-    body.sis-grading-windows .sis-registry-sheet,
-    body.sis-grading-windows .sis-registry-sheet * {
-        scrollbar-width: none;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    body.sis-grading-windows .sis-registry-sheet,
-    body.sis-grading-windows .sis-registry-sheet * {
-        scroll-behavior: auto;
-    }
-}
-
-/* Window trail «السابق / التالي / الرئيسية» — at the start of a «نظام الدرجات» window's buttons. */
-.sis-grading-window-nav {
-    display: inline-flex;
-    gap: 0.375rem;
-    margin-inline-end: auto;
+body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-sheet::-webkit-scrollbar,
+body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 
 /* «تحرير البنود» as a tree: each item with branches has [+] / [−]; branches indent under their item. */
@@ -22431,3 +22396,131 @@ body.sis-grading-windows .sis-registry-sheet *::-webkit-scrollbar-track {
 .sis-grading-fn-syntax {
     font-weight: 700;
 }
+
+/* «التصفية» — the side panel of «نظام الدرجات» (owner's request, 2026-12-04): coloured filter buttons by group. */
+.sis-grading-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.5rem;
+    border: 1px solid var(--sis-mist);
+    border-radius: var(--sis-surface-radius);
+    background: #ffffff;
+    max-height: 32rem;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+
+.sis-grading-panel::-webkit-scrollbar {
+    display: none;
+}
+
+.sis-grading-panel__group {
+    --chip: var(--sis-steel);
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+}
+
+.sis-grading-panel__group[data-tone='education'] { --chip: var(--sis-admission-status-0); }
+.sis-grading-panel__group[data-tone='growth'] { --chip: var(--sis-admission-status-6); }
+.sis-grading-panel__group[data-tone='sky'] { --chip: #2a6f97; }
+.sis-grading-panel__group[data-tone='amber'] { --chip: var(--sis-admission-status-5); }
+.sis-grading-panel__group[data-tone='rose'] { --chip: var(--sis-admission-status-1); }
+.sis-grading-panel__group[data-tone='ok'] { --chip: var(--sis-admission-status-4); }
+.sis-grading-panel__group[data-tone='authority'] { --chip: var(--sis-curriculum-chrome); }
+
+.sis-grading-panel__head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding-block-end: 0.25rem;
+    border-block-end: 2px solid var(--chip);
+    font-weight: 700;
+    color: var(--sis-oxford);
+}
+
+.sis-grading-panel__title {
+    flex: 1 1 auto;
+}
+
+.sis-grading-panel__clear {
+    font-size: 0.75rem;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--chip);
+    color: var(--chip);
+    background: #ffffff;
+}
+
+.sis-grading-panel__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3125rem;
+}
+
+.sis-grading-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding: 0.25rem 0.625rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--chip) 55%, transparent);
+    background: color-mix(in srgb, var(--chip) 10%, #ffffff);
+    color: var(--sis-oxford);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.sis-grading-chip:hover,
+.sis-grading-chip:focus-visible {
+    background: color-mix(in srgb, var(--chip) 22%, #ffffff);
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--chip) 30%, transparent);
+    outline: none;
+}
+
+.sis-grading-chip[aria-pressed='true'] {
+    background: var(--chip);
+    border-color: var(--chip);
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.sis-grading-chip__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sis-grading-chip__count {
+    font-size: 0.6875rem;
+    padding: 0 0.3125rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--chip) 18%, #ffffff);
+    color: var(--sis-oxford);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sis-grading-chip { transition: none; }
+}
+
+/* «التنسيق الشرطي»: a mark coloured by its share of the maximum (status palette). */
+.sis-grade-fmt { --fmt: var(--sis-steel); background: color-mix(in srgb, var(--fmt) 20%, #ffffff) !important; color: color-mix(in srgb, var(--fmt) 75%, #000000) !important; border-radius: 0.3125rem; padding-inline: 0.3125rem; }
+.sis-grade-fmt--red { --fmt: var(--sis-admission-status-7); }
+.sis-grade-fmt--orange { --fmt: var(--sis-admission-status-5); }
+.sis-grade-fmt--yellow { --fmt: #e9c46a; }
+.sis-grade-fmt--lime { --fmt: var(--sis-admission-status-3); }
+.sis-grade-fmt--green { --fmt: var(--sis-admission-status-4); }
+.sis-grade-fmt--teal { --fmt: #2a9d8f; }
+.sis-grade-fmt--blue { --fmt: var(--sis-admission-status-0); }
+.sis-grade-fmt--steel { --fmt: var(--sis-steel); }
+.sis-grade-fmt--bold { font-weight: 700; }
+
+.sis-grade-fmt-swatches { display: inline-flex; gap: 0.25rem; }
+.sis-grade-fmt-swatch { width: 1.25rem; height: 1.25rem; border-radius: 999px; border: 2px solid transparent; padding: 0 !important; background: var(--fmt) !important; }
+.sis-grade-fmt-swatch[aria-checked='true'] { border-color: var(--sis-oxford); box-shadow: 0 0 0 2px #ffffff inset; }
+.sis-grade-fmt-preview { display: flex; gap: 0.5rem; }
+.sis-grade-fmt-preview > span { min-width: 2.5rem; text-align: center; padding-block: 0.125rem; }

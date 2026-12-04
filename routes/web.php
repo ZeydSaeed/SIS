@@ -487,6 +487,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/assignments', [\App\Http\Controllers\Grading\GradingPageController::class, 'assignments'])->name('assignments');
         Route::get('/{kind}', [\App\Http\Controllers\Grading\GradingPageController::class, 'decisions'])->where('kind', 'adjustments|exemptions')->name('decisions');
         Route::post('/adjustments', [\App\Http\Controllers\Grading\GradingActionController::class, 'proposeAdjustment'])->name('adjustments.store');
+        Route::post('/format', [\App\Http\Controllers\Grading\GradingActionController::class, 'saveFormat'])->name('format.save');
         Route::post('/adjustments/apply', [\App\Http\Controllers\Grading\GradingActionController::class, 'applyDecisions'])->name('adjustments.apply');
         Route::post('/exemptions', [\App\Http\Controllers\Grading\GradingActionController::class, 'proposeExemption'])->name('exemptions.store');
         Route::post('/{kind}/{id}/decide', [\App\Http\Controllers\Grading\GradingActionController::class, 'decide'])->where('kind', 'adjustments|exemptions')->whereNumber('id')->name('decisions.decide');

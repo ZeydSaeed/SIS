@@ -41,10 +41,12 @@ interface GradingReadPort
     public function transcript(int $schoolId, int $academicYearId, int $enrollmentId): array;
 
     /** @return list<array<string, mixed>> enrollments of the year matching a name / code */
-    public function students(int $schoolId, int $academicYearId, string $search, int $limit): array;
+    /** @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int}  $place */
+    public function students(int $schoolId, int $academicYearId, string $search, int $limit, array $place = []): array;
 
     /** @return list<array<string, mixed>> */
-    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status): array;
+    /** @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int}  $place */
+    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status, array $place = []): array;
 
     /** @return list<array<string, mixed>> */
     public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId): array;
