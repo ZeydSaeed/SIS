@@ -41,6 +41,8 @@ class SchemaHelper
             'leave',
             // EXAMIS 7.3a question bank (2026-10-27, migration `2026_10_27_100000_create_bank_questions_and_versions`).
             'bank',
+            // «نظام الدرجات» (2026-12-01, migration `2026_12_01_200000_create_grading_system`, ADR-026).
+            'grading',
         ];
     }
 

@@ -259,12 +259,16 @@ final class ResultsPageController extends Controller
         ]);
     }
 
+    /** The sheet's ways of showing the marks (2026-12-01). */
+    private const SHEET_VIEWS = ['exam', 'subject', 'all', 'teacher', 'place'];
+
     /**
-     * «النتائج» (owner's request, 2026-11-29): the cyber_security results page in SIS — one section of the year at a
-     * time: a row per student, a column per subject, then the total, %, failed subjects, absences, rank and grade.
-     * Owner's choice: the students and the subjects are read, the marks are not (every mark shows «—»). The sections
-     * come from the year's structure; the subjects from the class's teaching assignments (no teacher is sent); the
-     * names from the section's active enrollments, and only to a user who may view the enrollments.
+     * «النتائج» (owner's request, 2026-11-29): the cyber_security results page in SIS — a row per student, a column
+     * per subject. Since 2026-11-30 the official marks (one term and mark type); since 2026-12-01 five views: one mark
+     * type, one subject across the types, every type, per teacher · subject · section, and per place (branch ·
+     * specialization · class · section), with the term's mark types for the side card. The subjects come from the
+     * class's teaching assignments; teacher names only to who may view the teachers; student names only to who may
+     * view the enrollments.
      */
     public function sheet(
         Request $request,
@@ -292,8 +296,21 @@ final class ResultsPageController extends Controller
         $examId = null;
         $marks = [];
         $canViewGrades = $user->can('viewAny', StudentGradeRecord::class);
+        $canViewTeachers = $user->can('viewTeachers');
+        // How the marks are shown (owner's request, 2026-12-01): one mark type, one subject across the types, every
+        // type, per teacher · subject · section, or per place (branch · specialization · class · section).
+        $view = in_array($request->query('view'), self::SHEET_VIEWS, true) ? (string) $request->query('view') : 'exam';
+        $subjectId = null;
+        $typeCounts = [];
+        $summary = [];
+        $placeStudents = [];
+        $teaching = [];
+        $branches = [];
+        $departments = [];
         if ($academicYearId !== null) {
             $options = $enrollmentReads->listFilterOptions($schoolId, $academicYearId);
+            $branches = array_map(static fn (array $b): array => ['id' => $b['id'], 'name' => $b['name']], $options['branches'] ?? []);
+            $departments = array_map(static fn (array $d): array => ['id' => $d['id'], 'branch_id' => $d['branch_id'], 'name' => $d['name']], $options['departments'] ?? []);
             $classes = $options['classes'] ?? [];
             usort($classes, static fn (array $a, array $b): int => [$a['grade_level_id'] ?? 0, $a['id']] <=> [$b['grade_level_id'] ?? 0, $b['id']]);
             $sectionsByClass = [];
@@ -326,10 +343,28 @@ final class ResultsPageController extends Controller
                 $sectionId = $place['section_id'];
 
                 $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
+                $teacherNames = [];
+                foreach ($result->teachers as $teacher) {
+                    $teacherNames[$teacher['id']] = $teacher['full_name'];
+                }
                 foreach ($result->assignmentsByTeacher as $rows) {
                     foreach ($rows as $row) {
                         if ($row['class_id'] === $place['class_id'] && ($row['section_id'] === null || $row['section_id'] === $sectionId)) {
                             $subjects[$row['subject_id']] = ['id' => $row['subject_id'], 'name' => $row['subject_name']];
+                        }
+                        // «حسب المدرس»: the main teacher (role 1) of each subject per section — an assignment without a
+                        // section covers every section of its class; names only to who may view the teachers.
+                        if ($canViewTeachers && $row['role'] === 1 && $row['class_id'] !== null) {
+                            foreach ($row['section_id'] !== null ? [$row['section_id']] : array_column($sectionsByClass[$row['class_id']] ?? [], 'id') as $own) {
+                                $teaching[] = [
+                                    'teacher_id' => $row['teacher_id'],
+                                    'teacher_name' => $teacherNames[$row['teacher_id']] ?? '—',
+                                    'subject_id' => $row['subject_id'],
+                                    'subject_name' => $row['subject_name'],
+                                    'class_id' => $row['class_id'],
+                                    'section_id' => $own,
+                                ];
+                            }
                         }
                     }
                 }
@@ -358,24 +393,52 @@ final class ResultsPageController extends Controller
                     $termIds = array_column($terms, 'id');
                     $typeIds = array_column($examTypes, 'id');
                     $requestedTerm = $request->filled('term_id') ? (int) $request->query('term_id') : null;
-                    $requestedType = $request->filled('exam_type_id') ? (int) $request->query('exam_type_id') : null;
                     $termId = in_array($requestedTerm, $termIds, true) ? $requestedTerm : ($termIds[0] ?? null);
-                    $examTypeId = in_array($requestedType, $typeIds, true) ? $requestedType : ($typeIds[0] ?? null);
-                    $examId = $termId !== null && $examTypeId !== null
-                        ? $marksRead->examFor($schoolId, $academicYearId, $termId, $examTypeId)
-                        : null;
-                    if ($examId !== null) {
-                        foreach ($marksRead->marks($schoolId, $academicYearId, $examId, $sectionId) as $row) {
+                    $typeCounts = $termId !== null ? $marksRead->typeCounts($schoolId, $academicYearId, $termId) : [];
+                    // exam_type_id=0 is «كل الامتحانات»; without one, the first mark type that holds marks.
+                    $requestedType = $request->filled('exam_type_id') ? (int) $request->query('exam_type_id') : null;
+                    if ($requestedType === 0) {
+                        $examTypeId = null;
+                    } elseif (in_array($requestedType, $typeIds, true)) {
+                        $examTypeId = $requestedType;
+                    } else {
+                        $examTypeId = null;
+                        foreach ($typeIds as $id) {
+                            if (($typeCounts[$id] ?? 0) > 0) {
+                                $examTypeId = $id;
+                                break;
+                            }
+                        }
+                        $examTypeId ??= $typeIds[0] ?? null;
+                    }
+                    if ($view === 'exam' && $examTypeId === null) {
+                        $view = 'all';
+                    }
+                    $examIds = [];
+                    foreach ($termId !== null ? ($examTypeId !== null ? [$examTypeId] : $typeIds) : [] as $id) {
+                        $found = $marksRead->examFor($schoolId, $academicYearId, $termId, $id);
+                        if ($found !== null) {
+                            $examIds[$id] = $found;
+                        }
+                    }
+                    $examId = $examTypeId !== null ? ($examIds[$examTypeId] ?? null) : null;
+                    if (in_array($view, ['teacher', 'place'], true)) {
+                        $summary = $marksRead->summary($schoolId, $academicYearId, array_values($examIds));
+                        $placeStudents = $marksRead->placeStudents($schoolId, $academicYearId);
+                    } elseif ($examIds !== []) {
+                        foreach ($marksRead->marks($schoolId, $academicYearId, array_values($examIds), $sectionId) as $row) {
                             $subjects[$row['subject_id']] ??= ['id' => $row['subject_id'], 'name' => $row['subject_name']];
                             $marks[] = $row;
                         }
+                    }
+                    if ($examIds !== []) {
                         $this->securityAudit->record(
                             SecurityEventType::GradeDataAccess,
                             'results.web.sheet',
                             'allowed',
                             $user,
                             'student_grades',
-                            ['academic_year_id' => $academicYearId, 'section_id' => $sectionId, 'exam_id' => $examId],
+                            ['academic_year_id' => $academicYearId, 'section_id' => $sectionId, 'exam_ids' => array_values($examIds), 'view' => $view],
                         );
                     }
                 }
@@ -385,6 +448,10 @@ final class ResultsPageController extends Controller
                 // order (owner's request, 2026-12-01); a subject outside the curriculum goes last, by name.
                 $order = $marksRead->subjectOrder($schoolId, $academicYearId, $place['class_id']);
                 usort($subjects, static fn (array $a, array $b): int => [$order[$a['id']] ?? PHP_INT_MAX, $a['name']] <=> [$order[$b['id']] ?? PHP_INT_MAX, $b['name']]);
+
+                // «حسب المادة»: the chosen subject of the section (the first one by default).
+                $requestedSubject = $request->filled('subject_id') ? (int) $request->query('subject_id') : null;
+                $subjectId = in_array($requestedSubject, array_column($subjects, 'id'), true) ? $requestedSubject : ($subjects[0]['id'] ?? null);
             }
         }
 
@@ -402,6 +469,15 @@ final class ResultsPageController extends Controller
             'term_id' => $termId,
             'exam_type_id' => $examTypeId,
             'exam_id' => $examId,
+            'view' => $view,
+            'subject_id' => $subjectId,
+            'type_counts' => array_map(static fn (int $id, int $n): array => ['id' => $id, 'count' => $n], array_keys($typeCounts), array_values($typeCounts)),
+            'summary' => $summary,
+            'place_students' => $placeStudents,
+            'teaching' => $teaching,
+            'branches' => $branches,
+            'departments' => $departments,
+            'can_view_teachers' => $canViewTeachers,
             'marks' => $marks,
             'can_view_grades' => $canViewGrades,
             'can_enter_grades' => $user->can('create', StudentGradeRecord::class),

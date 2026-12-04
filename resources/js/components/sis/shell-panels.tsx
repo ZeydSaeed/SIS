@@ -74,16 +74,21 @@ export function useShellPanels() {
 export function PanelHead({
     panel,
     totalsTitle,
+    calendarTitle,
 }: {
     panel: 'calendar' | 'totals';
     /** The totals card's title when it is not the attendance rate. */
     totalsTitle?: string;
+    /** The calendar card's title when a page puts something else in it («الامتحانات» on the results sheet). */
+    calendarTitle?: string;
 }) {
     const text = t().shellPanels;
     const state = useShellPanels();
     const shown = !state.isHidden(panel);
     const title =
-        panel === 'calendar' ? text.calendar : (totalsTitle ?? text.totals);
+        panel === 'calendar'
+            ? (calendarTitle ?? text.calendar)
+            : (totalsTitle ?? text.totals);
 
     return (
         <div className="sis-panel-head">

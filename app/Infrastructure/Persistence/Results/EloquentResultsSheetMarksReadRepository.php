@@ -39,7 +39,7 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             ->all();
     }
 
-    public function marks(int $schoolId, int $academicYearId, int $examId, int $sectionId): array
+    public function marks(int $schoolId, int $academicYearId, array $examIds, int $sectionId): array
     {
         return DB::table(SchemaHelper::qualified('exams', 'exam_enrollments').' as ee')
             ->join(SchemaHelper::qualified('exams', 'exam_sessions').' as es', 'es.id', '=', 'ee.exam_session_id')
@@ -53,7 +53,7 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             })
             ->leftJoin('users as u', 'u.id', '=', 'g.entered_by')
             ->where('ee.school_id', $schoolId)
-            ->where('ex.id', $examId)
+            ->whereIn('ex.id', $examIds === [] ? [0] : $examIds)
             ->where('ex.academic_year_id', $academicYearId)
             ->where('ex.status', '<>', ExamStatus::Cancelled->value)
             ->where('es.status', '<>', ExamSessionStatus::Cancelled->value)
@@ -61,12 +61,13 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             ->where('en.section_id', $sectionId)
             ->orderBy('es.id')
             ->get([
-                'es.id as session_id', 'es.subject_id', 'sub.name as subject_name', 'es.max_grade', 'es.pass_grade', 'es.status as session_status',
+                'es.id as session_id', 'ex.exam_type_id', 'es.subject_id', 'sub.name as subject_name', 'es.max_grade', 'es.pass_grade', 'es.status as session_status',
                 'ee.id as exam_enrollment_id', 'ee.enrollment_id',
                 'g.id as grade_id', 'g.score', 'g.is_absent', 'g.status as grade_status', 'g.entered_at', 'u.name as entered_by',
             ])
             ->map(static fn (object $r): array => [
                 'session_id' => (int) $r->session_id,
+                'exam_type_id' => (int) $r->exam_type_id,
                 'subject_id' => (int) $r->subject_id,
                 'subject_name' => (string) $r->subject_name,
                 'max_grade' => (int) $r->max_grade,
@@ -318,5 +319,90 @@ final class EloquentResultsSheetMarksReadRepository implements ResultsSheetMarks
             });
 
         return $order;
+    }
+
+    public function typeCounts(int $schoolId, int $academicYearId, int $termId): array
+    {
+        $counts = [];
+        DB::table(SchemaHelper::qualified('exams', 'student_grades').' as g')
+            ->join(SchemaHelper::qualified('exams', 'exam_enrollments').' as ee', 'ee.id', '=', 'g.exam_enrollment_id')
+            ->join(SchemaHelper::qualified('exams', 'exam_sessions').' as es', 'es.id', '=', 'ee.exam_session_id')
+            ->join(SchemaHelper::qualified('exams', 'exams').' as ex', 'ex.id', '=', 'es.exam_id')
+            ->where('g.school_id', $schoolId)
+            ->where('g.academic_year_id', $academicYearId)
+            ->where('g.is_current', true)
+            ->where('ex.term_id', $termId)
+            ->where('ex.status', '<>', ExamStatus::Cancelled->value)
+            ->groupBy('ex.exam_type_id')
+            ->get(['ex.exam_type_id', DB::raw('count(*) as n')])
+            ->each(static function (object $r) use (&$counts): void {
+                $counts[(int) $r->exam_type_id] = (int) $r->n;
+            });
+
+        return $counts;
+    }
+
+    public function summary(int $schoolId, int $academicYearId, array $examIds): array
+    {
+        if ($examIds === []) {
+            return [];
+        }
+
+        return DB::table(SchemaHelper::qualified('exams', 'student_grades').' as g')
+            ->join(SchemaHelper::qualified('exams', 'exam_enrollments').' as ee', 'ee.id', '=', 'g.exam_enrollment_id')
+            ->join(SchemaHelper::qualified('exams', 'exam_sessions').' as es', 'es.id', '=', 'ee.exam_session_id')
+            ->join(SchemaHelper::qualified('exams', 'exams').' as ex', 'ex.id', '=', 'es.exam_id')
+            ->join(SchemaHelper::qualified('enrollment', 'enrollments').' as en', 'en.id', '=', 'ee.enrollment_id')
+            ->join(SchemaHelper::qualified('curriculum', 'subjects').' as sub', 'sub.id', '=', 'es.subject_id')
+            ->where('g.school_id', $schoolId)
+            ->where('g.academic_year_id', $academicYearId)
+            ->where('g.is_current', true)
+            ->whereIn('ex.id', $examIds)
+            ->where('es.status', '<>', ExamSessionStatus::Cancelled->value)
+            ->whereIn('ee.status', $this->activeSeats())
+            ->where('en.status', EnrollmentStatus::ACTIVE)
+            ->groupBy('ex.exam_type_id', 'en.branch_id', 'en.department_id', 'en.class_id', 'en.section_id', 'es.subject_id', 'sub.name')
+            ->get([
+                'ex.exam_type_id', 'en.branch_id', 'en.department_id', 'en.class_id', 'en.section_id', 'es.subject_id', 'sub.name as subject_name',
+                DB::raw('count(*) filter (where not g.is_absent) as entered'),
+                DB::raw('count(*) filter (where g.is_absent) as absent'),
+                DB::raw('count(*) filter (where not g.is_absent and g.score >= es.pass_grade) as passed'),
+                DB::raw('coalesce(sum(g.score * 100.0 / nullif(es.max_grade, 0)) filter (where not g.is_absent), 0) as percent_sum'),
+            ])
+            ->map(static fn (object $r): array => [
+                'exam_type_id' => (int) $r->exam_type_id,
+                'branch_id' => $r->branch_id !== null ? (int) $r->branch_id : null,
+                'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
+                'class_id' => (int) $r->class_id,
+                'section_id' => (int) $r->section_id,
+                'subject_id' => (int) $r->subject_id,
+                'subject_name' => (string) $r->subject_name,
+                'entered' => (int) $r->entered,
+                'absent' => (int) $r->absent,
+                'passed' => (int) $r->passed,
+                'percent_sum' => round((float) $r->percent_sum, 2),
+            ])
+            ->all();
+    }
+
+    public function placeStudents(int $schoolId, int $academicYearId): array
+    {
+        return DB::table(SchemaHelper::qualified('enrollment', 'enrollments'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->where('status', EnrollmentStatus::ACTIVE)
+            ->whereNotNull('section_id')
+            ->groupBy('branch_id', 'department_id', 'class_id', 'section_id')
+            ->orderBy('class_id')
+            ->orderBy('section_id')
+            ->get(['branch_id', 'department_id', 'class_id', 'section_id', DB::raw('count(*) as students')])
+            ->map(static fn (object $r): array => [
+                'branch_id' => $r->branch_id !== null ? (int) $r->branch_id : null,
+                'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
+                'class_id' => (int) $r->class_id,
+                'section_id' => (int) $r->section_id,
+                'students' => (int) $r->students,
+            ])
+            ->all();
     }
 }

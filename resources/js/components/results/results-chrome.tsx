@@ -20,7 +20,7 @@ import {
     X,
     type LucideIcon,
 } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import {
     orderedGroups,
     selectionGroup,
@@ -271,10 +271,13 @@ export function ResultsPage({
     title,
     current,
     children,
+    calendar,
 }: {
     title: string;
     current: ResultsSection;
     children: ReactNode;
+    /** In place of the side calendar (the sheet's «الامتحانات», 2026-12-01). */
+    calendar?: { title: string; content: ReactNode };
 }) {
     const shell = usePage<{ resultsShell?: ResultsShell | null }>().props
         .resultsShell;
@@ -314,6 +317,7 @@ export function ResultsPage({
                                         onGo={goToDate}
                                         rows={resultsRows(shell.totals)}
                                         totalsTitle={t().results.shell.summary}
+                                        calendar={calendar}
                                     />
                                 )}
                             </aside>
@@ -516,4 +520,50 @@ export function useResultsEditRibbon(
         return [...orderedGroups(pageGroups), zoomGroup(zoom), sections];
     }, [current, pageGroups, zoom]);
     useRegisterPageRibbon("edit", groups);
+}
+
+/**
+ * The stored settings of a «النتائج» page (owner's request, 2026-12-01: «احفظها») — per school and academic year,
+ * read from the shared `resultsSettings` prop and saved on every change (results.finalize; each version kept). A save
+ * is sent only when the settings differ from the last stored ones, so reloading after a save never loops.
+ */
+export function useStoredResultsSettings(page: string) {
+    const stored =
+        usePage<{
+            resultsSettings?: {
+                settings: Record<string, unknown>;
+                version: number;
+            } | null;
+        }>().props.resultsSettings ?? null;
+    const last = useRef(JSON.stringify(stored?.settings ?? null));
+    const version = useRef<number | null>(stored?.version ?? null);
+    version.current = stored?.version ?? version.current;
+
+    const save = (settings: Record<string, unknown>) => {
+        const body = JSON.stringify(settings);
+        if (body === last.current) {
+            return;
+        }
+        last.current = body;
+        router.post(
+            `/results/settings/${page}`,
+            { settings: settings as never, version: version.current },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                only: ["resultsSettings", "flash"],
+                headers: {
+                    "X-Idempotency-Key":
+                        typeof crypto !== "undefined" && "randomUUID" in crypto
+                            ? `results-settings-${crypto.randomUUID()}`
+                            : `results-settings-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                },
+                onError: () => {
+                    last.current = "";
+                },
+            },
+        );
+    };
+
+    return { stored: stored?.settings ?? null, save };
 }

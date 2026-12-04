@@ -17,13 +17,15 @@ interface ResultsSheetMarksReadRepositoryInterface
     public function exams(int $schoolId, int $academicYearId, int $sectionId): array;
 
     /**
-     * The exam's non-cancelled sessions with an active seat of the section, each seat with its current mark.
+     * The exams' non-cancelled sessions with an active seat of the section, each seat with its current mark and its
+     * exam's mark type (2026-12-01: the sheet shows one mark type, one subject across the types, or all of them).
      *
-     * @return list<array{session_id: int, subject_id: int, subject_name: string, max_grade: int, pass_grade: int, session_status: int,
-     *     exam_enrollment_id: int, enrollment_id: int, grade_id: ?int, score: ?string, is_absent: bool, grade_status: ?int,
-     *     entered_at: ?string, entered_by: ?string}>
+     * @param  list<int>  $examIds
+     * @return list<array{session_id: int, exam_type_id: int, subject_id: int, subject_name: string, max_grade: int, pass_grade: int,
+     *     session_status: int, exam_enrollment_id: int, enrollment_id: int, grade_id: ?int, score: ?string, is_absent: bool,
+     *     grade_status: ?int, entered_at: ?string, entered_by: ?string}>
      */
-    public function marks(int $schoolId, int $academicYearId, int $examId, int $sectionId): array;
+    public function marks(int $schoolId, int $academicYearId, array $examIds, int $sectionId): array;
 
     /**
      * Every version of the seat's mark (current, corrected, voided), oldest first, with who entered it; the
@@ -77,4 +79,28 @@ interface ResultsSheetMarksReadRepositoryInterface
      * @return array<int, int> subject id => position
      */
     public function subjectOrder(int $schoolId, int $academicYearId, int $classId): array;
+
+    /**
+     * The current official marks of the term per mark type (the side card «الامتحانات», 2026-12-01).
+     *
+     * @return array<int, int> exam type id => marks
+     */
+    public function typeCounts(int $schoolId, int $academicYearId, int $termId): array;
+
+    /**
+     * The exams' current marks summed per mark type, place (branch, specialization, class, section) and subject — the
+     * sheet's «حسب المدرس» and «حسب المكان» views (2026-12-01). Pass = score at or above the session's pass mark.
+     *
+     * @param  list<int>  $examIds
+     * @return list<array{exam_type_id: int, branch_id: ?int, department_id: ?int, class_id: int, section_id: int, subject_id: int,
+     *     subject_name: string, entered: int, absent: int, passed: int, percent_sum: float}>
+     */
+    public function summary(int $schoolId, int $academicYearId, array $examIds): array;
+
+    /**
+     * The year's active students per place (branch, specialization, class, section).
+     *
+     * @return list<array{branch_id: ?int, department_id: ?int, class_id: int, section_id: int, students: int}>
+     */
+    public function placeStudents(int $schoolId, int $academicYearId): array;
 }

@@ -161,11 +161,6 @@ export default function ResultsStudentView() {
                     reset: v.reset,
                 }}
                 messages={[
-                    {
-                        key: "results-student-view-note",
-                        text: t().results.settingsTable.notStored,
-                        tone: "info",
-                    },
                 ]}
             />
         </AppLayout>

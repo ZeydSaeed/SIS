@@ -261,4 +261,50 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
                 ->where('subjects.1.id', $second)
                 ->where('subjects.2.id', $g['subject_id']));
     }
+
+    #[Test]
+    public function the_sheet_shows_a_subject_across_the_mark_types_and_the_sums_per_teacher_and_place(): void
+    {
+        ['graph' => $g, 'section_id' => $sectionId] = $this->sheetGraph();
+        $this->actingAsSheetManager($g['school_id']);
+        $tt = $this->termAndType($g);
+        $second = (int) DB::table(SchemaHelper::qualified('exams', 'exam_types'))->insertGetId([
+            'school_id' => $g['school_id'], 'code' => 'M2'.substr(uniqid(), -4), 'name' => 'Month 2', 'weight_percentage' => 50,
+        ]);
+        foreach ([[$tt['exam_type_id'], 80], [$second, 40]] as [$typeId, $score]) {
+            $this->withHeader('X-Idempotency-Key', (string) Str::uuid())
+                ->post('/results/sheet/marks', $this->direct($g, $g['subject_id'], $score, ['term_id' => $tt['term_id'], 'exam_type_id' => $typeId]))
+                ->assertRedirect();
+        }
+        $base = '/results/sheet?section_id='.$sectionId.'&term_id='.$tt['term_id'];
+
+        // The side card: each mark type with its marks; «كل الامتحانات» (0) on «حسب الامتحان» shows every type.
+        $this->get($base.'&exam_type_id=0')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('view', 'all')
+                ->where('exam_type_id', null)
+                ->has('marks', 2)
+                ->where('type_counts', fn ($counts) => collect($counts)->pluck('count', 'id')->all() === [$tt['exam_type_id'] => 1, $second => 1]
+                    || collect($counts)->pluck('count', 'id')->sortKeys()->all() === collect([$tt['exam_type_id'] => 1, $second => 1])->sortKeys()->all()));
+
+        // «حسب المادة»: one subject, its marks in both types.
+        $this->get($base.'&exam_type_id=0&view=subject&subject_id='.$g['subject_id'])
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('view', 'subject')
+                ->where('subject_id', $g['subject_id'])
+                ->has('marks', 2));
+
+        // «حسب الفرع والصف والشعبة»: the sums per type (one mark each: 80 passes, 40 fails at the pass mark 50).
+        $this->get($base.'&exam_type_id=0&view=place')
+            ->assertSuccessful()
+            ->assertInertia(fn ($page) => $page
+                ->where('view', 'place')
+                ->where('marks', [])
+                ->has('summary', 2)
+                ->has('place_students', 1)
+                ->where('place_students.0.students', 1)
+                ->where('summary', fn ($rows) => collect($rows)->sum('entered') === 2 && collect($rows)->sum('passed') === 1));
+    }
 }

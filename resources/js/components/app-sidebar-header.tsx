@@ -397,7 +397,7 @@ export function AppSidebarHeader({
     const isCurriculumPage =
         currentPath === '/curriculum' || currentPath.startsWith('/curriculum/');
     // «النتائج» (2026-11-28): the same Word tabs as «المناهج» (owner's request).
-    const hasWordTabs = ['/curriculum', '/students', '/admission', '/enrollments', '/organization', '/teachers', '/timetable', '/attendance', '/leave', '/results'].some(
+    const hasWordTabs = ['/curriculum', '/students', '/admission', '/enrollments', '/organization', '/teachers', '/timetable', '/attendance', '/leave', '/results', '/exams'].some(
         (base) => currentPath === base || currentPath.startsWith(`${base}/`),
     );
 
@@ -414,6 +414,8 @@ export function AppSidebarHeader({
         '/attendance',
         // «النتائج» (owner's request, 2026-11-30): every window centred and fully visible, as on «الحضور».
         '/results',
+        // «نظام الدرجات» (2026-12-04): the same centred windows.
+        '/exams',
     ].some(
         (base) => currentPath === base || currentPath.startsWith(`${base}/`),
     );

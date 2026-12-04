@@ -22,8 +22,8 @@ import {
     BankStatusBadge,
     formatInstant,
 } from '@/components/bank/question-status';
-import { EditRibbon } from '@/components/exams/edit-ribbon';
-import { idempotencyKey } from '@/components/exams/exam-forms';
+import { EditRibbon } from '@/components/sis/edit-ribbon';
+import { newKey as idempotencyKey } from '@/components/attendance/attendance-ui';
 import { fill } from '@/components/results/active-publications';
 import { ConfirmDialog } from '@/components/sis/confirm-dialog';
 import { PageHeader } from '@/components/sis/page-header';

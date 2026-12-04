@@ -746,8 +746,9 @@ export function TitleBarRibbon({
     // «الحضور»: the same coloured command icons and ribbon look as «الغرف الدراسية».
     const isAttendancePage =
         path === '/attendance' || path.startsWith('/attendance/');
+    // «نظام الدرجات» (/exams, owner's request 2026-12-04): the «المعلمين» ribbon look — separators between groups.
     const isTeachersPage =
-        path === '/teachers' || path.startsWith('/teachers/');
+        path === '/teachers' || path.startsWith('/teachers/') || path === '/exams' || path.startsWith('/exams/');
     // «النتائج» pages take the «المناهج» ribbon surface (owner's request, 2026-11-28): styling only.
     const isResultsPage = path === '/results' || path.startsWith('/results/');
     // Pages may own any chrome tab via registration (SSOT). home/edit/add merge with

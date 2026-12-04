@@ -159,11 +159,6 @@ export default function ResultsCardSettings() {
                     reset: c.reset,
                 }}
                 messages={[
-                    {
-                        key: "results-card-note",
-                        text: t().results.settingsTable.notStored,
-                        tone: "info",
-                    },
                 ]}
             />
         </AppLayout>

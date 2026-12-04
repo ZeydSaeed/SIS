@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Application\Grading\Contracts;
+
+/** Read models of the «نظام الدرجات» pages (server-side filters, no SELECT *, school-scoped; RLS applies). */
+interface GradingReadPort
+{
+    /** Whether the grading migration (2026_12_01_200000) is applied on this database. */
+    public function ready(): bool;
+
+    /** @return array<string, mixed> counts for the dashboard and the side panel */
+    public function dashboard(int $schoolId, int $academicYearId): array;
+
+    /** @return array{sections: list<array<string, mixed>>, subjects: list<array<string, mixed>>, classes: list<array<string, mixed>>, departments: list<array<string, mixed>>, branches: list<array<string, mixed>>} */
+    public function lookups(int $schoolId, int $academicYearId): array;
+
+    /**
+     * @param  array{status?: ?int, section_id?: ?int, subject_id?: ?int}  $filters
+     * @return list<array<string, mixed>>
+     */
+    public function sheets(int $schoolId, int $academicYearId, array $filters): array;
+
+    /** @return array<string, mixed>|null */
+    public function sheet(int $schoolId, int $sheetId): ?array;
+
+    public function sheetIdFor(int $schoolId, int $academicYearId, int $itemId, int $subjectId, int $sectionId): ?int;
+
+    /** @return list<array<string, mixed>> */
+    public function sheetEvents(int $schoolId, int $sheetId): array;
+
+    /**
+     * @param  array{section_id?: ?int, subject_id?: ?int, status?: ?int}  $filters
+     * @return list<array<string, mixed>>
+     */
+    public function results(int $schoolId, int $academicYearId, array $filters): array;
+
+    /** @return array<string, mixed>|null */
+    public function result(int $schoolId, int $resultId): ?array;
+
+    /** @return array{student: array<string, mixed>|null, results: list<array<string, mixed>>} */
+    public function transcript(int $schoolId, int $academicYearId, int $enrollmentId): array;
+
+    /** @return list<array<string, mixed>> enrollments of the year matching a name / code */
+    public function students(int $schoolId, int $academicYearId, string $search, int $limit): array;
+
+    /** @return list<array<string, mixed>> */
+    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status): array;
+
+    /** @return list<array<string, mixed>> */
+    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId): array;
+
+    /** @return array<string, list<array<string, mixed>>> */
+    public function reports(int $schoolId, int $academicYearId): array;
+}

@@ -16,4 +16,5 @@ enum ExamAdministrationAction: string
     case CancelEnrollment = 'cancel_enrollment';
     case PresentEnrollment = 'present_enrollment';
     case ManageTypes = 'manage_types';
+    case ManagePlans = 'manage_plans';
 }

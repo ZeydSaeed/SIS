@@ -1,0 +1,563 @@
+import { router } from '@inertiajs/react';
+import {
+    CheckCheck,
+    ClipboardCheck,
+    Eraser,
+    FileUp,
+    History,
+    Lock,
+    LockOpen,
+    PencilLine,
+    Save,
+    Send,
+    SearchCheck,
+    Undo2,
+    UserX,
+    X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import {
+    AttendanceTable,
+    AttendanceWindow,
+    useAttendanceHomeFilters,
+    useAttendanceMessages,
+    useYearFilterSpec,
+    visitWith,
+    type AttendanceColumn,
+} from '@/components/attendance/attendance-chrome';
+import { GradingPage, gradingPost, STATUS_TONE, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
+import { usePageError } from '@/components/sis/page-error-context';
+import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import AppLayout from '@/layouts/app-layout';
+import { t } from '@/i18n';
+import { resolveUiMessage } from '@/lib/resolve-ui-message';
+import type { BreadcrumbItem } from '@/types';
+
+type Column = { id: number; title: string; title_en: string | null; max: string; pass: string | null; required: boolean; component: number | null };
+type Cell = { value: string; finalized: boolean; editable: boolean; grade_id: number | null };
+type Row = { enrollment_id: number; name: string; code: string | null; cells: Record<string, Cell> };
+type SheetEvent = { id: number; action: number; from_status: number | null; to_status: number; note: string | null; affected: number; at: string; actor: string | null };
+type Sheet = {
+    plan: { id: number; name: string; version: number; decimals: number };
+    period: { id: number; title: string; max: string };
+    columns: Column[];
+    rows: Row[];
+    sheet: { id: number; submitted_name: string | null; approved_name: string | null; last_note: string | null } | null;
+    status: number;
+    lock_version: number | null;
+    events: SheetEvent[];
+    steps: string[];
+    can_correct: boolean;
+    stats: { students: number; columns: number; missing: number };
+};
+type Picker = {
+    sections: Array<{ id: number; name: string; class_id: number; class_name: string }>;
+    subjects: Array<{ id: number; name: string; code: string }>;
+    periods: Array<{ id: number; plan_id: number; plan_name: string; title: string; max: string | null; sheet_id: number | null; status: number }>;
+};
+type Props = {
+    yearId: number;
+    filters: { section_id: number | null; subject_id: number | null; item_id: number | null };
+    picker: Picker;
+    sheet: Sheet | null;
+    sheetError: string | null;
+    rowErrors: Array<{ enrollment_id: number; item_id: number; code: string }>;
+};
+
+const key = (enrollmentId: number, itemId: number) => `${enrollmentId}:${itemId}`;
+const ABSENT = ['غ', 'غائب', 'a', 'abs'];
+const EXCUSED = ['م', 'ع', 'مجاز', 'e', 'exc'];
+const DIGITS: Record<string, string> = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '٫': '.', ',': '.' };
+
+/** The same reading rule as the server (MarkParser) — only to flag a cell at once; the server decides. */
+function cellProblem(raw: string, max: string): string | null {
+    const value = raw.trim().replace(/[٠-٩٫,]/g, (c) => DIGITS[c] ?? c);
+    if (value === '' || ABSENT.includes(value.toLowerCase()) || EXCUSED.includes(value.toLowerCase())) {
+        return null;
+    }
+    if (!/^\d{1,4}(\.\d{1,2})?$/.test(value)) {
+        return t().grading.mark_invalid;
+    }
+
+    return Number(value) > Number(max) ? t().grading.mark_above_max : null;
+}
+
+/** «دفتر الدرجات» — one entry period of one subject in one section, typed like a spreadsheet (ADR-026). */
+export default function Gradebook(props: Props) {
+    const breadcrumbs: BreadcrumbItem[] = [
+        { title: t().grading.title, href: '/exams' },
+        { title: t().grading.gradebook.title, href: '/exams/gradebook' },
+    ];
+
+    return (
+        <AppLayout breadcrumbs={breadcrumbs}>
+            <GradebookContent {...props} />
+        </AppLayout>
+    );
+}
+
+function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors }: Props) {
+    const g = t().grading;
+    const gb = g.gradebook;
+    const { showInfo, showError } = usePageError();
+    const [draft, setDraft] = useState<Record<string, string>>({});
+    const [focusCol, setFocusCol] = useState<number | null>(null);
+    const [step, setStep] = useState<string | null>(null);
+    const [stepNote, setStepNote] = useState('');
+    const [showLog, setShowLog] = useState(false);
+    const [correcting, setCorrecting] = useState<{ enrollment: string; item: string; value: string; reason: string } | null>(null);
+
+    // A new sheet (or a reload after saving) starts without unsaved changes.
+    useEffect(() => setDraft({}), [sheet?.period.id, sheet?.lock_version, filters.section_id, filters.subject_id]);
+
+    const serverErrors = useMemo(() => {
+        const out: Record<string, string> = {};
+        rowErrors.forEach((e) => {
+            out[key(e.enrollment_id, e.item_id)] = resolveUiMessage(e.code);
+        });
+
+        return out;
+    }, [rowErrors]);
+
+    const columns = sheet?.columns ?? [];
+    const rows = sheet?.rows ?? [];
+    const valueOf = (row: Row, col: Column): string => draft[key(row.enrollment_id, col.id)] ?? row.cells[String(col.id)]?.value ?? '';
+    const changed = useMemo(
+        () =>
+            rows.flatMap((row) =>
+                columns
+                    .filter((col) => draft[key(row.enrollment_id, col.id)] !== undefined && draft[key(row.enrollment_id, col.id)] !== (row.cells[String(col.id)]?.value ?? ''))
+                    .map((col) => ({ enrollment_id: row.enrollment_id, item_id: col.id, value: draft[key(row.enrollment_id, col.id)] })),
+            ),
+        [draft, rows, columns],
+    );
+    const invalid = changed.filter((c) => {
+        const col = columns.find((x) => x.id === c.item_id);
+
+        return col !== undefined && cellProblem(c.value, col.max) !== null;
+    });
+
+    const setCell = (row: Row, col: Column, value: string) => setDraft((now) => ({ ...now, [key(row.enrollment_id, col.id)]: value }));
+    const focusCell = (r: number, c: number) => {
+        const el = document.querySelector<HTMLInputElement>(`[data-gb-cell="${r}:${c}"]`);
+        el?.focus();
+        el?.select();
+    };
+    const onKey = (event: KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+        const moves: Record<string, [number, number]> = { Enter: [1, 0], ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, 1], ArrowRight: [0, -1] };
+        const move = moves[event.key];
+        if (move) {
+            event.preventDefault();
+            focusCell(r + move[0], c + move[1]);
+        }
+        event.stopPropagation();
+    };
+    // Paste a block copied from Excel: tab-separated columns, one line per student, from this cell on.
+    const onPaste = (event: ClipboardEvent<HTMLInputElement>, r: number, c: number) => {
+        const text = event.clipboardData.getData('text');
+        if (!text.includes('\t') && !text.includes('\n')) {
+            return;
+        }
+        event.preventDefault();
+        const lines = text.replace(/\r/g, '').replace(/\n$/, '').split('\n');
+        setDraft((now) => {
+            const next = { ...now };
+            lines.forEach((line, i) => {
+                line.split('\t').forEach((value, j) => {
+                    const row = rows[r + i];
+                    const col = columns[c + j];
+                    if (row && col && row.cells[String(col.id)]?.editable) {
+                        next[key(row.enrollment_id, col.id)] = value.trim();
+                    }
+                });
+            });
+
+            return next;
+        });
+    };
+
+    const save = () => {
+        if (sheet === null || changed.length === 0) {
+            showInfo(t().results.editing.nothingChanged);
+
+            return;
+        }
+        if (invalid.length > 0) {
+            showError(gb.invalidCells.replace(':count', String(invalid.length)));
+
+            return;
+        }
+        gradingPost('/exams/gradebook/save', {
+            academic_year_id: yearId,
+            section_id: filters.section_id,
+            subject_id: filters.subject_id,
+            item_id: filters.item_id,
+            lock_version: sheet.lock_version,
+            rows: changed,
+        });
+    };
+    const runStep = (name: string, note: string | null) => {
+        if (sheet?.sheet === null || sheet === null) {
+            showInfo(g.sheet.not_editable);
+
+            return;
+        }
+        gradingPost(`/exams/gradebook/sheets/${sheet.sheet.id}/transition`, { action: name, note, lock_version: sheet.lock_version }, { onSuccess: () => setStep(null) });
+    };
+    const askStep = (name: string) => {
+        if (changed.length > 0) {
+            showError(gb.draftChanges);
+
+            return;
+        }
+        if (name === 'return' || name === 'reopen') {
+            setStepNote('');
+            setStep(name);
+
+            return;
+        }
+        runStep(name, null);
+    };
+    const fillAbsent = () => {
+        if (focusCol === null) {
+            showInfo(g.common.chooseFirst);
+
+            return;
+        }
+        const col = columns[focusCol];
+        setDraft((now) => {
+            const next = { ...now };
+            rows.forEach((row) => {
+                if (row.cells[String(col.id)]?.editable && valueOf(row, col) === '') {
+                    next[key(row.enrollment_id, col.id)] = 'غ';
+                }
+            });
+
+            return next;
+        });
+    };
+    const clearColumn = () => {
+        if (focusCol === null) {
+            showInfo(g.common.chooseFirst);
+
+            return;
+        }
+        const col = columns[focusCol];
+        setDraft((now) => {
+            const next = { ...now };
+            rows.forEach((row) => {
+                if (row.cells[String(col.id)]?.editable) {
+                    next[key(row.enrollment_id, col.id)] = '';
+                }
+            });
+
+            return next;
+        });
+    };
+    // Import the file «تصدير Excel» produces (or the same layout): # · name · code · one column per period column.
+    // Cells only fill the draft; nothing is stored until «حفظ الدرجات» (the server checks every value).
+    const importCsv = () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.csv,text/csv';
+        input.onchange = async () => {
+            const file = input.files?.[0];
+            if (!file) {
+                return;
+            }
+            const text = (await file.text()).replace(/^\uFEFF/, '');
+            const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '').slice(1);
+            const split = (line: string) => line.match(/("([^"]|"")*"|[^,]*)(,|$)/g)?.map((x) => x.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"').trim()) ?? [];
+            let filled = 0;
+            setDraft((now) => {
+                const next = { ...now };
+                lines.forEach((line) => {
+                    const cells = split(line);
+                    const row = rows.find((r) => (r.code !== null && r.code === cells[2]) || r.name === cells[1]);
+                    if (!row) {
+                        return;
+                    }
+                    columns.forEach((col, j) => {
+                        const value = cells[3 + j];
+                        if (value !== undefined && row.cells[String(col.id)]?.editable) {
+                            next[key(row.enrollment_id, col.id)] = value;
+                            filled++;
+                        }
+                    });
+                });
+
+                return next;
+            });
+            showInfo(gb.importDone.replace(':count', String(filled)));
+        };
+        input.click();
+    };
+    const validate = () => {
+        let missing = 0;
+        rows.forEach((row) =>
+            columns.forEach((col) => {
+                if (col.required && valueOf(row, col).trim() === '') {
+                    missing++;
+                }
+            }),
+        );
+        if (missing === 0) {
+            showInfo(gb.allComplete);
+        } else {
+            showError(gb.missingList.replace(':count', String(missing)));
+        }
+    };
+
+    const status = sheet?.status ?? 1;
+    const tableColumns: AttendanceColumn<Row>[] = [
+        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
+        { id: 'code', header: g.common.code, kind: 'text', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
+        ...columns.map(
+            (col, c): AttendanceColumn<Row> => ({
+                id: `col-${col.id}`,
+                header: `${col.title} (${col.max})${col.component ? ` · ${g.componentType[col.component]}` : ''}${col.required ? '' : ` · ${gb.optional}`}`,
+                kind: 'plain',
+                cell: (row, r) => {
+                    const cell = row.cells[String(col.id)];
+                    const value = valueOf(row, col);
+                    const k = key(row.enrollment_id, col.id);
+                    const problem = serverErrors[k] ?? (draft[k] !== undefined ? cellProblem(value, col.max) : null);
+
+                    return cell?.editable ? (
+                        <input
+                            className="sis-att-cell-input"
+                            dir="ltr"
+                            inputMode="decimal"
+                            data-gb-cell={`${r}:${c}`}
+                            data-dirty={draft[k] !== undefined && draft[k] !== (cell.value ?? '') ? 'true' : undefined}
+                            aria-invalid={problem !== null ? true : undefined}
+                            aria-label={`${row.name} — ${col.title}`}
+                            title={problem ?? `${col.title}: 0 – ${col.max}`}
+                            value={value}
+                            onFocus={() => setFocusCol(c)}
+                            onChange={(event) => setCell(row, col, event.target.value)}
+                            onKeyDown={(event) => onKey(event, r, c)}
+                            onPaste={(event) => onPaste(event, r, c)}
+                            onClick={(event) => event.stopPropagation()}
+                            onDoubleClick={(event) => event.stopPropagation()}
+                        />
+                    ) : (
+                        <span dir="ltr" title={cell?.finalized ? gb.finalized : undefined}>
+                            {value === '' ? '—' : value}
+                        </span>
+                    );
+                },
+                text: (row) => valueOf(row, col),
+                sort: (row) => {
+                    const v = Number(valueOf(row, col));
+
+                    return Number.isNaN(v) ? -1 : v;
+                },
+            }),
+        ),
+    ];
+
+    const stepIcons: Record<string, PageRibbonCommand['icon']> = { submit: Send, take: ClipboardCheck, approve: CheckCheck, return: Undo2, lock: Lock, reopen: LockOpen };
+    const stepTones: Record<string, PageRibbonCommand['iconTone']> = { submit: 'education', take: 'amber', approve: 'ok', return: 'warning', lock: 'steel', reopen: 'rose' };
+    const edit = useMemo(
+        (): PageRibbonGroup[] =>
+            sheet === null
+                ? []
+                : [
+                      {
+                          id: 'grading-gradebook-actions',
+                          label: g.common.actions,
+                          commands: [
+                              { id: 'gb-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: changed.length || undefined, disabled: changed.length === 0, onSelect: save },
+                              { id: 'gb-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: changed.length === 0, onSelect: () => setDraft({}) },
+                              { id: 'gb-log', label: gb.log, icon: History, iconTone: 'steel', count: sheet.events.length || undefined, onSelect: () => setShowLog(true) },
+                              ...(sheet.can_correct
+                                  ? [{ id: 'gb-correct', label: gb.correct, icon: PencilLine, iconTone: 'rose' as const, onSelect: () => setCorrecting({ enrollment: '', item: String(columns[0]?.id ?? ''), value: '', reason: '' }) }]
+                                  : []),
+                          ],
+                      },
+                      {
+                          id: 'grading-gradebook-steps',
+                          label: `${g.common.status}: ${g.sheetStatus[status]}`,
+                          commands: sheet.steps.map((name) => ({
+                              id: `gb-step-${name}`,
+                              label: g.steps[name],
+                              icon: stepIcons[name] ?? Send,
+                              iconTone: stepTones[name] ?? 'sky',
+                              disabled: sheet.sheet === null,
+                              onSelect: () => askStep(name),
+                          })),
+                      },
+                  ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [sheet, changed.length, status, focusCol, draft],
+    );
+    useGradingRibbon('gradebook', {
+        edit,
+        tools:
+            sheet === null
+                ? []
+                : [
+                      { id: 'gb-validate', label: gb.validate, icon: SearchCheck, iconTone: 'amber', onSelect: validate },
+                      { id: 'gb-import', label: gb.importCsv, icon: FileUp, iconTone: 'education', title: gb.importHelp, disabled: status !== 1, onSelect: importCsv },
+                      { id: 'gb-fill-absent', label: gb.fillAbsent, icon: UserX, iconTone: 'warning', disabled: status !== 1, onSelect: fillAbsent },
+                      { id: 'gb-clear-col', label: gb.clearColumn, icon: Eraser, iconTone: 'danger', disabled: status !== 1, onSelect: clearColumn },
+                  ],
+        exportUrl:
+            sheet === null
+                ? null
+                : `/exams/gradebook/export?academic_year_id=${yearId}&section_id=${filters.section_id}&subject_id=${filters.subject_id}&item_id=${filters.item_id}`,
+    });
+
+    const go = (next: Partial<Props['filters']>) => visitWith('/exams/gradebook', { academic_year_id: yearId, ...filters, ...next });
+    const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/gradebook', { academic_year_id: year }));
+    useAttendanceHomeFilters(
+        [
+            yearSpec,
+            {
+                key: 'section',
+                type: 'single',
+                label: g.common.section,
+                value: filters.section_id === null ? '' : String(filters.section_id),
+                options: picker.sections.map((s) => ({ value: String(s.id), label: `${s.class_name} — ${s.name}` })),
+                onChange: (v: string) => go({ section_id: v === '' ? null : Number(v), item_id: null }),
+            },
+            {
+                key: 'subject',
+                type: 'single',
+                label: g.common.subject,
+                value: filters.subject_id === null ? '' : String(filters.subject_id),
+                options: picker.subjects.map((s) => ({ value: String(s.id), label: s.name })),
+                onChange: (v: string) => go({ subject_id: v === '' ? null : Number(v), item_id: null }),
+            },
+            {
+                key: 'period',
+                type: 'single',
+                label: g.common.period,
+                value: filters.item_id === null ? '' : String(filters.item_id),
+                options: picker.periods.map((p) => ({ value: String(p.id), label: `${p.title} — ${g.sheetStatus[p.status]}` })),
+                onChange: (v: string) => go({ item_id: v === '' ? null : Number(v) }),
+            },
+        ],
+        null,
+        [yearId, filters, picker, yearSpec.options.length],
+    );
+    useAttendanceMessages(
+        sheetError !== null
+            ? [{ key: `gb-error-${sheetError}`, text: resolveUiMessage(sheetError), tone: 'error' }]
+            : sheet === null
+              ? [
+                    {
+                        key: filters.section_id && filters.subject_id && picker.periods.length === 0 ? 'gb-no-periods' : 'gb-pick',
+                        text: filters.section_id && filters.subject_id && picker.periods.length === 0 ? gb.noPeriods : gb.pick,
+                        tone: 'info',
+                    },
+                ]
+              : status !== 1
+                ? [{ key: `gb-readonly-${status}`, text: gb.readOnly, tone: 'info' }]
+                : [{ key: 'gb-notation', text: `${gb.notation}\n${gb.keyboard}\n${gb.pasteHelp}`, tone: 'info' }],
+        g.gradebook.title,
+    );
+
+    const title = sheet === null ? gb.title : `${gb.title} — ${sheet.period.title} · ${g.sheetStatus[status]}`;
+    const logColumns: AttendanceColumn<SheetEvent>[] = [
+        { id: 'at', header: g.common.at, kind: 'text', cell: (e) => <span dir="ltr">{e.at.slice(0, 16)}</span>, text: (e) => e.at },
+        { id: 'action', header: g.common.actions, kind: 'status', tone: (e) => STATUS_TONE[e.to_status] ?? 0, cell: (e) => g.sheetAction[e.action] },
+        { id: 'to', header: g.common.status, kind: 'text', cell: (e) => g.sheetStatus[e.to_status] },
+        { id: 'affected', header: '#', kind: 'num', cell: (e) => <span dir="ltr">{e.affected}</span> },
+        { id: 'actor', header: g.common.by, kind: 'text', cell: (e) => e.actor ?? '—' },
+        { id: 'note', header: g.common.note, kind: 'text', cell: (e) => e.note ?? '—' },
+    ];
+
+    return (
+        <GradingPage title={title} current="gradebook">
+            {sheet !== null ? (
+                <AttendanceTable
+                    caption={`${sheet.period.title} — ${sheet.plan.name} (v${sheet.plan.version}) · ${gb.students}: ${sheet.stats.students} · ${gb.missing}: ${sheet.stats.missing}`}
+                    storageKey={`grading-gradebook-${sheet.period.id}`}
+                    rows={rows}
+                    rowKey={(row) => row.enrollment_id}
+                    columns={tableColumns}
+                    emptyText={g.common.noData}
+                    fit={false}
+                    pageSize={500}
+                />
+            ) : null}
+
+            {step !== null ? (
+                <AttendanceWindow
+                    title={g.steps[step]}
+                    confirmLabel={g.steps[step]}
+                    confirmDisabled={stepNote.trim() === ''}
+                    onConfirm={() => runStep(step, stepNote.trim())}
+                    onClose={() => setStep(null)}
+                    sections={[{ id: 'gb-step-note', title: gb.stepNote, content: <RegistryTextField label={gb.stepNote} editing value={stepNote} onChange={setStepNote} required /> }]}
+                />
+            ) : null}
+
+            {showLog && sheet !== null ? (
+                <AttendanceWindow
+                    title={gb.log}
+                    wide
+                    onClose={() => setShowLog(false)}
+                    sections={[
+                        {
+                            id: 'gb-log',
+                            title: gb.log,
+                            plain: true,
+                            content: <AttendanceTable caption={gb.log} storageKey="grading-gradebook-log" rows={sheet.events} rowKey={(e) => e.id} columns={logColumns} emptyText={g.common.noData} fit={false} pageSize={50} />,
+                        },
+                    ]}
+                />
+            ) : null}
+
+            {correcting !== null && sheet !== null && sheet.sheet !== null ? (
+                <AttendanceWindow
+                    title={gb.correctTitle}
+                    columns={2}
+                    confirmLabel={g.common.save}
+                    confirmDisabled={correcting.enrollment === '' || correcting.value.trim() === '' || correcting.reason.trim() === ''}
+                    onConfirm={() =>
+                        gradingPost(
+                            `/exams/gradebook/sheets/${sheet.sheet?.id}/correct`,
+                            { enrollment_id: Number(correcting.enrollment), item_id: Number(correcting.item), value: correcting.value.trim(), reason: correcting.reason.trim() },
+                            { onSuccess: () => setCorrecting(null) },
+                        )
+                    }
+                    onClose={() => setCorrecting(null)}
+                    sections={[
+                        {
+                            id: 'gb-correct',
+                            title: gb.correct,
+                            content: (
+                                <>
+                                    <RegistryListField
+                                        label={g.common.student}
+                                        editing
+                                        required
+                                        value={correcting.enrollment}
+                                        display={rows.find((r) => String(r.enrollment_id) === correcting.enrollment)?.name ?? '—'}
+                                        options={rows.map((r) => ({ value: String(r.enrollment_id), label: r.name }))}
+                                        onChange={(v) => setCorrecting({ ...correcting, enrollment: v })}
+                                    />
+                                    <RegistryListField
+                                        label={g.common.period}
+                                        editing
+                                        required
+                                        value={correcting.item}
+                                        display={columns.find((c) => String(c.id) === correcting.item)?.title ?? '—'}
+                                        options={columns.map((c) => ({ value: String(c.id), label: `${c.title} (${c.max})` }))}
+                                        onChange={(v) => setCorrecting({ ...correcting, item: v })}
+                                    />
+                                    <RegistryTextField label={gb.newValue} editing dir="ltr" required value={correcting.value} onChange={(v) => setCorrecting({ ...correcting, value: v })} />
+                                    <RegistryTextField label={g.common.reason} editing required value={correcting.reason} onChange={(v) => setCorrecting({ ...correcting, reason: v })} />
+                                </>
+                            ),
+                        },
+                    ]}
+                />
+            ) : null}
+        </GradingPage>
+    );
+}

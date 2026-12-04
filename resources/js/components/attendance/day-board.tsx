@@ -21,7 +21,7 @@ import {
     UserRound,
     type LucideIcon,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { visitWith } from '@/components/attendance/attendance-chrome';
 import {
     RECORD_STATUSES,
@@ -253,6 +253,7 @@ export function DaySideFrame({
     onGo,
     rows,
     totalsTitle,
+    calendar,
 }: {
     date: string;
     today: string;
@@ -260,6 +261,8 @@ export function DaySideFrame({
     onGo: (date: string) => void;
     rows: DayTotalRow[];
     totalsTitle?: string;
+    /** In place of the month calendar, same card and fold (the results sheet's «الامتحانات», 2026-12-01). */
+    calendar?: { title: string; content: ReactNode };
 }) {
     const panels = useShellPanels();
     const showCalendar = !panels.isHidden('calendar');
@@ -306,14 +309,18 @@ export function DaySideFrame({
                 </button>
             </div>
 
-            <PanelHead panel="calendar" />
+            <PanelHead panel="calendar" calendarTitle={calendar?.title} />
             {showCalendar ? (
-                <MiniCalendar
-                    key={date.slice(0, 7)}
-                    date={date}
-                    today={today}
-                    onPick={go}
-                />
+                calendar ? (
+                    calendar.content
+                ) : (
+                    <MiniCalendar
+                        key={date.slice(0, 7)}
+                        date={date}
+                        today={today}
+                        onPick={go}
+                    />
+                )
             ) : null}
 
             <PanelHead panel="totals" totalsTitle={totalsTitle} />

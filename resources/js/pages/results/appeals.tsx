@@ -224,11 +224,6 @@ export default function ResultsAppeals() {
                     reset: a.reset,
                 }}
                 messages={[
-                    {
-                        key: "results-appeals-note",
-                        text: t().results.settingsTable.notStored,
-                        tone: "info",
-                    },
                 ]}
             />
         </AppLayout>

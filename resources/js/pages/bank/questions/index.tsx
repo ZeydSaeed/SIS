@@ -13,7 +13,7 @@ import {
     type BankStatus,
 } from '@/components/bank/question-status';
 import { fill } from '@/components/results/active-publications';
-import { EditRibbon } from '@/components/exams/edit-ribbon';
+import { EditRibbon } from '@/components/sis/edit-ribbon';
 import { DataTable, type DataTableColumn } from '@/components/sis/data-table';
 import { PageHeader } from '@/components/sis/page-header';
 import { type PageRibbonGroup } from '@/components/sis/page-ribbon-context';

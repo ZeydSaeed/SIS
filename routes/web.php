@@ -15,8 +15,6 @@ use App\Http\Controllers\Curriculum\CurriculumPageController;
 use App\Http\Controllers\Enrollment\ClassSectionPageController;
 use App\Http\Controllers\Enrollment\EnrollmentPageController;
 use App\Http\Controllers\Bank\QuestionBankController;
-use App\Http\Controllers\Exams\ExamManagementController;
-use App\Http\Controllers\Exams\ExamPageController;
 use App\Http\Controllers\Grades\GradesPageController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\Imports\ImportPageController;
@@ -429,6 +427,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [ResultsPageController::class, 'index'])->name('index');
         // «إدخال الدرجات / إعلان النتائج للطلبة» (2026-11-28): the cyber_security window tab's layout only — no data, saves nothing.
         Route::get('/entry-window', [ResultsPageController::class, 'entryWindow'])->name('entry_window');
+        // Stored settings of the results pages (owner's request, 2026-12-01).
+        Route::post('/settings/{page}', [\App\Http\Controllers\Results\ResultsSettingsController::class, 'save'])
+            ->where('page', 'entry-window|teacher-access|student-view|teacher-permissions|appeals|card-settings|teacher-view')
+            ->name('settings.save');
         // «روابط الدخول للمدرسين والطلاب» (2026-11-29): the cyber_security links tab — the addresses only, reads nothing.
         Route::get('/links', [ResultsPageController::class, 'links'])->name('links');
         // «صلاحيات المدرسين» (2026-11-29): the cyber_security teachers tab's layout — reads nothing, saves nothing yet.
@@ -466,21 +468,46 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/term-publications', [TermResultPublicationController::class, 'store'])->name('term_publications.store');
     });
 
+    // «نظام الدرجات» (ADR-026, DEC-067): grades, assessment periods, schemes, gradebook, approval and results — no
+    // examination management. Every page checks grades.view; every write is a FormRequest + an idempotent command.
     Route::prefix('exams')->name('exams.')->middleware('require.school.context')->group(function (): void {
-        Route::get('/', [ExamPageController::class, 'index'])->name('index');
-        // L-F1: numeric only (a non-numeric id is a 404, not a type error).
-        Route::get('/{exam}', [ExamPageController::class, 'show'])->whereNumber('exam')->name('show');
-        // EXAMIS 7.2 — exams and their sessions from the web (same requests, permissions and idempotency as the API).
-        Route::post('/', [ExamManagementController::class, 'store'])->name('store');
-        Route::post('/{exam}/update', [ExamManagementController::class, 'update'])->whereNumber('exam')->name('update');
-        Route::post('/{exam}/cancel', [ExamManagementController::class, 'cancel'])->whereNumber('exam')->name('cancel');
-        Route::post('/{exam}/delete', [ExamManagementController::class, 'destroy'])->whereNumber('exam')->name('delete');
-        Route::post('/{exam}/sessions/{session}/delete', [ExamManagementController::class, 'destroySession'])->whereNumber(['exam', 'session'])->name('sessions.delete');
-        Route::post('/{exam}/sessions', [ExamManagementController::class, 'storeSession'])->whereNumber('exam')->name('sessions.store');
-        Route::post('/{exam}/sessions/{session}/update', [ExamManagementController::class, 'updateSession'])->whereNumber(['exam', 'session'])->name('sessions.update');
-        Route::post('/{exam}/sessions/{session}/open', [ExamManagementController::class, 'openSession'])->whereNumber(['exam', 'session'])->name('sessions.open');
-        Route::post('/{exam}/sessions/{session}/close', [ExamManagementController::class, 'closeSession'])->whereNumber(['exam', 'session'])->name('sessions.close');
-        Route::post('/{exam}/sessions/{session}/cancel', [ExamManagementController::class, 'cancelSession'])->whereNumber(['exam', 'session'])->name('sessions.cancel');
+        Route::get('/', [\App\Http\Controllers\Grading\GradingPageController::class, 'dashboard'])->name('index');
+        Route::get('/gradebook', [\App\Http\Controllers\Grading\GradingPageController::class, 'gradebook'])->name('gradebook');
+        Route::get('/gradebook/export', [\App\Http\Controllers\Grading\GradingActionController::class, 'exportGradebook'])->name('gradebook.export');
+        Route::post('/gradebook/save', [\App\Http\Controllers\Grading\GradingActionController::class, 'saveMarks'])->middleware('throttle:120,1')->name('gradebook.save');
+        Route::post('/gradebook/sheets/{sheet}/transition', [\App\Http\Controllers\Grading\GradingActionController::class, 'transition'])->whereNumber('sheet')->name('gradebook.transition');
+        Route::post('/gradebook/sheets/{sheet}/correct', [\App\Http\Controllers\Grading\GradingActionController::class, 'correct'])->whereNumber('sheet')->name('gradebook.correct');
+        Route::get('/review', [\App\Http\Controllers\Grading\GradingPageController::class, 'review'])->name('review');
+        Route::get('/results', [\App\Http\Controllers\Grading\GradingPageController::class, 'results'])->name('results');
+        Route::get('/results/export', [\App\Http\Controllers\Grading\GradingActionController::class, 'exportResults'])->name('results.export');
+        Route::post('/results/commit', [\App\Http\Controllers\Grading\GradingActionController::class, 'commitResults'])->name('results.commit');
+        Route::post('/results/calculate-all', [\App\Http\Controllers\Grading\GradingActionController::class, 'calculateYear'])->middleware('throttle:6,1')->name('results.calculate_all');
+        Route::get('/transcript', [\App\Http\Controllers\Grading\GradingPageController::class, 'transcript'])->name('transcript');
+        Route::get('/reports', [\App\Http\Controllers\Grading\GradingPageController::class, 'reports'])->name('reports');
+        Route::get('/assignments', [\App\Http\Controllers\Grading\GradingPageController::class, 'assignments'])->name('assignments');
+        Route::get('/{kind}', [\App\Http\Controllers\Grading\GradingPageController::class, 'decisions'])->where('kind', 'adjustments|exemptions')->name('decisions');
+        Route::post('/adjustments', [\App\Http\Controllers\Grading\GradingActionController::class, 'proposeAdjustment'])->name('adjustments.store');
+        Route::post('/adjustments/apply', [\App\Http\Controllers\Grading\GradingActionController::class, 'applyDecisions'])->name('adjustments.apply');
+        Route::post('/exemptions', [\App\Http\Controllers\Grading\GradingActionController::class, 'proposeExemption'])->name('exemptions.store');
+        Route::post('/{kind}/{id}/decide', [\App\Http\Controllers\Grading\GradingActionController::class, 'decide'])->where('kind', 'adjustments|exemptions')->whereNumber('id')->name('decisions.decide');
+        Route::prefix('schemes')->name('schemes.')->group(function (): void {
+            Route::get('/', [\App\Http\Controllers\Grading\SchemeController::class, 'index'])->name('index');
+            Route::post('/', [\App\Http\Controllers\Grading\SchemeController::class, 'store'])->name('store');
+            Route::post('/delete', [\App\Http\Controllers\Grading\SchemeController::class, 'destroy'])->name('delete');
+            Route::post('/templates', [\App\Http\Controllers\Grading\SchemeController::class, 'saveTemplate'])->name('templates.save');
+            Route::post('/templates/delete', [\App\Http\Controllers\Grading\SchemeController::class, 'deleteTemplates'])->name('templates.delete');
+            Route::get('/{plan}', [\App\Http\Controllers\Grading\SchemeController::class, 'show'])->whereNumber('plan')->name('show');
+            Route::post('/{plan}/rename', [\App\Http\Controllers\Grading\SchemeController::class, 'rename'])->whereNumber('plan')->name('rename');
+            Route::post('/{plan}/settings', [\App\Http\Controllers\Grading\SchemeController::class, 'settings'])->whereNumber('plan')->name('settings');
+            Route::post('/{plan}/items', [\App\Http\Controllers\Grading\SchemeController::class, 'addItems'])->whereNumber('plan')->name('items.store');
+            Route::post('/{plan}/items/{item}/update', [\App\Http\Controllers\Grading\SchemeController::class, 'updateItem'])->whereNumber(['plan', 'item'])->name('items.update');
+            Route::post('/{plan}/items/{item}/move', [\App\Http\Controllers\Grading\SchemeController::class, 'moveItem'])->whereNumber(['plan', 'item'])->name('items.move');
+            Route::post('/{plan}/items/{item}/remove', [\App\Http\Controllers\Grading\SchemeController::class, 'removeItem'])->whereNumber(['plan', 'item'])->name('items.remove');
+            Route::post('/{plan}/scopes', [\App\Http\Controllers\Grading\SchemeController::class, 'scopes'])->whereNumber('plan')->name('scopes');
+            Route::post('/{plan}/activate', [\App\Http\Controllers\Grading\SchemeController::class, 'activate'])->whereNumber('plan')->name('activate');
+            Route::post('/{plan}/retire', [\App\Http\Controllers\Grading\SchemeController::class, 'retire'])->whereNumber('plan')->name('retire');
+            Route::post('/{plan}/version', [\App\Http\Controllers\Grading\SchemeController::class, 'version'])->whereNumber('plan')->name('version');
+        });
     });
 
     // EXAMIS 7.3a — «بنك الأسئلة»: questions with versions, four-eyes approval, retire (never delete).

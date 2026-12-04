@@ -2,6 +2,113 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-04 (42) — «احتساب الكل» عبر الطابور (DEC-072)
+
+- `YearCalculationService`، `QueueYearCalculation` (أمر/معالج/نتيجة)، `GradingJobDispatcher` → `CalculateYearResultsJob` (`afterCommit`)، `GradingStatusStore` (كاش 7 أيام)، `GradebookStorePort::yearSections`؛ `POST /exams/results/calculate-all` (throttle 6/دقيقة)؛ زر «احتساب الكل» ورسالة الحالة في صفحة النتائج.
+- لوحة الدرجات: «مخططات غير فعّالة» تعدّ كل مخطط غير فعّال.
+- **ملاحظة تشغيلية:** على `sis` الحية 109 مهام في جدول `jobs` منذ 2026-09 دون عامل طوابير يعمل؛ لم يُشغَّل عامل (قرار المالك: سيُنفّذ مهام برامج أخرى قديمة).
+
+## 2026-12-04 (41) — المخطط في صفحة واحدة، فعّال/غير فعّال، نوع المخطط والنطاق في الإنشاء (DEC-071)
+
+- migration `2026_12_04_100000_grading_scheme_states_and_type`: `scheme_type`، حارس المخطط (تجميد وهو فعّال فقط، حذف غير الفعّال، 3→1)، تحويل «متقاعد» إلى غير فعّال.
+- المحرر: إلغاء التفعيل = غير فعّال، تفعيل مخطط آخر بالرمز يجعل السابق غير فعّال، حذف غير الفعّال غير المستعمل، `itemInUse` لتغيير القصوى/الحذف، `rename` مع النوع؛ القالب حتى 12 وحدة.
+- `SchemeController`: صفحة واحدة (`?scheme=ID`)، النطاق والنوع عند الإنشاء، `show` يحوّل إلى القائمة.
+- الواجهة: `schemes.tsx` جديد (القائمة، نافذة المخطط بالبنية وتحرير البنود، نموذج الإنشاء/التعديل)، حذف `scheme.tsx`؛ شكل شريط «المعلمين» لـ /exams (`title-bar-ribbon.tsx`، `app-sidebar-header.tsx`، `titlebar-ssot.ts`).
+- `sis` الحية: نسخة `storage/app/backups/sis-before-scheme-states-20261204.dump` ثم الترحيل.
+
+## 2026-12-03 (40) — إدارة المخططات والقوالب (DEC-070)
+
+- migration `2026_12_03_100000_create_grading_scheme_templates` (جدول القوالب، FORCE RLS، منع الحذف؛ حارس المخططات يسمح بحذف المسودة فقط). `DeleteAssessmentPlan` (+`planInUse`/`deletePlan`، رمز `exams.plans.in_use`)؛ `SchemeTemplateService` + `SaveSchemeTemplate` / `DeleteSchemeTemplates` / `CreateSchemeFromTemplate`؛ مصدر «saved» عند إنشاء مخطط؛ أشهر الفصل حتى 8.
+- مسارات: `POST /exams/schemes/delete`، `/templates`، `/templates/delete`.
+- الواجهة: `schemes.tsx` (المحدد: عرض، تحرير المخطط، تعديل المخطط، حذف؛ المخطط: جديد، حفظ كقالب؛ القوالب: إدارة القوالب؛ الحالة)، `scheme.tsx` (تحرير في الجدول، تعديل بنافذة، حذف متعدد، حفظ كقالب، حذف المخطط)، فصل المجموعات في `grading-chrome.tsx`.
+- `sis` الحية: نسخة `storage/app/backups/sis-before-scheme-templates-20261203.dump` ثم الترحيل.
+
+## 2026-12-02 (39) — قرار الدرجات على مستوى الطالب + بيانات تجريبية لـ«نظام الدرجات» (DEC-069)
+
+- **Domain:** `DecisionAllocator` (سقف الطالب، الأقرب أولاً، بقدر النجاح فقط) + 3 اختبارات Unit.
+- **Application:** `DecisionMarksService` + `ApplyDecisionMarks` (أمر/معالج/نتيجة)؛ `ResultsService::calculate(..., withAutoDecisions)`؛ `DecisionStorePort::AUTO_REFERENCE`، `cancelAutoDecisions`؛ `GradebookStorePort::sectionSubjects`.
+- **HTTP/الواجهة:** `POST /exams/adjustments/apply` + زر «تطبيق قرار الدرجات» في صفحة القرارات والإضافات.
+- **أمر `sis:grading-demo`:** يصفّر بيانات «نظام الدرجات» للمدرسة فقط (تعطيل triggers منع الحذف داخل معاملة واحدة ثم إعادتها) ثم يبني المخطط من القالب والإدخال والإرسال والاعتماد (مستخدمان) والقرار والاحتساب عبر الخدمات الحقيقية.
+- **`sis` الحية:** نسخة احتياطية `storage/app/backups/sis-before-grading-demo-20261202.dump` (191 جدول بيانات) ثم التشغيل: مخطط واحد، 204 كشوف، 8,778 درجة، 1,463 نتيجة (ناجح 1,319، راسب 144)، قرارات لـ24 طالباً. لم يتغير: الطلاب 128، المعلمون 91، التكليفات 52، المناهج 2، درجات «النتائج» 968.
+- **الدليل:** قسم «مثال تطبيقي» في artifact دليل نظام الدرجات.
+
+## 2026-12-01 (38) — ترحيل `sis` الحية + تخزين إعدادات «النتائج» (DEC-068)
+
+- **`sis` الحية:** نسخة احتياطية (`pg_dump -Fc`، `storage/app/backups/sis-before-grading-20261201.dump`) ثم `migrate --path` للـ migrations الثلاث فقط (لا migrations البرامج الأخرى المعلقة). `/exams` يعمل (لا 503)؛ 968 درجة قائمة لم تتغير؛ لا مخططات بعد (تُنشأ من «مخططات الدرجات»).
+- **إعدادات «النتائج»:** migration `2026_12_01_210000_create_results_page_settings` (جدولان، FORCE RLS، منع الحذف، الإصدار +1 فقط)؛ `SaveResultsPageSettings` (أمر/معالج/نتيجة) + `ResultsPageSettingsWriter` (results.finalize، عدم تكرار، نسخة متفائلة) + `GetResultsPageSettings`؛ مسار `POST /results/settings/{page}`؛ خاصية مشتركة `resultsSettings`؛ `useStoredResultsSettings` في `results-chrome.tsx`؛ `ResultsSettingsPage` يقرأ المخزن ويحفظ كل تغيير؛ نوافذ الإدخال بمفتاح المكان (فرع·اختصاص·صف·شعبة)؛ الصلاحيات الفردية بمعرّف المدرس؛ أُزيل تنبيه «تُحفظ في الصفحة فقط» من الصفحات السبع.
+
+## 2026-12-01 (37) — «نظام الدرجات» على `/exams` (ADR-026، DEC-067)
+
+- **الطلب:** نظام درجات ونتائج كامل للتعليم المهني العراقي دون إدارة امتحانات، على `/exams` وحدها، بشريط التبويبات كاملًا وتنسيق النظام.
+- **قاعدة البيانات:** migration `2026_12_01_200000_create_grading_system` (إضافية): إعدادات المخطط (`pass_score`، `decimals`، HOLD)، حقول البنود (`title_en`، `pass_score`، `is_required`، `component_type`)، مسار ثانٍ في `exams.student_grades` (`assessment_plan_id`، `assessment_item_id`، `is_excused`، `entry_note`، CHECK أحد المسارين، فهرس فريد للحالي، trigger المنع موسَّع)، ومخطط `grading` (6 جداول، FORCE RLS، منع الحذف). `SchemaHelper::schemas()` += `grading`.
+- **Domain `Grading`:** `GradeCalculator`، `MarkParser`، `GradebookWorkflow`، `GradingCoverage`، القيم والحالات.
+- **Application `Grading`:** 6 أوامر + نتائجها، `GradingCommandRunner` (عدم تكرار + معاملة)، `GradebookService`، `ResultsService`، `DecisionService`، `GradingPlans`، `GradingQueries`.
+- **Exams (محرر الخطط):** حقول البنود الجديدة، إعدادات المخطط (`SetAssessmentPlanSettings`)، التفعيل لا يشترط نوع امتحان ولا فصلًا، القالب لا ينشئ أنواع امتحانات.
+- **Infrastructure:** `PostgresGradingStore`، `EloquentGradingReadRepository`، `PermissionCatalogGradingAuthority`، `TeachingAssignmentsReader`.
+- **HTTP:** 37 مسارًا تحت `/exams` (3 controllers، 15 FormRequest)، تصدير CSV.
+- **الواجهة:** 10 صفحات (`resources/js/pages/exams/*`) + `components/grading/grading-chrome.tsx` (إطار الحضور/النتائج، شريط التبويبات بكل تبويباته)، `ar-grading.ts`، إعادة `ar-exams-plans.ts` (رموز الخطط)، شكل شريط «النتائج» لمسار `/exams`، قاعدتا CSS لخلايا الدفتر بألوان النظام.
+- **الوثائق:** ADR-026، `GRADING-SYSTEM-DESIGN.md`، `database-blueprint.md`.
+- **لم يُنفَّذ:** ترحيل `sis` الحية (§J)، نشر النتائج، PDF رسمي، احتساب جماعي عبر Queue، نصوص إنجليزية.
+
+## 2026-12-01 (36) — حذف واجهة «الامتحانات» `/exams` وتفرعاتها؛ `/exams` = «نظام الدرجات» فارغة — بطلب المالك (DEC-066)
+
+- **حُذف:** `resources/js/pages/exams/{show,plans,plan,types}.tsx`، `resources/js/components/exams/{exam-forms,exams-chrome}.tsx`، `resources/js/i18n/ar-exams-plans.ts`، `app/Http/Controllers/Exams/{ExamManagement,ExamPlan,ExamPlanManagement,ExamType}Controller.php`، `app/Http/Support/ExamsShellData.php`، 10 طلبات ويب في `app/Http/Requests/Exams` (Add/Move/Rename/Update/SetScopes/Create AssessmentPlan…، AssessmentPlanAction، CancelExamSession، SaveExamType، SaveExamTypeWeightVersion)، و10 اختبارات ويب PostgreSql (AssessmentPlansWeb، ExamAdministrationWeb، ExamManagementWeb، ExamPagesDisplayNames، ExamRosterWeb، ExamSeating، ExamTypeWeightVersionWeb، ExamTypesWeb، ExamisDemoDataWeb، PhaseUiExamListPage)؛ وحوالي 30 مسارًا تحت `/exams/*`؛ وخاصية Inertia `examsShell`.
+- **تغيّر:** `ExamPageController` = `index` فقط (authorize `viewAny` ExamRecord) يعرض `exams/index` الفارغة؛ `routes/web.php` ← `GET /exams` فقط؛ `modules.exams` و`exams.title` = «نظام الدرجات» (en: Grading system)؛ `edit-ribbon.tsx` نُقل إلى `components/sis/` وبنك الأسئلة يستخدم `newKey` من `attendance-ui`.
+- **بقي:** كل الخلفية والجداول والـ API.
+- **دَين تقني:** معالجات خطط التقويم وأنواع الدرجات/نسخ الأوزان بلا واجهة ويب؛ مفاتيح i18n للصفحات المحذوفة باقية في `ar.ts`/`en.ts`.
+- **الفحوص:** T-0162..T-0165.
+
+## 2026-12-01 (35) — «الامتحانات»: خطط التقويم (الوحدة 1) وإطار صفحات الحضور — بطلب المالك (DEC-062..065)
+
+- **الطلب:** إعادة تنظيم `/exams` بإطار صفحة الحضور (مصدر واحد)، وإنشاء الامتحانات بنطاق (كل الفروع والاختصاصات أو فرع أو اختصاص أو صف أو شعبة)، وشكل امتحانات قابل للتخصيص الكامل: الأنواع (نظري، عملي، تطبيقي، إلكتروني، حضوري، أخرى)، والتمارين العملية بتقسيماتها ودرجاتها، والامتحانات الشهرية ونصف السنة والنهائي ومعدلات الفصول — بما يخدم الإعدادية المهنية في العراق.
+- **قرارات المالك:** القالب الافتراضي (DEC-062)، وتخزين التقسيمات منفصلة في الوحدة 2 (DEC-063)، والأخص يغلب (DEC-064)، والوحدة 1 شريحة كاملة (DEC-065).
+- **قاعدة البيانات** (migration `2026_12_01_100000_create_exams_assessment_plans`، إضافية فقط، **لم تُطبَّق على `sis`**):
+  - `exams.assessment_plans` (مسودة → فعّالة مجمدة → متقاعدة، إصدارات بالرمز، إصدار فعّال واحد).
+  - `exams.assessment_plan_scopes` (فرع/اختصاص/صف/شعبة/مادة، الفارغ = الكل).
+  - `exams.assessment_plan_items` (مجموعة → امتحان → تمرين → تقسيمة).
+  - triggers: لا حذف للخطط، والبنود والنطاقات تتغير في المسودة فقط، ولا رجوع من الفعّالة أو المتقاعدة. RLS على `school_id`. حُدّث `database-blueprint.md` و`EXAMIS-DATA-MODEL.md`.
+- **Domain:** `AssessmentPlanRules` (الحقول، المستويات، النقل، كل ما ينقص قبل التفعيل: النطاق، امتحان واحد على الأقل، مجموعة فارغة، الأوزان 100، نوع الدرجة، الفصل، تكرار فصل+نوع، مجموع التمارين والتقسيمات)، و`PlanScopeResolver` (الأخص يغلب)، و`IraqiVocationalPlanTemplate`، وقيم `PlanItemKind` و`DeliveryMode` و`PlanAggregation` و`AssessmentPlanStatus`.
+- **Application:** عشرة أوامر (إنشاء: فارغة/من القالب/نسخ، إعادة تسمية، إضافة بنود بعدّة عناوين، تعديل، نقل، حذف شجرة مسودة، النطاق، تفعيل، إيقاف، إصدار جديد) عبر `AssessmentPlanCommandRunner` واحد (مفتاح idempotency، الصلاحية والمدرسة، معاملة واحدة، حدث outbox `AssessmentPlanChanged`)، وثلاثة استعلامات (القائمة، الخطة، الخطة السارية لمكان).
+- **الصلاحية:** `ExamAdministrationAction::ManagePlans` ← `exam.type.manage` (السلطة نفسها التي تدير الأنواع والأوزان)، والعرض `viewAny` للامتحانات. لا صلاحية جديدة.
+- **HTTP:** `/exams/plans` و`/exams/plans/{plan}` وكتابة الخطط، و`/exams/types` (أعيد توصيل `SaveExamType*` غير الموصولة — L-A3) بالعقد الذي تتوقعه `ExamTypesWebPostgreSqlTest`. `ExamsShellData` يغذي اللوح والشريط لمسارات `/exams*`. حقل الطلب `max_mark` (لأن `max_score` محمي في `SecuritySensitiveFieldGuard`).
+- **الواجهة** (مكونات الحضور فقط):
+  - `components/exams/exams-chrome.tsx`: `ExamsPage` و`useExamsEditRibbon` على نمط `results-chrome`.
+  - الصفحات الجديدة: `exams/plans.tsx` و`exams/plan.tsx` (المنشئ) و`exams/types.tsx`.
+  - `exams/index.tsx` نُقلت إلى الإطار بالـ props والطلبات نفسها.
+  - النصوص في `i18n/ar-exams-plans.ts`، ومُدمجة في `ar.exams.plans` بسطرين في `ar.ts`.
+- **لم يُنجز (ديون):**
+  - `exams/show.tsx` ما زالت بالتصميم القديم.
+  - سلسلة فلتر النطاق منسوخة من `results/entry-window.tsx` (TECHNICAL DEBT: hook مشترك `useScopeFilterSpecs`).
+  - لا نصوص إنجليزية للخطط (`en.ts` يرجع للعربية).
+- **الفحوص:** T-0158..T-0161.
+
+## 2026-12-01 (34) — `/results/sheet`: كارت «الامتحانات» بدل التقويم، وخمس طرق لعرض الدرجات — بطلب المالك (بالتصميم المقترح الذي وافق عليه)
+
+- **الكارت الجانبي:** بالتنسيق والموضع نفسيهما، ويعرض «الامتحانات» بدل التقويم.
+  - يبدأ بـ «كل الامتحانات»، ثم كل نوع درجة من صفحة الامتحانات مع عدد درجاته في الفصل، والمختار كيوم التقويم المختار.
+  - `DaySideFrame`/`PanelHead`/`ResultsPage` صار لها مكان اختياري بدل التقويم؛ صفحات الحضور لم تتغير.
+- **طرق العرض** (فلتر «طريقة العرض»):
+  1. حسب الامتحان.
+  2. حسب المادة: مادة واحدة × أنواع الدرجات.
+  3. كل الامتحانات: المادة × النوع.
+  4. حسب المدرس: المدرس الأساسي · المادة · الصف · الشعبة، ولكل نوع المعدل والنجاح والمُدخل والغياب.
+  5. حسب الفرع والاختصاص والصف والشعبة: بالأعمدة نفسها مع عدد الطلاب.
+- **الفلاتر:**
+  - في كل الطرق: السنة، والطريقة، والفصل، والامتحان (ومنه «كل الامتحانات» = 0).
+  - في طرق الطلاب: الشعبة، والمادة، والحالة (ناجح/راسب/غائب/بلا درجة).
+  - في الملخصات: الفرع، والاختصاص، والصف، والشعبة، والمادة، والمدرس.
+  - بلا اختيار يُفتح أول نوع فيه درجات، وكانت الصفحة تفتح على «smarttv» التجريبي.
+- **«تحرير»:**
+  - في طرق الطلاب الثلاث: العرض، والتحرير في الجدول، والتعديل في نافذة، وتاريخ الدرجة، وتحرير الكل، والطباعة، وExcel، لكل عمود مادة·نوع (يُرسل نوع العمود).
+  - في الملخصات (قرار المالك): «فتح درجاتهم للتحرير» و«تعديل» يفتحان طلاب الصف المختار؛ المدرس يفتح «حسب المادة» لمادته وشعبته، والمكان يفتح الشعبة.
+- **الخادم:**
+  - `marks()` صار لعدة امتحانات ويُرجع `exam_type_id`.
+  - أُضيفت `typeCounts` و`summary` (يُحسب فيها النجاح بـ `score >= pass_grade`، ومجموع النسب) و`placeStudents`.
+  - `sheet()` يُرسل `view` و`subject_id` و`type_counts` و`summary` و`place_students` و`teaching` (لمن يملك عرض المدرسين فقط) و`branches` و`departments`.
+- **الملخصات:** تُخفي الأنواع التي لا درجات فيها.
+- **نظافة:** `PrepareSheetSeatHandler` كان فوق حد التعقيد (11 > 10، ARCH-103، من الوحدة 29)؛ استُخرج `termAndType()` بالسلوك نفسه.
+- **الفحوص:** T-0157.
+
 ## 2026-12-01 (33) — أعمدة المواد في `/results/sheet` بترتيب المنهج — بطلب المالك
 
 - **الطلب:** ترتيب المواد كما في صورة المالك: التربية الإسلامية، اللغة العربية، اللغة الكردية، اللغة الإنجليزية، التربية الرياضية، الرياضيات، الطبيعيات، تطبيقات الحاسوب، ثم مواد الاختصاص.

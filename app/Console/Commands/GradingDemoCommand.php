@@ -1,0 +1,258 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Application\Exams\Commands\ActivateAssessmentPlanCommand;
+use App\Application\Exams\Commands\ActivateAssessmentPlanHandler;
+use App\Application\Exams\Commands\CreateAssessmentPlanCommand;
+use App\Application\Exams\Commands\CreateAssessmentPlanHandler;
+use App\Application\Exams\Commands\SetAssessmentPlanScopesCommand;
+use App\Application\Exams\Commands\SetAssessmentPlanScopesHandler;
+use App\Application\Exams\Commands\SetAssessmentPlanSettingsCommand;
+use App\Application\Exams\Commands\SetAssessmentPlanSettingsHandler;
+use App\Application\Grading\Contracts\GradebookStorePort;
+use App\Application\Grading\Support\DecisionMarksService;
+use App\Application\Grading\Support\GradebookService;
+use App\Application\Grading\Support\GradingPlans;
+use App\Application\Grading\Support\ResultsService;
+use App\Database\SchemaHelper;
+use App\Domain\Exams\Data\PlanScope;
+use App\Domain\Exams\ValueObjects\PlanItemKind;
+use App\Domain\Grading\ValueObjects\SheetAction;
+use App\Security\Context\SchoolContext;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * «نظام الدرجات» demo data (owner's request, 2026-12-02) — ONLY the grading page's own data; students, teachers,
+ * subjects, curricula and the «النتائج» marks are never changed.
+ *
+ *   --reset   clears every «نظام الدرجات» record of the school (schemes, sheets, assessment-path marks, decisions,
+ *             exemptions, runs, results). The no-delete triggers are switched off for this one transaction only.
+ *
+ * Then, through the real services (the same checks as the pages):
+ *   1. the scheme from the vocational template (term averages of two months, mid-year, coursework = mean of the
+ *      three, final exam, final mark = (coursework + final) ÷ 2), pass 50, decision cap 5, whole school, activated;
+ *   2. every section × curriculum subject × period: marks entered — term 1 month 1 copies the student's existing
+ *      «النتائج» mark when there is one, every other mark is synthetic (seeded) — submitted, approved by another user;
+ *   3. «تطبيق قرار الدرجات» per section; 4. the subject results committed.
+ *
+ * php artisan sis:grading-demo --reset --force
+ */
+final class GradingDemoCommand extends Command
+{
+    protected $signature = 'sis:grading-demo
+                            {--school=1 : School id}
+                            {--entry-user=1 : User who enters and submits the marks}
+                            {--approve-user=3 : Another user who approves (four eyes) and applies the decisions}
+                            {--seed=2026 : Random seed of the synthetic marks}
+                            {--reset : Clear the grading page data of the school first}
+                            {--force : Required: this writes to the configured database}';
+
+    protected $description = 'Clear and seed the «نظام الدرجات» demo data (grading page only)';
+
+    private int $seed = 1;
+
+    public function handle(
+        SchoolContext $schoolContext,
+        GradebookService $gradebook,
+        GradebookStorePort $store,
+        GradingPlans $plans,
+        DecisionMarksService $decisions,
+        ResultsService $results,
+    ): int {
+        if (! $this->option('force')) {
+            $this->error('Add --force: this writes to the configured database ('.DB::connection()->getDatabaseName().').');
+
+            return self::FAILURE;
+        }
+        $school = (int) $this->option('school');
+        $entry = (int) $this->option('entry-user');
+        $approver = (int) $this->option('approve-user');
+        if ($entry === $approver) {
+            $this->error('The approving user must differ from the entering user (four eyes).');
+
+            return self::FAILURE;
+        }
+        $this->seed = max(1, (int) $this->option('seed'));
+        $year = (int) DB::table(SchemaHelper::qualified('academic', 'academic_years'))->where('is_current', true)->value('id');
+        $schoolContext->set($school);
+        DB::statement("SELECT set_config('app.current_school_id', ?, false)", [(string) $school]);
+
+        DB::transaction(function () use ($school, $year, $entry, $approver, $gradebook, $store, $plans, $decisions, $results): void {
+            if ($this->option('reset')) {
+                $this->reset($school);
+            }
+            $planId = $this->scheme($school, $year, $entry);
+            $items = $plans->items($planId);
+            $periods = array_values(array_filter($items, static fn ($i): bool => $i->kind === PlanItemKind::Exam));
+            $existing = $this->existingMarks($school, $year);
+
+            $sections = DB::table(SchemaHelper::qualified('enrollment', 'sections').' as s')
+                ->join(SchemaHelper::qualified('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+                ->where('c.school_id', $school)->where('c.academic_year_id', $year)
+                ->orderBy('c.grade_level_id')->orderBy('s.name')
+                ->get(['s.id', 's.name', 'c.id as class_id', 'c.name as class_name']);
+            foreach ($sections as $section) {
+                $subjects = $this->curriculumSubjects($school, $year, (int) $section->class_id);
+                $roster = $store->sectionRoster($school, $year, (int) $section->id);
+                if ($roster === [] || $subjects === []) {
+                    continue;
+                }
+                $this->line("{$section->class_name} {$section->name}: ".count($roster).' طالباً × '.count($subjects).' مادة × '.count($periods).' فترات');
+                foreach ($subjects as $subjectId) {
+                    foreach ($periods as $p => $period) {
+                        $ctx = $gradebook->context($school, $year, (int) $section->id, $subjectId, $period->id, $entry);
+                        $rows = [];
+                        foreach ($ctx->students as $student) {
+                            $value = $p === 0 && isset($existing[$student->enrollmentId][$subjectId])
+                                ? $existing[$student->enrollmentId][$subjectId]
+                                : $this->mark($student->enrollmentId, $subjectId, $p);
+                            $rows[] = ['enrollment_id' => $student->enrollmentId, 'item_id' => $period->id, 'value' => $value];
+                        }
+                        $saved = $gradebook->save($ctx, $rows, null, $entry);
+                        if ($saved['errors'] !== []) {
+                            throw new \RuntimeException('marks refused: '.json_encode($saved['errors']));
+                        }
+                        $sheet = $gradebook->sheetFor($ctx);
+                        $gradebook->transition($ctx, $sheet, SheetAction::Submitted, null, null, $entry);
+                        $gradebook->transition($ctx, $gradebook->sheetFor($ctx), SheetAction::Approved, null, null, $approver);
+                    }
+                }
+                $applied = $decisions->apply($school, $year, (int) $section->id, $approver);
+                $this->line("  القرار: {$applied['helped']} طالباً، {$applied['given']} مادة، {$applied['marks']} درجة");
+                foreach ($subjects as $subjectId) {
+                    $results->commit($school, $year, (int) $section->id, $subjectId, $entry);
+                }
+            }
+        });
+
+        $counts = DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('school_id', $school)->where('is_current', true)
+            ->selectRaw('count(*) n, count(*) filter (where status = 1) passed, count(*) filter (where status in (2,5)) failed')->first();
+        $this->info("تم: {$counts->n} نتيجة مادة — ناجح {$counts->passed}، راسب {$counts->failed}.");
+
+        return self::SUCCESS;
+    }
+
+    /** Clears the grading page data of one school (never the «النتائج» marks, students or teachers). */
+    private function reset(int $school): void
+    {
+        $guards = [
+            'exams.student_grades' => 'student_grades_reject_delete',
+            'exams.assessment_plans' => 'assessment_plans_guard',
+            'exams.assessment_plan_items' => 'assessment_plan_items_guard',
+            'exams.assessment_plan_scopes' => 'assessment_plan_scopes_guard',
+            'grading.subject_results' => 'subject_results_no_delete',
+            'grading.calculation_runs' => 'calculation_runs_no_delete',
+            'grading.adjustments' => 'adjustments_no_delete',
+            'grading.exemptions' => 'exemptions_no_delete',
+            'grading.gradebook_sheet_events' => 'gradebook_sheet_events_no_delete',
+            'grading.gradebook_sheets' => 'gradebook_sheets_no_delete',
+        ];
+        foreach ($guards as $table => $trigger) {
+            DB::statement("ALTER TABLE {$table} DISABLE TRIGGER {$trigger}");
+        }
+        foreach (['subject_results', 'calculation_runs', 'adjustments', 'exemptions', 'gradebook_sheet_events', 'gradebook_sheets'] as $table) {
+            DB::table("grading.{$table}")->where('school_id', $school)->delete();
+        }
+        // Assessment-path marks only; a correction chain is removed from its newest row back.
+        do {
+            $n = DB::delete('
+                DELETE FROM exams.student_grades g
+                 WHERE g.school_id = ? AND g.assessment_item_id IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM exams.student_grades c WHERE c.correction_of_grade_id = g.id AND c.academic_year_id = g.academic_year_id)
+            ', [$school]);
+        } while ($n > 0);
+        DB::table('exams.assessment_plan_scopes')->where('school_id', $school)->delete();
+        DB::table('exams.assessment_plan_items')->where('school_id', $school)->delete();
+        do {
+            $n = DB::delete('
+                DELETE FROM exams.assessment_plans p WHERE p.school_id = ?
+                   AND NOT EXISTS (SELECT 1 FROM exams.assessment_plans v WHERE v.based_on_plan_id = p.id)
+            ', [$school]);
+        } while ($n > 0);
+        foreach ($guards as $table => $trigger) {
+            $mode = $trigger === 'student_grades_reject_delete' ? 'ENABLE' : 'ENABLE ALWAYS';
+            DB::statement("ALTER TABLE {$table} {$mode} TRIGGER {$trigger}");
+        }
+        $this->info('صُفّرت بيانات «نظام الدرجات» للمدرسة.');
+    }
+
+    private function scheme(int $school, int $year, int $actor): int
+    {
+        $key = 'demo-'.uniqid();
+        $plan = app(CreateAssessmentPlanHandler::class)->handle(new CreateAssessmentPlanCommand(
+            $school, $year, 'VOC', 'المخطط المهني — السعي والنهائي', 'template', null, 2, 1, $actor, $key.'-create',
+        ))->planId;
+        app(SetAssessmentPlanSettingsHandler::class)->handle(new SetAssessmentPlanSettingsCommand($school, $plan, '50', 2, null, '5', $actor, $key.'-settings'));
+        app(SetAssessmentPlanScopesHandler::class)->handle(new SetAssessmentPlanScopesCommand($school, $plan, [new PlanScope(null, null, null, null, null)], $actor, $key.'-scopes'));
+        app(ActivateAssessmentPlanHandler::class)->handle(new ActivateAssessmentPlanCommand($school, $plan, $actor, $key.'-activate'));
+        $this->info("المخطط #{$plan} فُعّل.");
+
+        return $plan;
+    }
+
+    /** @return list<int> the subjects of the class's active curricula, in curriculum order */
+    private function curriculumSubjects(int $school, int $year, int $classId): array
+    {
+        return DB::table(SchemaHelper::qualified('curriculum', 'curricula').' as cu')
+            ->join(SchemaHelper::qualified('curriculum', 'curriculum_subjects').' as cs', 'cs.curriculum_id', '=', 'cu.id')
+            ->where('cu.school_id', $school)->where('cu.academic_year_id', $year)->where('cu.class_id', $classId)
+            ->where('cu.status', 1)->where('cs.status', 1)
+            ->orderBy('cs.subject_order')->pluck('cs.subject_id')->map(static fn ($v): int => (int) $v)->unique()->values()->all();
+    }
+
+    /**
+     * The «النتائج» marks of term 1 month 1 (current, exam path), copied as they are into the same period here.
+     *
+     * @return array<int, array<int, string>> enrollment → subject → value
+     */
+    private function existingMarks(int $school, int $year): array
+    {
+        $out = [];
+        DB::table(SchemaHelper::qualified('exams', 'student_grades').' as g')
+            ->join(SchemaHelper::qualified('exams', 'exam_sessions').' as es', 'es.id', '=', 'g.exam_session_id')
+            ->join(SchemaHelper::qualified('exams', 'exams').' as ex', 'ex.id', '=', 'es.exam_id')
+            ->join(SchemaHelper::qualified('academic', 'terms').' as t', 't.id', '=', 'ex.term_id')
+            ->join(SchemaHelper::qualified('exams', 'exam_types').' as ty', 'ty.id', '=', 'ex.exam_type_id')
+            ->where('g.school_id', $school)->where('g.academic_year_id', $year)->where('g.is_current', true)
+            ->whereNull('g.assessment_item_id')->where('t.term_order', 1)->where('ty.name', 'like', '%الشهر الأول%')
+            ->get(['g.enrollment_id', 'g.subject_id', 'g.score', 'g.max_score', 'g.is_absent'])
+            ->each(static function (object $r) use (&$out): void {
+                $out[(int) $r->enrollment_id][(int) $r->subject_id] = (bool) $r->is_absent
+                    ? 'غ'
+                    : bcdiv(bcmul((string) $r->score, '100', 4), (string) $r->max_score, 2);
+            });
+
+        return $out;
+    }
+
+    /**
+     * A synthetic mark: each student has a level (15 % weak around 40–50, 60 % middle, 25 % strong), each subject a
+     * small offset, each period some noise; now and then absent («غ») or excused («م»). Deterministic per seed.
+     */
+    private function mark(int $enrollmentId, int $subjectId, int $period): string
+    {
+        $r = $this->rand($enrollmentId * 7919 + $this->seed);
+        $level = $r < 0.15 ? 38 + 12 * $this->rand($enrollmentId + 17) : ($r < 0.75 ? 55 + 25 * $this->rand($enrollmentId + 29) : 80 + 17 * $this->rand($enrollmentId + 41));
+        $offset = 10 * $this->rand($enrollmentId * 31 + $subjectId * 101) - 5;
+        $noise = 14 * $this->rand($enrollmentId * 131 + $subjectId * 17 + $period * 7 + $this->seed) - 7;
+        $event = $this->rand($enrollmentId * 977 + $subjectId * 53 + $period * 13);
+        if ($period < 5 && $event < 0.015) {
+            return 'غ';
+        }
+        if ($period < 5 && $event < 0.025) {
+            return 'م';
+        }
+
+        return (string) max(0, min(100, (int) round($level + $offset + $noise)));
+    }
+
+    /** A seeded value in [0, 1). */
+    private function rand(int $n): float
+    {
+        $x = sin($n * 12.9898 + $this->seed * 78.233) * 43758.5453;
+
+        return $x - floor($x);
+    }
+}

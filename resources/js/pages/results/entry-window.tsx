@@ -6,7 +6,7 @@ import {
     LockOpen,
     Megaphone,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     AttendanceTable,
     AttendanceWindow,
@@ -24,6 +24,7 @@ import {
     ResultsPage,
     resultsSelectionGroup,
     useResultsEditRibbon,
+    useStoredResultsSettings,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
 import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
@@ -78,6 +79,9 @@ type Row = {
 
 type Status = "published" | "unpublished";
 
+/** A place's stored key: branch · specialization · class · section (the row number is only for the table). */
+const placeKey = (row: Row): string => `${row.branchId}:${row.departmentId ?? 0}:${row.classId}:${row.section}`;
+
 /** A place's state while it is edited («تحرير» in the table / «تعديل» in the window). */
 type Draft = Record<number, { published: boolean; open: boolean }>;
 
@@ -86,7 +90,7 @@ type Draft = Record<number, { published: boolean; open: boolean }>;
  * school's places (الفرع · الاختصاص · الصف · الشعبة, from the year's structure) as the shared table with each one's
  * state; «المحدد» publishes or hides the selected places (the confirmation in the shared window), «الإجراءات» opens
  * or closes mark entry and hides every result. cyber_security's rules: publish only with entry closed; open entry
- * only with nothing published. Kept on the page (not stored yet).
+ * only with nothing published. Stored per school and year (2026-12-01).
  */
 export default function ResultsEntryWindow(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
@@ -107,8 +111,21 @@ function EntryWindowContent({ structure, filters }: Props) {
     const e = t().results.editing;
     const { showInfo, showSuccess, showError } = usePageError();
     // Mark entry is open or closed per place (owner's request, 2026-11-30): only the selected rows change.
-    const [openRows, setOpenRows] = useState<Set<number>>(() => new Set());
-    const [published, setPublished] = useState<Set<number>>(() => new Set());
+    // Stored per school and year (owner's request, 2026-12-01): which places have mark entry open / results published.
+    const storedSettings = useStoredResultsSettings("entry-window");
+    const initial = (storedSettings.stored ?? {}) as { open?: string[]; published?: string[] };
+    const [openRows, setOpenRows] = useState<Set<string>>(() => new Set(initial.open ?? []));
+    const [published, setPublished] = useState<Set<string>>(() => new Set(initial.published ?? []));
+    const firstRun = useRef(true);
+    useEffect(() => {
+        if (firstRun.current) {
+            firstRun.current = false;
+
+            return;
+        }
+        storedSettings.save({ open: [...openRows].sort(), published: [...published].sort() });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openRows, published]);
     const [confirming, setConfirming] = useState<Row[] | null>(null);
     const [edit, setEdit] = useState<{
         rows: Row[];
@@ -179,7 +196,7 @@ function EntryWindowContent({ structure, filters }: Props) {
                     pass(place.section, row.section) &&
                     (statuses.length === 0 ||
                         statuses.includes(
-                            published.has(row.id) ? "published" : "unpublished",
+                            published.has(placeKey(row)) ? "published" : "unpublished",
                         )),
             ),
         [all, place, published, statuses],
@@ -220,7 +237,7 @@ function EntryWindowContent({ structure, filters }: Props) {
             id: "state",
             header: c.statuses,
             kind: "status",
-            tone: (row) => (published.has(row.id) ? 1 : 2),
+            tone: (row) => (published.has(placeKey(row)) ? 1 : 2),
             cell: (row) => {
                 const draft = inlineDraft(row);
 
@@ -233,20 +250,20 @@ function EntryWindowContent({ structure, filters }: Props) {
                             setDraft([row], { published: value === "1" })
                         }
                     />
-                ) : published.has(row.id) ? (
+                ) : published.has(placeKey(row)) ? (
                     w.statusPublished
                 ) : (
                     w.statusUnpublished
                 );
             },
             text: (row) =>
-                published.has(row.id) ? w.statusPublished : w.statusUnpublished,
+                published.has(placeKey(row)) ? w.statusPublished : w.statusUnpublished,
         },
         {
             id: "entry",
             header: w.entryTitle,
             kind: "status",
-            tone: (row) => (openRows.has(row.id) ? 3 : 0),
+            tone: (row) => (openRows.has(placeKey(row)) ? 3 : 0),
             cell: (row) => {
                 const draft = inlineDraft(row);
 
@@ -259,13 +276,13 @@ function EntryWindowContent({ structure, filters }: Props) {
                             setDraft([row], { open: value === "1" })
                         }
                     />
-                ) : openRows.has(row.id) ? (
+                ) : openRows.has(placeKey(row)) ? (
                     w.stateOpen
                 ) : (
                     w.stateClosed
                 );
             },
-            text: (row) => (openRows.has(row.id) ? w.stateOpen : w.stateClosed),
+            text: (row) => (openRows.has(placeKey(row)) ? w.stateOpen : w.stateClosed),
         },
     ];
     const viewer = useRowViewer(columns, placeName);
@@ -289,8 +306,8 @@ function EntryWindowContent({ structure, filters }: Props) {
         const draft: Draft = {};
         targets.forEach((row) => {
             draft[row.id] = {
-                published: published.has(row.id),
-                open: openRows.has(row.id),
+                published: published.has(placeKey(row)),
+                open: openRows.has(placeKey(row)),
             };
         });
         setEdit({ rows: targets, draft, inline });
@@ -330,8 +347,8 @@ function EntryWindowContent({ structure, filters }: Props) {
         }
         const changed = edited.filter(
             (row) =>
-                draft[row.id].published !== published.has(row.id) ||
-                draft[row.id].open !== openRows.has(row.id),
+                draft[row.id].published !== published.has(placeKey(row)) ||
+                draft[row.id].open !== openRows.has(placeKey(row)),
         );
         setEdit(null);
         if (changed.length === 0) {
@@ -339,10 +356,10 @@ function EntryWindowContent({ structure, filters }: Props) {
 
             return;
         }
-        const apply = (now: Set<number>, key: "published" | "open") => {
+        const apply = (now: Set<string>, key: "published" | "open") => {
             const next = new Set(now);
             changed.forEach((row) =>
-                draft[row.id][key] ? next.add(row.id) : next.delete(row.id),
+                draft[row.id][key] ? next.add(placeKey(row)) : next.delete(placeKey(row)),
             );
 
             return next;
@@ -363,13 +380,13 @@ function EntryWindowContent({ structure, filters }: Props) {
 
     // cyber_security's rules, per place: publish only where entry is closed; open entry only where nothing is published.
     const publish = (targets: Row[]) => {
-        const free = targets.filter((row) => !published.has(row.id));
+        const free = targets.filter((row) => !published.has(placeKey(row)));
         if (free.length === 0) {
             showInfo(w.nothingToChoose);
 
             return;
         }
-        const closed = free.filter((row) => !openRows.has(row.id));
+        const closed = free.filter((row) => !openRows.has(placeKey(row)));
         if (closed.length === 0) {
             showInfo(w.closeFirst);
 
@@ -378,23 +395,23 @@ function EntryWindowContent({ structure, filters }: Props) {
         setConfirming(closed);
     };
     const openEntry = (targets: Row[]) => {
-        const free = targets.filter((row) => !published.has(row.id));
+        const free = targets.filter((row) => !published.has(placeKey(row)));
         if (free.length === 0) {
             showInfo(w.hideBeforeOpen);
 
             return;
         }
-        setOpenRows((now) => new Set([...now, ...free.map((row) => row.id)]));
+        setOpenRows((now) => new Set([...now, ...free.map((row) => placeKey(row))]));
     };
     const closeEntry = (targets: Row[]) =>
         setOpenRows((now) => {
             const next = new Set(now);
-            targets.forEach((row) => next.delete(row.id));
+            targets.forEach((row) => next.delete(placeKey(row)));
 
             return next;
         });
     const hide = (targets: Row[]) => {
-        const shown = targets.filter((row) => published.has(row.id));
+        const shown = targets.filter((row) => published.has(placeKey(row)));
         if (shown.length === 0) {
             showInfo(w.nothingPublished);
 
@@ -402,15 +419,15 @@ function EntryWindowContent({ structure, filters }: Props) {
         }
         setPublished((now) => {
             const next = new Set(now);
-            shown.forEach((row) => next.delete(row.id));
+            shown.forEach((row) => next.delete(placeKey(row)));
 
             return next;
         });
     };
 
     const counts = {
-        published: all.filter((row) => published.has(row.id)).length,
-        unpublished: all.filter((row) => !published.has(row.id)).length,
+        published: all.filter((row) => published.has(placeKey(row))).length,
+        unpublished: all.filter((row) => !published.has(placeKey(row))).length,
     };
 
     const editGroups = useMemo(
@@ -437,7 +454,7 @@ function EntryWindowContent({ structure, filters }: Props) {
                             pressed:
                                 selection.targets.length > 0 &&
                                 selection.targets.every((row) =>
-                                    openRows.has(row.id),
+                                    openRows.has(placeKey(row)),
                                 ),
                             title:
                                 selection.targets.length === 0
@@ -454,7 +471,7 @@ function EntryWindowContent({ structure, filters }: Props) {
                             pressed:
                                 selection.targets.length > 0 &&
                                 selection.targets.every(
-                                    (row) => !openRows.has(row.id),
+                                    (row) => !openRows.has(placeKey(row)),
                                 ),
                             title:
                                 selection.targets.length === 0
@@ -630,11 +647,6 @@ function EntryWindowContent({ structure, filters }: Props) {
         [filters.academic_year_id, place, structure, yearSpec.options.length],
     );
     useAttendanceMessages([
-        {
-            key: "results-entry-window-note",
-            text: t().results.settingsTable.notStored,
-            tone: "info",
-        },
     ]);
 
     const confirmColumns: AttendanceColumn<Row>[] = columns.slice(0, 4);
@@ -740,7 +752,7 @@ function EntryWindowContent({ structure, filters }: Props) {
                     onConfirm={() => {
                         setPublished((now) => {
                             const next = new Set(now);
-                            confirming.forEach((row) => next.add(row.id));
+                            confirming.forEach((row) => next.add(placeKey(row)));
 
                             return next;
                         });

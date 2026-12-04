@@ -22,6 +22,8 @@ export const TITLEBAR_OPS_ACCENT_PREFIXES = [
     '/teachers',
     '/timetable',
     '/attendance',
+    // «نظام الدرجات» (2026-12-04): the same coloured outline ribbon icons as «المعلمين».
+    '/exams',
 ] as const;
 
 /** Colored outline ribbon icons (ops accent) for student-management surfaces. */

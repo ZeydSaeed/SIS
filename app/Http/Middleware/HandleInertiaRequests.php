@@ -63,6 +63,12 @@ class HandleInertiaRequests extends Middleware
             'resultsShell' => fn () => $request->is('results/entry-window', 'results/links', 'results/teacher-access', 'results/student-view', 'results/teacher-permissions', 'results/appeals', 'results/card-settings', 'results/teacher-view', 'results/entry-progress', 'results/sheet', 'results/reports')
                 ? app(\App\Http\Support\ResultsShellData::class)->build($request)
                 : null,
+            // The stored settings of the results page being shown (owner's request, 2026-12-01), null = never saved.
+            'resultsSettings' => fn () => $request->is('results/*') && $request->user() !== null && ($year = $this->currentAcademicYearId($request)) !== null && app(\App\Security\Context\SchoolContext::class)->id() !== null
+                ? app(\App\Application\Results\Queries\GetResultsPageSettingsHandler::class)->handle(new \App\Application\Results\Queries\GetResultsPageSettingsQuery(
+                    (int) app(\App\Security\Context\SchoolContext::class)->id(), (int) $year, (string) $request->segment(2),
+                ))
+                : null,
             // EXAMIS U-02: the «نتائجي» sidebar entry only for viewers the portal results gate admits (the page re-checks).
             // R-09: a portal-only account (student / guardian) sees no staff modules in the sidebar.
             'portalNav' => fn () => [

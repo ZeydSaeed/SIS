@@ -1280,7 +1280,7 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 ---
 
-## Schema: `exams` (7 tables)
+## Schema: `exams` (10 tables — +3 assessment plans 2026-12-01)
 
 ### `exams.exam_types`
 
@@ -1458,6 +1458,90 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 | created_by / created_at | | |
 
 **Indexes:** `(school_id, academic_year_id)`
+
+#### `exams.student_grades` — **«نظام الدرجات» — manual grade entry without exams (2026-12-01, migration `2026_12_01_200000_create_grading_system`, ADR-026, DEC-067):**
+- `exam_enrollment_id`, `exam_session_id` are now **nullable**; new columns `assessment_plan_id BIGINT`, `assessment_item_id BIGINT` (composite FKs with `school_id` → `exams.assessment_plans` / `exams.assessment_plan_items`), `is_excused BOOLEAN NOT NULL DEFAULT false`, `entry_note VARCHAR(500)` (correction reason).
+- `CHECK student_grades_source_check`: exam path (seat + session, no item) **xor** assessment path (plan + item, no seat / session) — the old NOT NULL guarantee holds for the exam path. `CHECK (NOT is_excused OR is_absent)`.
+- Partial `UNIQUE (enrollment_id, subject_id, assessment_item_id, academic_year_id) WHERE is_current AND assessment_item_id IS NOT NULL`; `BTREE (school_id, academic_year_id, assessment_item_id, subject_id) WHERE assessment_item_id IS NOT NULL`.
+- The in-place-update trigger (`reject_student_grades_in_place_update`) also freezes the four new columns; corrections stay VOID + INSERT.
+- Readers that INNER JOIN the seat (results calculators, results sheet, exam roster) ignore assessment rows. Rollback refuses while any assessment-path row exists.
+
+### `exams.assessment_plans` — EXAMIS assessment plans (2026-12-01, migration `2026_12_01_100000_create_exams_assessment_plans`, DEC-062..065)
+
+> «خطة تقويم»: how a subject is assessed in one academic year (a tree in `assessment_plan_items`) and where it applies (`assessment_plan_scopes`). Lifecycle draft(1) → active(2, frozen) → retired(3); a change after activation is a new `version_no` of the same `code`. Never deleted (trigger). Holds no marks — `exams.student_grades` stays the only official source (DEC-001). FORCE RLS on `school_id`.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| school_id | BIGINT | FK → schools NOT NULL |
+| academic_year_id | BIGINT | FK → academic_years NOT NULL |
+| code | VARCHAR(30) | NOT NULL, not blank |
+| name | VARCHAR(150) | NOT NULL, not blank |
+| status | SMALLINT | NOT NULL DEFAULT 1, CHECK IN (1,2,3) |
+| version_no | INT | NOT NULL DEFAULT 1 ≥ 1 |
+| based_on_plan_id | BIGINT | FK → exams.assessment_plans NULL |
+| effective_from / effective_to | DATE | NULL; to ≥ from; active/retired need effective_from |
+| created_by | BIGINT | FK → users NULL (SET NULL) |
+| created_at / updated_at | TIMESTAMPTZ | |
+
+**Constraints:** UNIQUE (school_id, academic_year_id, code, version_no); UNIQUE (id, school_id) for composite child FKs; partial UNIQUE (school_id, academic_year_id, code) WHERE status = 2 (one active version per code). **Trigger** `assessment_plans_guard`: no DELETE; a non-draft row keeps code/name/year/version/effective_from; retired never comes back; active never returns to draft.
+**Indexes:** `(school_id, academic_year_id, status)` — list page and activation checks.
+
+**Grading settings (2026-12-01, migration `2026_12_01_200000_create_grading_system`, ADR-026):** `pass_score NUMERIC(6,2)` (NULL = the subject's `pass_grade` scaled to the maximum), `decimals SMALLINT NOT NULL DEFAULT 2` (0–4, half-up), `max_failed_subjects SMALLINT` and `decision_cap NUMERIC(6,2)` (HOLD — unset until the regulation is confirmed). Frozen with the plan (guard updated); a new version copies them.
+
+### `exams.assessment_plan_scopes` — EXAMIS (2026-12-01, same migration)
+
+> Where a plan applies. A NULL field = any; all NULL = the whole school. When several active plans match a place, the most specific wins (subject > section > class > department/اختصاص > branch > school, DEC-064); two active plans of a year may not hold the same scope (checked at activation under an advisory lock). Changeable only while the plan is a draft (trigger). FORCE RLS.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| plan_id, school_id | BIGINT | FK (plan_id, school_id) → assessment_plans (id, school_id) NOT NULL |
+| branch_id | BIGINT | FK → organization.branches NULL |
+| department_id | BIGINT | FK → organization.departments NULL |
+| class_id | BIGINT | FK → enrollment.classes NULL |
+| section_id | BIGINT | FK → enrollment.sections NULL |
+| subject_id | BIGINT | FK → curriculum.subjects NULL |
+| created_at | TIMESTAMPTZ | |
+
+**Indexes:** UNIQUE `(plan_id, COALESCE(branch_id,0), COALESCE(department_id,0), COALESCE(class_id,0), COALESCE(section_id,0), COALESCE(subject_id,0))`.
+
+### `exams.assessment_plan_items` — EXAMIS (2026-12-01, same migration)
+
+> The plan tree: kind 1 group (aggregation 1 mean / 2 sum / 3 weighted, optional term) → 2 exam (mark type = `exams.exam_types`, delivery mode 1 theory … 6 other, max score, optional term — else the nearest group's) → 3 exercise (max) → 4 part (max). Exercises must add up to their exam, parts to their exercise, weights of a weighted group's children to 100 — checked by the domain before activation. Changeable only while the plan is a draft (trigger); a draft subtree may be removed. FORCE RLS.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| plan_id, school_id | BIGINT | FK (plan_id, school_id) → assessment_plans NOT NULL |
+| parent_id | BIGINT | FK → assessment_plan_items NULL (NO ACTION, so a subtree goes in one statement) |
+| kind | SMALLINT | NOT NULL IN (1,2,3,4); root only 1/2 |
+| title | VARCHAR(150) | NOT NULL, not blank |
+| term_id | BIGINT | FK → academic.terms NULL (not on exercise/part) |
+| exam_type_id | BIGINT | FK (exam_type_id, school_id) → exam_types NULL (exam only) |
+| delivery_mode | SMALLINT | NULL or 1–6; required for exam |
+| aggregation | SMALLINT | NULL or 1–3; required for group |
+| max_score | NUMERIC(6,2) | NULL or 0 < x ≤ 1000; required for exam/exercise/part |
+| weight | NUMERIC(5,2) | NULL or 0–100 |
+| sort_order | INT | NOT NULL DEFAULT 0 |
+| created_at / updated_at | TIMESTAMPTZ | |
+
+**Indexes:** `(plan_id, parent_id, sort_order)` — the builder reads one plan's tree in order.
+
+**Grading fields (2026-12-01, same migration as the grading system, ADR-026):** `title_en VARCHAR(150)`, `pass_score NUMERIC(6,2)` (independent pass of a component, ≤ `max_score`), `is_required BOOLEAN NOT NULL DEFAULT true`, `component_type SMALLINT` (1 نظري … 13 تقويم مستمر, 99 مخصص); `UNIQUE (id, school_id)` for the composite FKs. Activation no longer needs a mark type or a term on an assessment item (no exam types are created by the template).
+
+## Schema: `grading` (6 tables — «نظام الدرجات», 2026-12-01, migration `2026_12_01_200000_create_grading_system`, ADR-026)
+
+Grades themselves stay in `exams.student_grades` (assessment path). Every table: `school_id` + ENABLE + FORCE RLS (`app.current_school_id`), hard DELETE rejected by trigger (ENABLE ALWAYS). Schema listed in `SchemaHelper::schemas()`.
+
+| Table | Purpose | Key rules |
+|---|---|---|
+| `grading.gradebook_sheets` | one sheet = entry period (`item_id`) × subject × section, with its plan | `status` 1 draft · 2 submitted · 3 under review · 4 approved · 5 locked; `lock_version` (optimistic concurrency); `submitted_*`, `reviewed_*`, `approved_*`, `locked_*`, `last_note`; CHECK approved ⇒ approver; CHECK four eyes (`approved_by <> submitted_by`); `UNIQUE (school_id, academic_year_id, item_id, subject_id, section_id)`; BTREE (school, year, status), (school, year, section, subject) |
+| `grading.gradebook_sheet_events` | append-only log of a sheet | `action` 1 created · 2 saved · 3 submitted · 4 taken · 5 approved · 6 returned · 7 reopened · 8 locked · 9 corrected; from / to status, note, affected rows, actor; UPDATE rejected |
+| `grading.adjustments` | decision marks and authorised additions (never written over a grade) | enrollment, student, subject, year; `adjustment_type` 1 decision · 2 authorised · 3 administrative · 9 other; `amount` ≠ 0 within ±100; reason (required), reference, authority; `status` 1 proposed · 2 approved · 3 rejected · 4 cancelled; four eyes CHECK; only the decision columns may change (`decision_guard`) |
+| `grading.exemptions` | individual (enrollment) or general (specialization / class / section / whole school) exemption of a subject | `method` 1 exclude · 2 fixed score (score required); same status / four eyes / decision guard as adjustments |
+| `grading.calculation_runs` | one committed calculation (plan, subject, section, counts, initiator) | append-only |
+| `grading.subject_results` | calculated subject result per enrollment | raw / adjustments / final / max / pass, `status` 1 passed · 2 failed · 3 exempt · 4 incomplete · 5 absent, `input_fingerprint` (sha256), `trace JSONB`; partial `UNIQUE (school_id, academic_year_id, enrollment_id, subject_id) WHERE is_current`; an update may only clear `is_current` |
 
 ## Schema: `results` (7 tables)
 

@@ -19357,6 +19357,45 @@ body.sis-table-row-resizing {
     background: color-mix(in srgb, var(--sis-admission-status-4) 18%, #fff);
 }
 
+/* The results sheet's «الامتحانات» card in place of the calendar (owner's request, 2026-12-01): the totals card's
+   rows as buttons; the chosen one as the calendar's chosen day. */
+.sis-att-board__total--pick {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--att-board-line);
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    font-size: 0.82rem;
+    text-align: start;
+    cursor: pointer;
+}
+
+.sis-att-board__total--pick .sis-att-board__pick-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 600;
+}
+
+.sis-att-board__total--pick .sis-att-board__pick-count {
+    font-weight: 700;
+}
+
+.sis-att-board__total--pick:hover:not([data-selected='yes']) {
+    background: var(--sis-pearl);
+}
+
+.sis-att-board__total--pick[data-selected='yes'] {
+    background: var(--sis-steel);
+    color: var(--sis-pearl);
+}
+
+.sis-att-board__total--pick:focus-visible {
+    outline: 2px solid var(--sis-oxford);
+    outline-offset: -2px;
+}
+
 .sis-att-board__waiting {
     border: 1px solid var(--sis-oxford);
     border-radius: var(--sis-button-radius);
@@ -19820,6 +19859,18 @@ body.sis-table-row-resizing {
 .sis-att-cell-input:disabled {
     background: transparent;
     border-color: transparent;
+}
+
+/* «نظام الدرجات» gradebook cells (2026-12-01): an unsaved change and a value the server would refuse — system tokens only. */
+.sis-att-cell-input[data-dirty='true'] {
+    border-color: var(--sis-steel);
+    background: color-mix(in srgb, var(--sis-mist) 35%, #fff);
+}
+
+.sis-att-cell-input[aria-invalid='true'] {
+    border-color: var(--sis-admission-status-7);
+    outline: 1px solid var(--sis-admission-status-7);
+    background: color-mix(in srgb, var(--sis-admission-status-7) 12%, #fff);
 }
 
 /* While the column widths are measured the cells keep their text on one line. */

@@ -1,6 +1,6 @@
 import { usePage } from "@inertiajs/react";
 import { RotateCcw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     AttendanceTable,
     AttendanceWindow,
@@ -21,6 +21,7 @@ import {
     ResultsPage,
     resultsSelectionGroup,
     useResultsEditRibbon,
+    useStoredResultsSettings,
 } from "@/components/results/results-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
 import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
@@ -119,7 +120,21 @@ function TeacherPermissionsContent({
     const p = t().results.teacherPermissions;
     const c = t().attendanceSystem.chrome;
     const { showError, showSuccess, showInfo } = usePageError();
-    const [settings, setSettings] = useState<Record<number, Setting>>({});
+    // Stored per school and year (owner's request, 2026-12-01): each teacher's own access, by teacher id.
+    const storedSettings = useStoredResultsSettings("teacher-permissions");
+    const [settings, setSettings] = useState<Record<number, Setting>>(
+        () => ((storedSettings.stored ?? {}) as { teachers?: Record<number, Setting> }).teachers ?? {},
+    );
+    const firstRun = useRef(true);
+    useEffect(() => {
+        if (firstRun.current) {
+            firstRun.current = false;
+
+            return;
+        }
+        storedSettings.save({ teachers: settings });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [settings]);
     const [views, setViews] = useState<View[]>([]);
     const [edit, setEdit] = useState<{ ids: number[]; form: Setting } | null>(
         null,
@@ -404,11 +419,6 @@ function TeacherPermissionsContent({
     useAttendanceMessages(
         canView
             ? [
-                  {
-                      key: "results-teacher-permissions-note",
-                      text: t().results.settingsTable.notStored,
-                      tone: "info",
-                  },
               ]
             : [
                   {

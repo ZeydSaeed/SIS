@@ -19,6 +19,7 @@ import {
     RegistryTextField,
 } from "@/components/organization/registry-sheet";
 import {
+    useStoredResultsSettings,
     ResultsCellInput,
     ResultsCellSelect,
     ResultsPage,
@@ -109,10 +110,16 @@ export function ResultsSettingsPage({
     const yearId =
         (usePage().props as { academicYearId?: number | null })
             .academicYearId ?? null;
-    const [values, setValuesState] = useState<SettingValues>(defaults);
+    // Stored per school and year (owner's request, 2026-12-01); a page never saved shows its defaults.
+    const storedSettings = useStoredResultsSettings(storageKey);
+    const [values, setValuesState] = useState<SettingValues>(() => ({
+        ...defaults,
+        ...((storedSettings.stored ?? {}) as SettingValues),
+    }));
     const setValues = (next: SettingValues) => {
         setValuesState(next);
         onValuesChange?.(next);
+        storedSettings.save(next);
     };
     const [groupFilter, setGroupFilter] = useState<string[]>([]);
     // «تعديل» edits in the window; «تحرير» (inline) the same form in the table's value cells.
@@ -347,7 +354,6 @@ export function ResultsSettingsPage({
         }
         setValues(edit.form);
         setEdit(null);
-        showSuccess(texts.saved);
     };
 
     const editGroups = useMemo(

@@ -1,0 +1,461 @@
+<?php
+
+namespace App\Infrastructure\Persistence\Grading;
+
+use App\Application\Grading\Contracts\GradingReadPort;
+use App\Database\SchemaHelper;
+use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
+use App\Domain\Grading\ValueObjects\DecisionStatus;
+use App\Domain\Teachers\ValueObjects\TeachingAssignmentStatus;
+use Illuminate\Support\Facades\DB;
+
+/** «نظام الدرجات» read models — explicit columns, school-scoped filters (RLS also applies), no N+1. */
+final class EloquentGradingReadRepository implements GradingReadPort
+{
+    private ?bool $ready = null;
+
+    public function ready(): bool
+    {
+        return $this->ready ??= DB::table('information_schema.columns')
+            ->where('table_schema', 'exams')->where('table_name', 'student_grades')->where('column_name', 'assessment_item_id')
+            ->exists()
+            && DB::table('information_schema.tables')->where('table_schema', 'grading')->where('table_name', 'subject_results')->exists();
+    }
+
+    public function dashboard(int $schoolId, int $academicYearId): array
+    {
+        $sheets = array_fill_keys(['draft', 'submitted', 'under_review', 'approved', 'locked'], 0);
+        $names = [1 => 'draft', 2 => 'submitted', 3 => 'under_review', 4 => 'approved', 5 => 'locked'];
+        DB::table(self::t('grading', 'gradebook_sheets'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)
+            ->groupBy('status')->get(['status', DB::raw('count(*) as n')])
+            ->each(static function (object $r) use (&$sheets, $names): void {
+                $sheets[$names[(int) $r->status]] = (int) $r->n;
+            });
+
+        $results = ['passed' => 0, 'failed' => 0, 'exempt' => 0, 'incomplete' => 0, 'absent' => 0];
+        $rNames = [1 => 'passed', 2 => 'failed', 3 => 'exempt', 4 => 'incomplete', 5 => 'absent'];
+        DB::table(self::t('grading', 'subject_results'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('is_current', true)
+            ->groupBy('status')->get(['status', DB::raw('count(*) as n')])
+            ->each(static function (object $r) use (&$results, $rNames): void {
+                $results[$rNames[(int) $r->status]] = (int) $r->n;
+            });
+
+        $plans = DB::table(self::t('exams', 'assessment_plans'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)
+            ->selectRaw('count(*) filter (where status = ?) as active, count(*) filter (where status <> 2) as draft', [AssessmentPlanStatus::Active->value])
+            ->first();
+        $pending = static fn (string $table): int => (int) DB::table(self::t('grading', $table))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)
+            ->where('status', DecisionStatus::Proposed->value)->count();
+        $people = DB::table(self::t('enrollment', 'enrollments'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('status', 1)->whereNull('effective_to')
+            ->selectRaw('count(*) as students, count(distinct section_id) as sections')->first();
+        $marks = (int) DB::table(self::t('exams', 'student_grades'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)
+            ->whereNotNull('assessment_item_id')->where('is_current', true)->count();
+
+        return [
+            'sheets' => $sheets,
+            'results' => $results,
+            'plans' => ['active' => (int) ($plans->active ?? 0), 'draft' => (int) ($plans->draft ?? 0)],
+            'adjustments_pending' => $pending('adjustments'),
+            'exemptions_pending' => $pending('exemptions'),
+            'students' => (int) ($people->students ?? 0),
+            'sections' => (int) ($people->sections ?? 0),
+            'marks' => $marks,
+        ];
+    }
+
+    public function lookups(int $schoolId, int $academicYearId): array
+    {
+        $sections = DB::table(self::t('enrollment', 'sections').' as s')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('c.school_id', $schoolId)->where('c.academic_year_id', $academicYearId)->where('s.status', 1)->where('c.status', 1)
+            ->orderBy('c.name')->orderBy('s.name')
+            ->get(['s.id', 's.name', 'c.id as class_id', 'c.name as class_name'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name, 'class_id' => (int) $r->class_id, 'class_name' => (string) $r->class_name])
+            ->all();
+        $subjects = DB::table(self::t('curriculum', 'curriculum_subjects').' as cs')
+            ->join(self::t('curriculum', 'curricula').' as cu', 'cu.id', '=', 'cs.curriculum_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'cs.subject_id')
+            ->where('cu.school_id', $schoolId)->where('cu.academic_year_id', $academicYearId)->where('cs.status', 1)
+            ->groupBy('su.id', 'su.name', 'su.code')
+            ->orderBy('su.name')
+            ->get(['su.id', 'su.name', 'su.code'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name, 'code' => (string) $r->code])
+            ->all();
+        $classes = DB::table(self::t('enrollment', 'classes'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('status', 1)
+            ->orderBy('name')->get(['id', 'name'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name])->all();
+        $departments = DB::table(self::t('organization', 'departments'))
+            ->where('school_id', $schoolId)->where('status', 1)
+            ->orderBy('name')->get(['id', 'name', 'branch_id'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name, 'branch_id' => $r->branch_id === null ? null : (int) $r->branch_id])->all();
+
+        $branches = DB::table(self::t('organization', 'branches'))
+            ->where('school_id', $schoolId)->where('status', 1)
+            ->orderBy('name')->get(['id', 'name'])
+            ->map(static fn (object $r): array => ['id' => (int) $r->id, 'name' => (string) $r->name])->all();
+
+        return ['sections' => $sections, 'subjects' => $subjects, 'classes' => $classes, 'departments' => $departments, 'branches' => $branches];
+    }
+
+    public function sheets(int $schoolId, int $academicYearId, array $filters): array
+    {
+        return $this->sheetQuery($schoolId)
+            ->where('g.academic_year_id', $academicYearId)
+            ->when(($filters['status'] ?? null) !== null, static fn ($q) => $q->where('g.status', $filters['status']))
+            ->when(($filters['section_id'] ?? null) !== null, static fn ($q) => $q->where('g.section_id', $filters['section_id']))
+            ->when(($filters['subject_id'] ?? null) !== null, static fn ($q) => $q->where('g.subject_id', $filters['subject_id']))
+            ->orderByDesc('g.updated_at')->orderByDesc('g.id')
+            ->limit(500)
+            ->get(self::SHEET_COLUMNS)
+            ->map(static fn (object $r): array => self::sheetRow($r))
+            ->all();
+    }
+
+    public function sheet(int $schoolId, int $sheetId): ?array
+    {
+        $row = $this->sheetQuery($schoolId)->where('g.id', $sheetId)->first(self::SHEET_COLUMNS);
+
+        return $row === null ? null : self::sheetRow($row);
+    }
+
+    public function sheetIdFor(int $schoolId, int $academicYearId, int $itemId, int $subjectId, int $sectionId): ?int
+    {
+        $id = DB::table(self::t('grading', 'gradebook_sheets'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)
+            ->where('item_id', $itemId)->where('subject_id', $subjectId)->where('section_id', $sectionId)
+            ->value('id');
+
+        return $id === null ? null : (int) $id;
+    }
+
+    public function sheetEvents(int $schoolId, int $sheetId): array
+    {
+        return DB::table(self::t('grading', 'gradebook_sheet_events').' as e')
+            ->leftJoin('users as u', 'u.id', '=', 'e.actor_id')
+            ->where('e.school_id', $schoolId)->where('e.sheet_id', $sheetId)
+            ->orderByDesc('e.id')->limit(200)
+            ->get(['e.id', 'e.action', 'e.from_status', 'e.to_status', 'e.note', 'e.affected', 'e.created_at', 'u.name as actor'])
+            ->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'action' => (int) $r->action,
+                'from_status' => $r->from_status === null ? null : (int) $r->from_status,
+                'to_status' => (int) $r->to_status,
+                'note' => $r->note,
+                'affected' => (int) $r->affected,
+                'at' => (string) $r->created_at,
+                'actor' => $r->actor,
+            ])->all();
+    }
+
+    public function results(int $schoolId, int $academicYearId, array $filters): array
+    {
+        return $this->resultQuery($schoolId)
+            ->where('r.academic_year_id', $academicYearId)
+            ->when(($filters['section_id'] ?? null) !== null, static fn ($q) => $q->where('r.section_id', $filters['section_id']))
+            ->when(($filters['subject_id'] ?? null) !== null, static fn ($q) => $q->where('r.subject_id', $filters['subject_id']))
+            ->when(($filters['status'] ?? null) !== null, static fn ($q) => $q->where('r.status', $filters['status']))
+            ->orderBy('su.name')->orderBy('st.full_name')
+            ->limit(2000)
+            ->get(self::RESULT_COLUMNS)
+            ->map(static fn (object $r): array => self::resultRow($r))
+            ->all();
+    }
+
+    public function result(int $schoolId, int $resultId): ?array
+    {
+        $row = $this->resultQuery($schoolId)->where('r.id', $resultId)->first([...self::RESULT_COLUMNS, 'r.trace', 'r.input_fingerprint', 'r.run_id']);
+        if ($row === null) {
+            return null;
+        }
+
+        return self::resultRow($row) + [
+            'trace' => json_decode((string) $row->trace, true),
+            'fingerprint' => trim((string) $row->input_fingerprint),
+            'run_id' => (int) $row->run_id,
+        ];
+    }
+
+    public function transcript(int $schoolId, int $academicYearId, int $enrollmentId): array
+    {
+        $student = DB::table(self::t('enrollment', 'enrollments').' as e')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'e.student_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 'e.class_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'e.section_id')
+            ->leftJoin(self::t('organization', 'branches').' as b', 'b.id', '=', 'e.branch_id')
+            ->leftJoin(self::t('organization', 'departments').' as d', 'd.id', '=', 'e.department_id')
+            ->leftJoin(self::t('academic', 'academic_years').' as y', 'y.id', '=', 'e.academic_year_id')
+            ->where('e.school_id', $schoolId)->where('e.id', $enrollmentId)->where('e.academic_year_id', $academicYearId)
+            ->first(['e.id', 'st.full_name', 'st.student_code', 'c.name as class_name', 's.name as section_name',
+                'b.name as branch_name', 'd.name as department_name', 'y.name as year_name']);
+        if ($student === null) {
+            return ['student' => null, 'results' => []];
+        }
+        $results = $this->resultQuery($schoolId)
+            ->where('r.academic_year_id', $academicYearId)->where('r.enrollment_id', $enrollmentId)
+            ->orderBy('su.name')
+            ->get(self::RESULT_COLUMNS)
+            ->map(static fn (object $r): array => self::resultRow($r))->all();
+
+        return ['student' => (array) $student, 'results' => $results];
+    }
+
+    public function students(int $schoolId, int $academicYearId, string $search, int $limit): array
+    {
+        $search = trim($search);
+
+        return DB::table(self::t('enrollment', 'enrollments').' as e')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'e.student_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 'e.class_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'e.section_id')
+            ->where('e.school_id', $schoolId)->where('e.academic_year_id', $academicYearId)
+            ->where('e.status', 1)->whereNull('e.effective_to')
+            ->when($search !== '', static fn ($q) => $q->where(static fn ($w) => $w
+                ->where('st.full_name', 'ilike', '%'.$search.'%')->orWhere('st.student_code', 'ilike', '%'.$search.'%')))
+            ->orderBy('st.full_name')
+            ->limit($limit)
+            ->get(['e.id', 'st.full_name', 'st.student_code', 'c.name as class_name', 's.name as section_name'])
+            ->map(static fn (object $r): array => [
+                'enrollment_id' => (int) $r->id,
+                'name' => (string) $r->full_name,
+                'code' => $r->student_code,
+                'class_name' => (string) $r->class_name,
+                'section_name' => (string) $r->section_name,
+            ])->all();
+    }
+
+    public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status): array
+    {
+        $exemptions = $table === 'exemptions';
+        $q = DB::table(self::t('grading', $exemptions ? 'exemptions' : 'adjustments').' as x')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'x.subject_id')
+            ->leftJoin(self::t('enrollment', 'enrollments').' as e', 'e.id', '=', 'x.enrollment_id')
+            ->leftJoin(self::t('students', 'students').' as st', 'st.id', '=', 'e.student_id')
+            ->leftJoin('users as ru', 'ru.id', '=', 'x.requested_by')
+            ->leftJoin('users as du', 'du.id', '=', 'x.decided_by')
+            ->where('x.school_id', $schoolId)->where('x.academic_year_id', $academicYearId)
+            ->when($status !== null, static fn ($w) => $w->where('x.status', $status))
+            ->orderByDesc('x.id')->limit(1000);
+        $columns = ['x.id', 'x.status', 'x.reason', 'x.reference', 'x.requested_at', 'x.decided_at', 'x.decision_note', 'x.requested_by',
+            'su.name as subject_name', 'st.full_name as student_name', 'ru.name as requested_name', 'du.name as decided_name', 'x.enrollment_id'];
+        if ($exemptions) {
+            $q->leftJoin(self::t('enrollment', 'sections').' as sc', 'sc.id', '=', 'x.section_id')
+                ->leftJoin(self::t('enrollment', 'classes').' as cl', 'cl.id', '=', 'x.class_id')
+                ->leftJoin(self::t('organization', 'departments').' as dp', 'dp.id', '=', 'x.department_id');
+            $columns = [...$columns, 'x.method', 'x.score', 'sc.name as section_name', 'cl.name as class_name', 'dp.name as department_name'];
+        } else {
+            $columns = [...$columns, 'x.adjustment_type', 'x.amount', 'x.authority'];
+        }
+
+        return $q->get($columns)->map(static fn (object $r): array => array_merge((array) $r, [
+            'id' => (int) $r->id,
+            'status' => (int) $r->status,
+            'requested_by' => $r->requested_by === null ? null : (int) $r->requested_by,
+            'enrollment_id' => $r->enrollment_id === null ? null : (int) $r->enrollment_id,
+        ]))->all();
+    }
+
+    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId): array
+    {
+        return DB::table(self::t('teachers', 'teaching_assignments').' as a')
+            ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'a.subject_id')
+            ->join(self::t('organization', 'branches').' as b', 'b.id', '=', 'a.branch_id')
+            ->leftJoin(self::t('organization', 'departments').' as d', 'd.id', '=', 'a.department_id')
+            ->leftJoin(self::t('enrollment', 'classes').' as c', 'c.id', '=', 'a.class_id')
+            ->leftJoin(self::t('enrollment', 'sections').' as s', 's.id', '=', 'a.section_id')
+            ->where('a.school_id', $schoolId)->where('a.academic_year_id', $academicYearId)
+            ->when($teacherUserId !== null, static fn ($q) => $q->where('t.user_id', $teacherUserId))
+            ->orderBy('t.full_name')->orderBy('su.name')
+            ->limit(3000)
+            ->get(['a.id', 'a.status', 'a.role', 'a.subject_type', 'a.effective_from', 'a.effective_to', 't.full_name as teacher_name',
+                'su.name as subject_name', 'b.name as branch_name', 'd.name as department_name', 'c.name as class_name', 's.name as section_name'])
+            ->map(static fn (object $r): array => array_merge((array) $r, [
+                'id' => (int) $r->id,
+                'status' => (int) $r->status,
+                'role' => (int) $r->role,
+                'subject_type' => $r->subject_type === null ? null : (int) $r->subject_type,
+                'active' => (int) $r->status === TeachingAssignmentStatus::Active,
+            ]))->all();
+    }
+
+    public function reports(int $schoolId, int $academicYearId): array
+    {
+        $bySubject = DB::table(self::t('grading', 'subject_results').' as r')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'r.subject_id')
+            ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
+            ->groupBy('su.id', 'su.name')->orderBy('su.name')
+            ->get([
+                'su.id', 'su.name',
+                DB::raw('count(*) as students'),
+                DB::raw('count(*) filter (where r.status = 1) as passed'),
+                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
+                DB::raw('count(*) filter (where r.status = 3) as exempt'),
+                DB::raw('count(*) filter (where r.status = 4) as incomplete'),
+                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 < 50) as b0'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 50 and r.final_score / r.max_score * 100 < 60) as b50'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 60 and r.final_score / r.max_score * 100 < 70) as b60'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 70 and r.final_score / r.max_score * 100 < 80) as b70'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 80 and r.final_score / r.max_score * 100 < 90) as b80'),
+                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 90) as b90'),
+            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
+
+        $bySection = DB::table(self::t('grading', 'subject_results').' as r')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'r.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
+            ->groupBy('s.id', 's.name', 'c.name')->orderBy('c.name')->orderBy('s.name')
+            ->get([
+                's.id', 's.name', 'c.name as class_name',
+                DB::raw('count(*) as results'),
+                DB::raw('count(*) filter (where r.status = 1) as passed'),
+                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
+                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
+            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
+
+        $progress = DB::table(self::t('grading', 'gradebook_sheets').' as g')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
+            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)
+            ->groupBy('su.id', 'su.name')->orderBy('su.name')
+            ->get([
+                'su.id', 'su.name',
+                DB::raw('count(*) as sheets'),
+                DB::raw('count(*) filter (where g.status = 1) as draft'),
+                DB::raw('count(*) filter (where g.status in (2, 3)) as in_review'),
+                DB::raw('count(*) filter (where g.status in (4, 5)) as approved'),
+            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
+
+        $teachers = DB::table(self::t('exams', 'student_grades').' as g')
+            ->join('users as u', 'u.id', '=', 'g.entered_by')
+            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)->whereNotNull('g.assessment_item_id')
+            ->groupBy('u.id', 'u.name')->orderBy('u.name')
+            ->get([
+                'u.id', 'u.name',
+                DB::raw('count(*) as entries'),
+                DB::raw('count(*) filter (where g.is_current) as current'),
+                DB::raw('count(*) filter (where g.correction_of_grade_id is not null) as corrections'),
+                DB::raw('max(g.entered_at) as last_entry'),
+            ])->map(static fn (object $r): array => (array) $r)->all();
+
+        // Student standing: subjects passed / failed and the average of final marks, ranked in the section and the school.
+        $ranking = DB::table(self::t('grading', 'subject_results').' as r')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'r.student_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'r.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
+            ->groupBy('r.enrollment_id', 'st.full_name', 'st.student_code', 'r.section_id', 's.name', 'c.name')
+            ->orderBy('c.name')->orderBy('s.name')->orderByRaw('avg(r.final_score / r.max_score * 100) desc nulls last')
+            ->limit(3000)
+            ->get([
+                'r.enrollment_id as id', 'st.full_name as name', 'st.student_code as code', 's.name as section_name', 'c.name as class_name',
+                DB::raw('count(*) as subjects'),
+                DB::raw('count(*) filter (where r.status = 1) as passed'),
+                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
+                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
+                DB::raw('rank() over (partition by r.section_id order by avg(r.final_score / r.max_score * 100) desc nulls last) as section_rank'),
+                DB::raw('rank() over (order by avg(r.final_score / r.max_score * 100) desc nulls last) as school_rank'),
+            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) && ! is_string($v) ? $v + 0 : $v, (array) $r))->all();
+
+        return ['subjects' => $bySubject, 'sections' => $bySection, 'progress' => $progress, 'teachers' => $teachers, 'ranking' => $ranking];
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private const SHEET_COLUMNS = [
+        'g.id', 'g.status', 'g.lock_version', 'g.academic_year_id', 'g.plan_id', 'g.item_id', 'g.subject_id', 'g.section_id',
+        'g.submitted_at', 'g.approved_at', 'g.updated_at', 'g.last_note',
+        'i.title as item_title', 'su.name as subject_name', 's.name as section_name', 'c.name as class_name', 'p.name as plan_name',
+        'sb.name as submitted_name', 'ab.name as approved_name', 'g.submitted_by', 'g.approved_by',
+    ];
+
+    private function sheetQuery(int $schoolId): \Illuminate\Database\Query\Builder
+    {
+        return DB::table(self::t('grading', 'gradebook_sheets').' as g')
+            ->join(self::t('exams', 'assessment_plan_items').' as i', 'i.id', '=', 'g.item_id')
+            ->join(self::t('exams', 'assessment_plans').' as p', 'p.id', '=', 'g.plan_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'g.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->leftJoin('users as sb', 'sb.id', '=', 'g.submitted_by')
+            ->leftJoin('users as ab', 'ab.id', '=', 'g.approved_by')
+            ->where('g.school_id', $schoolId);
+    }
+
+    private static function sheetRow(object $r): array
+    {
+        return [
+            'id' => (int) $r->id,
+            'status' => (int) $r->status,
+            'lock_version' => (int) $r->lock_version,
+            'academic_year_id' => (int) $r->academic_year_id,
+            'plan_id' => (int) $r->plan_id,
+            'item_id' => (int) $r->item_id,
+            'subject_id' => (int) $r->subject_id,
+            'section_id' => (int) $r->section_id,
+            'item_title' => (string) $r->item_title,
+            'subject_name' => (string) $r->subject_name,
+            'section_name' => (string) $r->section_name,
+            'class_name' => (string) $r->class_name,
+            'plan_name' => (string) $r->plan_name,
+            'submitted_name' => $r->submitted_name,
+            'submitted_by' => $r->submitted_by === null ? null : (int) $r->submitted_by,
+            'approved_name' => $r->approved_name,
+            'approved_by' => $r->approved_by === null ? null : (int) $r->approved_by,
+            'submitted_at' => $r->submitted_at,
+            'approved_at' => $r->approved_at,
+            'updated_at' => (string) $r->updated_at,
+            'last_note' => $r->last_note,
+        ];
+    }
+
+    private const RESULT_COLUMNS = [
+        'r.id', 'r.enrollment_id', 'r.subject_id', 'r.section_id', 'r.raw_score', 'r.adjustment_total', 'r.final_score', 'r.max_score',
+        'r.pass_score', 'r.status', 'r.calculated_at', 'st.full_name', 'st.student_code', 'su.name as subject_name',
+        's.name as section_name', 'c.name as class_name',
+    ];
+
+    private function resultQuery(int $schoolId): \Illuminate\Database\Query\Builder
+    {
+        return DB::table(self::t('grading', 'subject_results').' as r')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'r.student_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'r.subject_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'r.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('r.school_id', $schoolId)->where('r.is_current', true);
+    }
+
+    private static function resultRow(object $r): array
+    {
+        $num = static fn (mixed $v): ?string => $v === null ? null : bcadd((string) $v, '0', 2);
+
+        return [
+            'id' => (int) $r->id,
+            'enrollment_id' => (int) $r->enrollment_id,
+            'subject_id' => (int) $r->subject_id,
+            'section_id' => (int) $r->section_id,
+            'student_name' => (string) $r->full_name,
+            'student_code' => $r->student_code,
+            'subject_name' => (string) $r->subject_name,
+            'section_name' => (string) $r->section_name,
+            'class_name' => (string) $r->class_name,
+            'raw_score' => $num($r->raw_score),
+            'adjustment_total' => $num($r->adjustment_total),
+            'final_score' => $num($r->final_score),
+            'max_score' => $num($r->max_score),
+            'pass_score' => $num($r->pass_score),
+            'status' => (int) $r->status,
+            'calculated_at' => (string) $r->calculated_at,
+        ];
+    }
+
+    private static function t(string $schema, string $table): string
+    {
+        return SchemaHelper::qualified($schema, $table);
+    }
+}

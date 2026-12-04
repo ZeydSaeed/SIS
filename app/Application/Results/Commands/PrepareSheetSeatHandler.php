@@ -38,21 +38,7 @@ final class PrepareSheetSeatHandler implements CommandHandler
     {
         assert($command instanceof PrepareSheetSeatCommand);
 
-        $term = null;
-        foreach ($this->read->terms($command->academicYearId) as $row) {
-            if ($row['id'] === $command->termId) {
-                $term = $row;
-            }
-        }
-        $type = null;
-        foreach ($this->read->examTypes($command->schoolId) as $row) {
-            if ($row['id'] === $command->examTypeId) {
-                $type = $row;
-            }
-        }
-        if ($term === null || $type === null) {
-            throw SisDomainException::withCode('results.sheet.term_or_type_missing');
-        }
+        [$term, $type] = $this->termAndType($command);
 
         $key = $command->idempotencyKey;
         $examId = $this->read->examFor($command->schoolId, $command->academicYearId, $command->termId, $command->examTypeId);
@@ -108,5 +94,27 @@ final class PrepareSheetSeatHandler implements CommandHandler
         ))->examEnrollmentId;
 
         return PrepareSheetSeatResult::success($seatId, $examId);
+    }
+
+    /**
+     * The command's term (of its year) and mark type (of its school), or `results.sheet.term_or_type_missing`.
+     *
+     * @return array{0: array{id: int, name: string, start_date: string, end_date: string}, 1: array{id: int, name: string}}
+     */
+    private function termAndType(PrepareSheetSeatCommand $command): array
+    {
+        $term = array_values(array_filter(
+            $this->read->terms($command->academicYearId),
+            static fn (array $row): bool => $row['id'] === $command->termId,
+        ))[0] ?? null;
+        $type = array_values(array_filter(
+            $this->read->examTypes($command->schoolId),
+            static fn (array $row): bool => $row['id'] === $command->examTypeId,
+        ))[0] ?? null;
+        if ($term === null || $type === null) {
+            throw SisDomainException::withCode('results.sheet.term_or_type_missing');
+        }
+
+        return [$term, $type];
     }
 }

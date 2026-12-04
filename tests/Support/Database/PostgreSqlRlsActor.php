@@ -29,6 +29,8 @@ final class PostgreSqlRlsActor
             'results', 'graduation', 'certificates', 'security', 'audit', 'public', 'hr', 'leave',
             // EXAMIS 7.3a question bank.
             'bank',
+            // «نظام الدرجات» (ADR-026).
+            'grading',
         ];
 
         foreach ($schemas as $schema) {

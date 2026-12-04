@@ -1,5 +1,11 @@
 import { router } from "@inertiajs/react";
-import { FileSpreadsheet, History, PencilLine, Printer } from "lucide-react";
+import {
+    ClipboardList,
+    FileSpreadsheet,
+    History,
+    PencilLine,
+    Printer,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import {
     AttendanceTable,
@@ -30,6 +36,8 @@ import AppLayout from "@/layouts/app-layout";
 import { t } from "@/i18n";
 import type { BreadcrumbItem } from "@/types";
 
+type View = "exam" | "subject" | "all" | "teacher" | "place";
+
 type Place = {
     section_id: number;
     class_id: number;
@@ -39,6 +47,7 @@ type Place = {
 
 type Mark = {
     session_id: number;
+    exam_type_id: number;
     subject_id: number;
     subject_name: string;
     max_grade: number;
@@ -52,6 +61,20 @@ type Mark = {
     grade_status: number | null;
     entered_at: string | null;
     entered_by: string | null;
+};
+
+type SummaryRow = {
+    exam_type_id: number;
+    branch_id: number | null;
+    department_id: number | null;
+    class_id: number;
+    section_id: number;
+    subject_id: number;
+    subject_name: string;
+    entered: number;
+    absent: number;
+    passed: number;
+    percent_sum: number;
 };
 
 type HistoryData = {
@@ -108,6 +131,28 @@ type Props = {
     term_id: number | null;
     exam_type_id: number | null;
     exam_id: number | null;
+    view: View;
+    subject_id: number | null;
+    type_counts: Array<{ id: number; count: number }>;
+    summary: SummaryRow[];
+    place_students: Array<{
+        branch_id: number | null;
+        department_id: number | null;
+        class_id: number;
+        section_id: number;
+        students: number;
+    }>;
+    teaching: Array<{
+        teacher_id: number;
+        teacher_name: string;
+        subject_id: number;
+        subject_name: string;
+        class_id: number;
+        section_id: number;
+    }>;
+    branches: Array<{ id: number; name: string }>;
+    departments: Array<{ id: number; branch_id: number | null; name: string }>;
+    can_view_teachers: boolean;
     marks: Mark[];
     can_view_grades: boolean;
     can_enter_grades: boolean;
@@ -116,6 +161,17 @@ type Props = {
 };
 
 type Row = { id: number; name: string };
+
+/** One mark column of the student views: a subject in one mark type. */
+type Slot = {
+    key: string;
+    subjectId: number;
+    typeId: number;
+    header: string;
+    label: string;
+};
+
+const VIEWS: View[] = ["exam", "subject", "all", "teacher", "place"];
 
 /** A moment as «2026-11-30 14:05» (the server's ISO / SQL timestamps). */
 const when = (value: string | null | undefined) =>
@@ -134,13 +190,55 @@ const markText = (
             ? "—"
             : String(Number(mark.score));
 
+/** pass / fail / absent / empty of one seat's current mark (pass = at or above the session's pass mark). */
+const cellStatus = (mark: Mark | undefined) =>
+    mark === undefined || mark.grade_id === null
+        ? "empty"
+        : mark.is_absent
+          ? "absent"
+          : Number(mark.score) >= mark.pass_grade
+            ? "pass"
+            : "fail";
+
+/** A share as «73.5%» (— without a base). */
+const pct = (part: number, whole: number) =>
+    whole > 0 ? `${Math.round((part * 1000) / whole) / 10}%` : "—";
+
+/** The rows of a table as a CSV that Excel opens (UTF-8 mark for the Arabic text). */
+function downloadCsv(name: string, head: string[], body: string[][]) {
+    const csv = [head, ...body]
+        .map((line) =>
+            line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","),
+        )
+        .join("\r\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${name}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+}
+
+/** The page with the current choices, some of them changed. */
+function navigate(p: Props, over: Record<string, unknown>) {
+    visitWith("/results/sheet", {
+        academic_year_id: p.filters.academic_year_id,
+        section_id: p.section_id,
+        term_id: p.term_id,
+        exam_type_id: p.exam_type_id ?? 0,
+        view: p.view,
+        subject_id: p.subject_id,
+        ...over,
+    });
+}
+
 /**
- * «النتائج» (owner's request, 2026-11-29; attendance layout 2026-11-30): one section's results in the shared table —
- * a row per student, a column per subject of the chosen exam, with the official marks (owner's choice, 2026-11-30:
- * the official path). «تحرير الدرجات» enters a missing mark (EnterStudentGrade) or changes one (CorrectStudentGrade:
- * void + new mark, with a reason) for the selected students, through the «الدرجات» requests (permission + seat
- * scope) — nothing is ever erased. «تاريخ الدرجة» shows every version of one mark: who entered it and when, its
- * status, how it ended (corrected / voided, by whom, when, why) and the review requests filed on it.
+ * «النتائج» (owner's request, 2026-11-29; attendance layout 2026-11-30; views 2026-12-01). The side card «الامتحانات»
+ * (in place of the calendar) lists the term's mark types from «الامتحانات» with their marks; the page shows the
+ * official marks five ways: one mark type, one subject across the types, every type (a row per student each time,
+ * editable — EnterStudentGrade / CorrectStudentGrade with a reason, nothing erased — with «تاريخ الدرجة»), and the
+ * sums per teacher · subject · section and per branch · specialization · class · section, whose «تحرير» opens the
+ * chosen group's students for editing.
  */
 export default function ResultsSheet(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
@@ -150,28 +248,144 @@ export default function ResultsSheet(props: Props) {
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <SheetContent {...props} />
+            {props.view === "teacher" || props.view === "place" ? (
+                <SummaryContent {...props} />
+            ) : (
+                <SheetContent {...props} />
+            )}
         </AppLayout>
     );
 }
 
-function SheetContent({
-    places,
-    section_id: sectionId,
-    subjects,
-    students,
-    can_view_students: canView,
-    terms,
-    exam_types: examTypes,
-    term_id: termId,
-    exam_type_id: examTypeId,
-    exam_id: examId,
-    marks,
-    can_view_grades: canViewGrades,
-    can_enter_grades: canEnter,
-    history,
-    filters,
-}: Props) {
+/** «الامتحانات»: «كل الامتحانات» then each mark type with its marks; the chosen one as the calendar's chosen day. */
+function useExamCard(p: Props) {
+    const s = t().results.resultsSheet;
+    const counts = new Map(p.type_counts.map((row) => [row.id, row.count]));
+    const total = p.type_counts.reduce((sum, row) => sum + row.count, 0);
+    const items = [
+        { id: 0, name: s.allExams, count: total },
+        ...p.exam_types.map((type) => ({
+            id: type.id,
+            name: type.name,
+            count: counts.get(type.id) ?? 0,
+        })),
+    ];
+
+    return {
+        title: s.exams,
+        content: (
+            <div className="sis-att-board__totals" role="list">
+                {items.map((item) => {
+                    const chosen = (p.exam_type_id ?? 0) === item.id;
+
+                    return (
+                        <button
+                            key={item.id}
+                            type="button"
+                            role="listitem"
+                            className="sis-att-board__total sis-att-board__total--pick"
+                            data-selected={chosen ? "yes" : "no"}
+                            aria-current={chosen ? "true" : undefined}
+                            onClick={() =>
+                                navigate(p, { exam_type_id: item.id })
+                            }
+                        >
+                            <span className="sis-att-board__pick-name">
+                                <ClipboardList
+                                    className="size-3.5"
+                                    aria-hidden
+                                />
+                                {item.name}
+                            </span>
+                            <span
+                                className="sis-att-board__pick-count"
+                                dir="ltr"
+                            >
+                                {item.count > 0 ? item.count : "—"}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+        ),
+    };
+}
+
+/** Year · view · term · mark type — the filters every view starts with. */
+function useCommonFilterSpecs(p: Props) {
+    const s = t().results.resultsSheet;
+    const yearSpec = useYearFilterSpec(p.filters.academic_year_id, (year) =>
+        visitWith("/results/sheet", { academic_year_id: year, view: p.view }),
+    );
+
+    return {
+        yearSpec,
+        specs: [
+            yearSpec,
+            {
+                key: "view",
+                type: "single" as const,
+                label: s.view,
+                value: p.view,
+                options: VIEWS.map((view) => ({
+                    value: view,
+                    label: s.views[view],
+                })),
+                onChange: (value: string) =>
+                    value !== "" && navigate(p, { view: value }),
+            },
+            {
+                key: "term",
+                type: "single" as const,
+                label: s.term,
+                value: p.term_id === null ? "" : String(p.term_id),
+                options: p.terms.map((row) => ({
+                    value: String(row.id),
+                    label: row.name,
+                })),
+                onChange: (value: string) =>
+                    value !== "" && navigate(p, { term_id: value }),
+            },
+            {
+                key: "type",
+                type: "single" as const,
+                label: s.markType,
+                value: String(p.exam_type_id ?? 0),
+                options: [
+                    { value: "0", label: s.allExams },
+                    ...p.exam_types.map((row) => ({
+                        value: String(row.id),
+                        label: row.name,
+                    })),
+                ],
+                onChange: (value: string) =>
+                    value !== "" && navigate(p, { exam_type_id: value }),
+            },
+        ],
+    };
+}
+
+// ── The student views: «حسب الامتحان» · «حسب المادة» · «كل الامتحانات» ──────────────────────────────────────────────
+
+function SheetContent(p: Props) {
+    const {
+        places,
+        section_id: sectionId,
+        subjects,
+        students,
+        can_view_students: canView,
+        terms,
+        exam_types: examTypes,
+        term_id: termId,
+        exam_type_id: examTypeId,
+        marks,
+        can_view_grades: canViewGrades,
+        can_enter_grades: canEnter,
+        history,
+        filters,
+        view,
+        subject_id: subjectId,
+    } = p;
     const s = t().results.resultsSheet;
     const c = t().attendanceSystem.chrome;
     const { showSuccess, showError, showInfo, showInertiaErrors } =
@@ -180,27 +394,84 @@ function SheetContent({
     // Direct entry (DEC-061): a term and a mark type; the exam behind them is the system's business.
     const term = terms.find((row) => row.id === termId) ?? null;
     const examType = examTypes.find((row) => row.id === examTypeId) ?? null;
-    const ready = term !== null && examType !== null;
-    const rows: Row[] = students;
-    const selection = useAttendanceSelection(
-        rows,
-        (row) => row.id,
-        `results-sheet-${sectionId ?? 0}-${termId ?? 0}-${examTypeId ?? 0}`,
-    );
+    const subject = subjects.find((row) => row.id === subjectId) ?? null;
 
-    // enrollment id → subject id → its seat and current mark.
-    const byStudent = useMemo(() => {
-        const map = new Map<number, Map<number, Mark>>();
+    // The mark columns: the subjects in one type, one subject in the types, or every subject in every type.
+    const slots: Slot[] = useMemo(() => {
+        if (term === null) {
+            return [];
+        }
+        const types = examType ? [examType] : examTypes;
+        if (view === "exam") {
+            return examType
+                ? subjects.map((one) => ({
+                      key: `${one.id}:${examType.id}`,
+                      subjectId: one.id,
+                      typeId: examType.id,
+                      header: one.name,
+                      label: one.name,
+                  }))
+                : [];
+        }
+        if (view === "subject") {
+            return subject
+                ? types.map((type) => ({
+                      key: `${subject.id}:${type.id}`,
+                      subjectId: subject.id,
+                      typeId: type.id,
+                      header: type.name,
+                      label: `${subject.name} — ${type.name}`,
+                  }))
+                : [];
+        }
+
+        return subjects.flatMap((one) =>
+            types.map((type) => ({
+                key: `${one.id}:${type.id}`,
+                subjectId: one.id,
+                typeId: type.id,
+                header: `${one.name} — ${type.name}`,
+                label: `${one.name} — ${type.name}`,
+            })),
+        );
+    }, [term, examType, examTypes, subjects, subject, view]);
+    const ready = slots.length > 0;
+
+    // enrollment · subject · mark type → its seat and current mark.
+    const byKey = useMemo(() => {
+        const map = new Map<string, Mark>();
         for (const mark of marks) {
-            const own = map.get(mark.enrollment_id) ?? new Map<number, Mark>();
-            own.set(mark.subject_id, mark);
-            map.set(mark.enrollment_id, own);
+            map.set(
+                `${mark.enrollment_id}:${mark.subject_id}:${mark.exam_type_id}`,
+                mark,
+            );
         }
 
         return map;
     }, [marks]);
-    const markOf = (row: Row, subjectId: number) =>
-        byStudent.get(row.id)?.get(subjectId);
+    const markOf = (row: Row, slot: Slot) => byKey.get(`${row.id}:${slot.key}`);
+
+    // «الحالة»: the students with at least one shown mark in the chosen states.
+    const [statusPick, setStatusPick] = useState<string[]>([]);
+    const rows: Row[] = useMemo(
+        () =>
+            statusPick.length === 0
+                ? students
+                : students.filter((row) =>
+                      slots.some((slot) =>
+                          statusPick.includes(
+                              cellStatus(byKey.get(`${row.id}:${slot.key}`)),
+                          ),
+                      ),
+                  ),
+        [students, slots, byKey, statusPick],
+    );
+    const selection = useAttendanceSelection(
+        rows,
+        (row) => row.id,
+        `results-sheet-${view}-${sectionId ?? 0}-${termId ?? 0}-${examTypeId ?? 0}-${subjectId ?? 0}`,
+    );
+
     // «تعديل» edits the marks in the window; «تحرير» (inline) the same values in the table's cells.
     const [edit, setEdit] = useState<{
         rows: Row[];
@@ -208,8 +479,7 @@ function SheetContent({
         reason: string;
         inline?: boolean;
     } | null>(null);
-    const cellKey = (rowId: number, subjectId: number) =>
-        `${rowId}:${subjectId}`;
+    const cellKey = (rowId: number, slot: Slot) => `${rowId}:${slot.key}`;
 
     const columns: AttendanceColumn<Row>[] = [
         {
@@ -219,16 +489,16 @@ function SheetContent({
             cell: (row) => <bdi>{row.name}</bdi>,
             text: (row) => row.name,
         },
-        ...subjects.map((subject): AttendanceColumn<Row> => ({
-            id: `subject-${subject.id}`,
-            header: subject.name,
+        ...slots.map((slot): AttendanceColumn<Row> => ({
+            id: `slot-${slot.key}`,
+            header: slot.header,
             kind: "num",
             cell: (row) => {
-                const key = cellKey(row.id, subject.id);
+                const key = cellKey(row.id, slot);
 
                 return edit?.inline && key in edit.values ? (
                     <ResultsCellInput
-                        label={`${row.name} — ${subject.name}`}
+                        label={`${row.name} — ${slot.label}`}
                         width="4.5rem"
                         value={edit.values[key] ?? ""}
                         onChange={(value) =>
@@ -246,17 +516,46 @@ function SheetContent({
                         }
                     />
                 ) : (
-                    markText(markOf(row, subject.id), s.absent)
+                    markText(markOf(row, slot), s.absent)
                 );
             },
-            text: (row) => markText(markOf(row, subject.id), s.absent),
+            text: (row) => markText(markOf(row, slot), s.absent),
         })),
-        { id: "total", header: s.total, kind: "num", cell: () => "—" },
-        { id: "percent", header: s.percent, kind: "num", cell: () => "—" },
-        { id: "failed", header: s.failed, kind: "num", cell: () => "—" },
-        { id: "absences", header: s.absences, kind: "num", cell: () => "—" },
-        { id: "rank", header: s.rank, kind: "num", cell: () => "—" },
-        { id: "grade", header: s.grade, kind: "num", cell: () => "—" },
+        ...(view === "exam"
+            ? ([
+                  {
+                      id: "total",
+                      header: s.total,
+                      kind: "num",
+                      cell: () => "—",
+                  },
+                  {
+                      id: "percent",
+                      header: s.percent,
+                      kind: "num",
+                      cell: () => "—",
+                  },
+                  {
+                      id: "failed",
+                      header: s.failed,
+                      kind: "num",
+                      cell: () => "—",
+                  },
+                  {
+                      id: "absences",
+                      header: s.absences,
+                      kind: "num",
+                      cell: () => "—",
+                  },
+                  { id: "rank", header: s.rank, kind: "num", cell: () => "—" },
+                  {
+                      id: "grade",
+                      header: s.grade,
+                      kind: "num",
+                      cell: () => "—",
+                  },
+              ] as AttendanceColumn<Row>[])
+            : []),
     ];
     const viewer = useRowViewer(columns, (row) => row.name);
 
@@ -270,9 +569,9 @@ function SheetContent({
         }
         const values: Record<string, string> = {};
         for (const row of targets) {
-            for (const subject of subjects) {
-                const mark = markOf(row, subject.id);
-                values[cellKey(row.id, subject.id)] =
+            for (const slot of slots) {
+                const mark = markOf(row, slot);
+                values[cellKey(row.id, slot)] =
                     mark === undefined
                         ? ""
                         : markText(mark, "غ").replace("—", "");
@@ -287,7 +586,7 @@ function SheetContent({
         }
         type Change = {
             row: Row;
-            subjectId: number;
+            slot: Slot;
             mark: Mark | undefined;
             score: string | null;
             absent: boolean;
@@ -295,12 +594,10 @@ function SheetContent({
         const changes: Change[] = [];
         const problems: string[] = [];
         for (const row of edit.rows) {
-            for (const subject of subjects) {
-                const mark = markOf(row, subject.id);
+            for (const slot of slots) {
+                const mark = markOf(row, slot);
                 const max = mark?.max_grade ?? 100;
-                const text = (
-                    edit.values[cellKey(row.id, subject.id)] ?? ""
-                ).trim();
+                const text = (edit.values[cellKey(row.id, slot)] ?? "").trim();
                 const before =
                     mark === undefined
                         ? ""
@@ -320,17 +617,14 @@ function SheetContent({
                 ) {
                     problems.push(
                         s.outOfRange
-                            .replace(
-                                ":subject",
-                                `${row.name} — ${subject.name}`,
-                            )
+                            .replace(":subject", `${row.name} — ${slot.label}`)
                             .replace(":max", String(max)),
                     );
                     continue;
                 }
                 changes.push({
                     row,
-                    subjectId: subject.id,
+                    slot,
                     mark,
                     score: absent ? null : String(n),
                     absent,
@@ -374,9 +668,9 @@ function SheetContent({
                           data: {
                               academic_year_id: filters.academic_year_id,
                               term_id: termId,
-                              exam_type_id: examTypeId,
+                              exam_type_id: one.slot.typeId,
                               enrollment_id: one.row.id,
-                              subject_id: one.subjectId,
+                              subject_id: one.slot.subjectId,
                               score: one.score,
                               is_absent: one.absent,
                           },
@@ -406,7 +700,7 @@ function SheetContent({
     // ── «تاريخ الدرجة»: one mark's whole life, loaded on demand (a partial reload of `history`) ─────────────────
     const [historyFor, setHistoryFor] = useState<{
         row: Row;
-        subjectId: number | null;
+        slotKey: string | null;
     } | null>(null);
     const loadHistory = (seatId: number) =>
         router.reload({ only: ["history"], data: { history: seatId } });
@@ -416,21 +710,20 @@ function SheetContent({
 
             return;
         }
-        const first = subjects.find(
-            (subject) => markOf(targets[0], subject.id)?.grade_id,
-        );
+        const first = slots.find((slot) => markOf(targets[0], slot)?.grade_id);
         setHistoryFor({
             row: targets[0],
-            subjectId: first?.id ?? subjects[0]?.id ?? null,
+            slotKey: first?.key ?? slots[0]?.key ?? null,
         });
-        const seat = first ? markOf(targets[0], first.id) : undefined;
+        const seat = first ? markOf(targets[0], first) : undefined;
         if (seat) {
             loadHistory(seat.exam_enrollment_id);
         }
     };
+    const historySlot = slots.find((slot) => slot.key === historyFor?.slotKey);
     const historySeat =
-        historyFor && historyFor.subjectId !== null
-            ? markOf(historyFor.row, historyFor.subjectId)
+        historyFor && historySlot
+            ? markOf(historyFor.row, historySlot)
             : undefined;
     const shownHistory =
         history &&
@@ -439,41 +732,26 @@ function SheetContent({
             ? history
             : null;
 
+    const titleText = [
+        s.title,
+        place ? `${place.class} ${place.section}` : null,
+        view === "subject" && subject ? subject.name : null,
+        examType ? examType.name : s.allExams,
+        term?.name ?? null,
+    ]
+        .filter(Boolean)
+        .join(" — ");
+
     const exportExcel = () => {
-        const head = [
-            s.name,
-            ...subjects.map((subject) => subject.name),
-            s.total,
-            s.percent,
-            s.failed,
-            s.absences,
-            s.rank,
-            s.grade,
-        ];
-        const body = students.map((student) => [
-            student.name,
-            ...subjects.map((subject) =>
-                markText(markOf(student, subject.id), s.absent),
+        downloadCsv(
+            titleText,
+            columns.map((column) => String(column.header)),
+            rows.map((row) =>
+                columns.map((column) =>
+                    column.text ? String(column.text(row)) : "—",
+                ),
             ),
-            "—",
-            "—",
-            "—",
-            "—",
-            "—",
-            "—",
-        ]);
-        const csv = [head, ...body]
-            .map((line) =>
-                line.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","),
-            )
-            .join("\r\n");
-        // A UTF-8 mark so Excel reads the Arabic text.
-        const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = `${s.title} - ${place ? `${place.class} ${place.section}` : ""}${ready ? ` - ${examType.name} ${term.name}` : ""}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
+        );
         showSuccess(s.exported);
     };
 
@@ -501,9 +779,7 @@ function SheetContent({
                             label: s.history,
                             icon: History,
                             iconTone: "education",
-                            disabled:
-                                selection.targets.length !== 1 ||
-                                examId === null,
+                            disabled: selection.targets.length !== 1 || !ready,
                             title:
                                 selection.targets.length !== 1
                                     ? s.needOne
@@ -553,10 +829,11 @@ function SheetContent({
             sectionId,
             termId,
             examTypeId,
-            examId,
+            subjectId,
+            view,
+            slots,
             marks,
-            students.length,
-            subjects.length,
+            rows,
             canEnter,
             edit,
             busy,
@@ -564,12 +841,10 @@ function SheetContent({
     );
     useResultsEditRibbon("results", editGroups);
 
-    const yearSpec = useYearFilterSpec(filters.academic_year_id, (year) =>
-        visitWith("/results/sheet", { academic_year_id: year }),
-    );
+    const common = useCommonFilterSpecs(p);
     useAttendanceHomeFilters(
         [
-            yearSpec,
+            ...common.specs,
             {
                 key: "section",
                 type: "single",
@@ -581,58 +856,52 @@ function SheetContent({
                 })),
                 onChange: (value: string) =>
                     value !== "" &&
-                    visitWith("/results/sheet", {
-                        academic_year_id: filters.academic_year_id,
-                        section_id: value,
-                    }),
+                    navigate(p, { section_id: value, subject_id: null }),
             },
+            ...(view === "subject"
+                ? [
+                      {
+                          key: "subject",
+                          type: "single" as const,
+                          label: s.subject,
+                          value: subjectId === null ? "" : String(subjectId),
+                          options: subjects.map((row) => ({
+                              value: String(row.id),
+                              label: row.name,
+                          })),
+                          onChange: (value: string) =>
+                              value !== "" &&
+                              navigate(p, { subject_id: value }),
+                      },
+                  ]
+                : []),
             {
-                key: "term",
-                type: "single",
-                label: s.term,
-                value: termId === null ? "" : String(termId),
-                options: terms.map((row) => ({
-                    value: String(row.id),
-                    label: row.name,
+                key: "status",
+                type: "multi",
+                label: s.statusFilter,
+                allLabel: s.all,
+                values: statusPick,
+                options: ["pass", "fail", "absent", "empty"].map((value) => ({
+                    value,
+                    label: s.statuses[value],
                 })),
-                onChange: (value: string) =>
-                    value !== "" &&
-                    visitWith("/results/sheet", {
-                        academic_year_id: filters.academic_year_id,
-                        section_id: sectionId,
-                        term_id: value,
-                        exam_type_id: examTypeId,
-                    }),
-            },
-            {
-                key: "type",
-                type: "single",
-                label: s.markType,
-                value: examTypeId === null ? "" : String(examTypeId),
-                options: examTypes.map((row) => ({
-                    value: String(row.id),
-                    label: row.name,
-                })),
-                onChange: (value: string) =>
-                    value !== "" &&
-                    visitWith("/results/sheet", {
-                        academic_year_id: filters.academic_year_id,
-                        section_id: sectionId,
-                        term_id: termId,
-                        exam_type_id: value,
-                    }),
+                onChange: (values: string[]) => setStatusPick(values),
             },
         ],
-        null,
+        statusPick.length > 0 ? () => setStatusPick([]) : null,
         [
             filters.academic_year_id,
             sectionId,
             termId,
             examTypeId,
+            subjectId,
+            view,
+            statusPick,
             places.length,
             terms.length,
             examTypes.length,
-            yearSpec.options.length,
+            subjects.length,
+            common.yearSpec.options.length,
         ],
     );
     useAttendanceMessages([
@@ -654,7 +923,7 @@ function SheetContent({
                   },
               ]
             : []),
-        ...(canViewGrades && !ready && places.length > 0
+        ...(canViewGrades && term === null && places.length > 0
             ? [
                   {
                       key: "results-sheet-no-term-type",
@@ -674,27 +943,24 @@ function SheetContent({
             : []),
     ]);
 
-    const titleText = [
-        s.title,
-        place ? `${place.class} ${place.section}` : null,
-        ready ? `${examType.name} — ${term.name}` : null,
-    ]
-        .filter(Boolean)
-        .join(" — ");
     const status = (code: number) => s.gradeStatuses[code] ?? String(code);
 
     return (
-        <ResultsPage title={titleText} current="results">
+        <ResultsPage
+            title={titleText}
+            current="results"
+            calendar={useExamCard(p)}
+        >
             <AttendanceTable
-                caption={place ? `${place.class} ${place.section}` : s.title}
-                storageKey={`results-sheet-${subjects.length}`}
+                caption={titleText}
+                storageKey={`results-sheet-${view}-${slots.length}`}
                 rows={rows}
                 rowKey={(row) => row.id}
                 columns={columns}
                 emptyText={
                     !canView
                         ? s.noPermission
-                        : subjects.length === 0
+                        : slots.length === 0
                           ? s.nothingHint
                           : s.nothing
                 }
@@ -730,18 +996,18 @@ function SheetContent({
                             id: `results-sheet-edit-${row.id}`,
                             title:
                                 edit.rows.length === 1
-                                    ? `${ready ? `${examType.name} — ${term.name}` : ""} — ${s.markHint}`
+                                    ? `${[examType?.name ?? s.allExams, term?.name ?? ""].join(" — ")} — ${s.markHint}`
                                     : row.name,
                             content: (
                                 <>
-                                    {subjects.map((subject) => {
-                                        const mark = markOf(row, subject.id);
-                                        const key = cellKey(row.id, subject.id);
+                                    {slots.map((slot) => {
+                                        const mark = markOf(row, slot);
+                                        const key = cellKey(row.id, slot);
 
                                         return (
                                             <RegistryTextField
                                                 key={key}
-                                                label={`${subject.name} (0–${mark?.max_grade ?? 100})`}
+                                                label={`${slot.label} (0–${mark?.max_grade ?? 100})`}
                                                 editing
                                                 dir="ltr"
                                                 value={edit.values[key] ?? ""}
@@ -781,13 +1047,7 @@ function SheetContent({
             {historyFor !== null ? (
                 <AttendanceWindow
                     title={s.historyOf
-                        .replace(
-                            ":subject",
-                            subjects.find(
-                                (subject) =>
-                                    subject.id === historyFor.subjectId,
-                            )?.name ?? "",
-                        )
+                        .replace(":subject", historySlot?.label ?? "")
                         .replace(":student", historyFor.row.name)}
                     wide
                     onClose={() => setHistoryFor(null)}
@@ -799,32 +1059,23 @@ function SheetContent({
                                 <RegistryListField
                                     label={s.historyChoose}
                                     editing
-                                    value={
-                                        historyFor.subjectId === null
-                                            ? ""
-                                            : String(historyFor.subjectId)
-                                    }
-                                    display={
-                                        subjects.find(
-                                            (subject) =>
-                                                subject.id ===
-                                                historyFor.subjectId,
-                                        )?.name ?? "—"
-                                    }
-                                    options={subjects.map((subject) => ({
-                                        value: String(subject.id),
-                                        label: subject.name,
+                                    value={historyFor.slotKey ?? ""}
+                                    display={historySlot?.label ?? "—"}
+                                    options={slots.map((slot) => ({
+                                        value: slot.key,
+                                        label: slot.label,
                                     }))}
                                     onChange={(value) => {
-                                        const subjectId = Number(value);
                                         setHistoryFor({
                                             ...historyFor,
-                                            subjectId,
+                                            slotKey: value,
                                         });
-                                        const seat = markOf(
-                                            historyFor.row,
-                                            subjectId,
+                                        const chosen = slots.find(
+                                            (slot) => slot.key === value,
                                         );
+                                        const seat = chosen
+                                            ? markOf(historyFor.row, chosen)
+                                            : undefined;
                                         if (seat) {
                                             loadHistory(
                                                 seat.exam_enrollment_id,
@@ -1033,6 +1284,521 @@ function SheetContent({
                     ]}
                 />
             ) : null}
+        </ResultsPage>
+    );
+}
+
+// ── The summary views: «حسب المدرس» · «حسب الفرع والصف والشعبة» ───────────────────────────────────────────────────
+
+type Agg = { entered: number; absent: number; passed: number; percent: number };
+
+type GroupRow = {
+    id: number;
+    teacherId: number | null;
+    teacher: string;
+    subjectId: number | null;
+    subject: string;
+    branchId: number | null;
+    departmentId: number | null;
+    classId: number;
+    sectionId: number;
+    students: number | null;
+};
+
+function SummaryContent(p: Props) {
+    const s = t().results.resultsSheet;
+    const c = t().attendanceSystem.chrome;
+    const { showInfo, showSuccess } = usePageError();
+    const isTeacher = p.view === "teacher";
+    const examType = p.exam_types.find((row) => row.id === p.exam_type_id);
+    // Every type: only those that hold marks this term (an empty type would add empty columns only).
+    const marked = new Set(p.summary.map((row) => row.exam_type_id));
+    const types = examType
+        ? [examType]
+        : p.exam_types.filter((row) => marked.has(row.id));
+    const term = p.terms.find((row) => row.id === p.term_id) ?? null;
+
+    const classNames = new Map(
+        p.places.map((row) => [row.class_id, row.class]),
+    );
+    const sectionNames = new Map(
+        p.places.map((row) => [row.section_id, row.section]),
+    );
+    const branchNames = new Map(p.branches.map((row) => [row.id, row.name]));
+    const departmentNames = new Map(
+        p.departments.map((row) => [row.id, row.name]),
+    );
+
+    const [pick, setPick] = useState({
+        branch: [] as string[],
+        department: [] as string[],
+        klass: [] as string[],
+        section: [] as string[],
+        subject: [] as string[],
+        teacher: [] as string[],
+    });
+    const pass = (chosen: string[], value: number | null) =>
+        chosen.length === 0 || chosen.includes(String(value ?? ""));
+
+    // The rows: every main teacher's subject per section (and the marked subject · section pairs without a teacher
+    // known), or every place that holds students.
+    const rows: GroupRow[] = useMemo(() => {
+        const list: GroupRow[] = [];
+        if (isTeacher) {
+            const seen = new Set<string>();
+            for (const row of p.teaching) {
+                const key = `${row.teacher_id}:${row.subject_id}:${row.section_id}`;
+                if (seen.has(key)) {
+                    continue;
+                }
+                seen.add(key);
+                seen.add(`pair:${row.subject_id}:${row.section_id}`);
+                list.push({
+                    id: list.length + 1,
+                    teacherId: row.teacher_id,
+                    teacher: row.teacher_name,
+                    subjectId: row.subject_id,
+                    subject: row.subject_name,
+                    branchId: null,
+                    departmentId: null,
+                    classId: row.class_id,
+                    sectionId: row.section_id,
+                    students: null,
+                });
+            }
+            for (const row of p.summary) {
+                const key = `pair:${row.subject_id}:${row.section_id}`;
+                if (seen.has(key)) {
+                    continue;
+                }
+                seen.add(key);
+                list.push({
+                    id: list.length + 1,
+                    teacherId: null,
+                    teacher: "—",
+                    subjectId: row.subject_id,
+                    subject: row.subject_name,
+                    branchId: null,
+                    departmentId: null,
+                    classId: row.class_id,
+                    sectionId: row.section_id,
+                    students: null,
+                });
+            }
+        } else {
+            for (const row of p.place_students) {
+                list.push({
+                    id: list.length + 1,
+                    teacherId: null,
+                    teacher: "",
+                    subjectId: null,
+                    subject: "",
+                    branchId: row.branch_id,
+                    departmentId: row.department_id,
+                    classId: row.class_id,
+                    sectionId: row.section_id,
+                    students: row.students,
+                });
+            }
+        }
+
+        return list.filter(
+            (row) =>
+                pass(pick.klass, row.classId) &&
+                pass(pick.section, row.sectionId) &&
+                (!isTeacher || pass(pick.subject, row.subjectId)) &&
+                (!isTeacher || pass(pick.teacher, row.teacherId)) &&
+                (isTeacher || pass(pick.branch, row.branchId)) &&
+                (isTeacher || pass(pick.department, row.departmentId)),
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [p.teaching, p.summary, p.place_students, isTeacher, pick]);
+
+    // One group's sums in one mark type (the branch / specialization / subject filters narrow the marks counted).
+    const aggOf = (row: GroupRow, typeId: number): Agg => {
+        const sum: Agg = { entered: 0, absent: 0, passed: 0, percent: 0 };
+        for (const one of p.summary) {
+            if (
+                one.exam_type_id !== typeId ||
+                one.section_id !== row.sectionId ||
+                (row.subjectId !== null && one.subject_id !== row.subjectId) ||
+                (!isTeacher &&
+                    (one.branch_id !== row.branchId ||
+                        one.department_id !== row.departmentId)) ||
+                !pass(pick.branch, one.branch_id) ||
+                !pass(pick.department, one.department_id) ||
+                !pass(pick.subject, one.subject_id)
+            ) {
+                continue;
+            }
+            sum.entered += one.entered;
+            sum.absent += one.absent;
+            sum.passed += one.passed;
+            sum.percent += one.percent_sum;
+        }
+
+        return sum;
+    };
+    const prefix = (type: { name: string }) =>
+        types.length > 1 ? `${type.name} — ` : "";
+    const average = (agg: Agg) =>
+        agg.entered > 0
+            ? `${Math.round((agg.percent * 10) / agg.entered) / 10}%`
+            : "—";
+
+    const columns: AttendanceColumn<GroupRow>[] = [
+        ...(isTeacher
+            ? ([
+                  {
+                      id: "teacher",
+                      header: s.teacher,
+                      kind: "name",
+                      cell: (row: GroupRow) => <bdi>{row.teacher}</bdi>,
+                      text: (row: GroupRow) => row.teacher,
+                  },
+                  {
+                      id: "subject",
+                      header: s.subject,
+                      kind: "text",
+                      cell: (row: GroupRow) => row.subject,
+                      text: (row: GroupRow) => row.subject,
+                  },
+              ] as AttendanceColumn<GroupRow>[])
+            : ([
+                  {
+                      id: "branch",
+                      header: s.branch,
+                      kind: "name",
+                      cell: (row: GroupRow) =>
+                          branchNames.get(row.branchId ?? 0) ?? "—",
+                      text: (row: GroupRow) =>
+                          branchNames.get(row.branchId ?? 0) ?? "—",
+                  },
+                  {
+                      id: "department",
+                      header: s.department,
+                      kind: "text",
+                      cell: (row: GroupRow) =>
+                          departmentNames.get(row.departmentId ?? 0) ?? "—",
+                      text: (row: GroupRow) =>
+                          departmentNames.get(row.departmentId ?? 0) ?? "—",
+                  },
+              ] as AttendanceColumn<GroupRow>[])),
+        {
+            id: "class",
+            header: s.classLabel,
+            kind: "text",
+            cell: (row) => classNames.get(row.classId) ?? "—",
+            text: (row) => classNames.get(row.classId) ?? "—",
+        },
+        {
+            id: "section",
+            header: s.sectionLabel,
+            kind: "text",
+            cell: (row) => sectionNames.get(row.sectionId) ?? "—",
+            text: (row) => sectionNames.get(row.sectionId) ?? "—",
+        },
+        ...(isTeacher
+            ? []
+            : ([
+                  {
+                      id: "students",
+                      header: s.studentsHeader,
+                      kind: "num",
+                      cell: (row: GroupRow) => row.students ?? "—",
+                      text: (row: GroupRow) => String(row.students ?? "—"),
+                  },
+              ] as AttendanceColumn<GroupRow>[])),
+        ...types.flatMap((type): AttendanceColumn<GroupRow>[] => [
+            {
+                id: `avg-${type.id}`,
+                header: `${prefix(type)}${s.average}`,
+                kind: "num",
+                cell: (row) => average(aggOf(row, type.id)),
+                text: (row) => average(aggOf(row, type.id)),
+            },
+            {
+                id: `pass-${type.id}`,
+                header: `${prefix(type)}${s.passRate}`,
+                kind: "num",
+                cell: (row) => {
+                    const agg = aggOf(row, type.id);
+
+                    return pct(agg.passed, agg.entered);
+                },
+                text: (row) => {
+                    const agg = aggOf(row, type.id);
+
+                    return pct(agg.passed, agg.entered);
+                },
+            },
+            {
+                id: `entered-${type.id}`,
+                header: `${prefix(type)}${s.enteredOf}`,
+                kind: "num",
+                cell: (row) => {
+                    const agg = aggOf(row, type.id);
+
+                    return agg.entered + agg.absent || "—";
+                },
+                text: (row) => {
+                    const agg = aggOf(row, type.id);
+
+                    return String(agg.entered + agg.absent || "—");
+                },
+            },
+            {
+                id: `absent-${type.id}`,
+                header: `${prefix(type)}${s.absentCount}`,
+                kind: "num",
+                cell: (row) => aggOf(row, type.id).absent || "—",
+                text: (row) => String(aggOf(row, type.id).absent || "—"),
+            },
+        ]),
+    ];
+
+    const groupName = (row: GroupRow) =>
+        [
+            isTeacher ? `${row.teacher} — ${row.subject}` : null,
+            `${classNames.get(row.classId) ?? ""} ${sectionNames.get(row.sectionId) ?? ""}`,
+        ]
+            .filter(Boolean)
+            .join(" — ");
+    const viewer = useRowViewer(columns, groupName);
+    const selection = useAttendanceSelection(
+        rows,
+        (row) => row.id,
+        `results-sheet-${p.view}-${p.term_id ?? 0}-${p.exam_type_id ?? 0}`,
+    );
+
+    // «تحرير» / «تعديل»: the chosen group's students, editable (the teacher's subject, or the section's marks).
+    const openGroup = (targets: GroupRow[]) => {
+        if (targets.length !== 1) {
+            showInfo(s.openGroupOne);
+
+            return;
+        }
+        const row = targets[0];
+        navigate(p, {
+            view: isTeacher ? "subject" : p.exam_type_id ? "exam" : "all",
+            section_id: row.sectionId,
+            subject_id: isTeacher ? row.subjectId : null,
+        });
+    };
+
+    const titleText = [
+        s.title,
+        s.views[p.view],
+        examType?.name ?? s.allExams,
+        term?.name ?? null,
+    ]
+        .filter(Boolean)
+        .join(" — ");
+
+    const editGroups = useMemo(
+        (): PageRibbonGroup[] => [
+            resultsSelectionGroup(
+                "results-sheet-selection",
+                selection.targets,
+                viewer.open,
+                {
+                    inline: {
+                        active: false,
+                        start: openGroup,
+                        save: () => undefined,
+                        cancel: () => undefined,
+                    },
+                    modify: openGroup,
+                    editLabel: s.openGroup,
+                },
+            ),
+            {
+                id: "results-sheet-actions",
+                label: c.actions,
+                commands: [
+                    {
+                        id: "results-sheet-group-print",
+                        label: s.print,
+                        icon: Printer,
+                        iconTone: "steel",
+                        onSelect: () => window.print(),
+                    },
+                    {
+                        id: "results-sheet-group-excel",
+                        label: s.excel,
+                        icon: FileSpreadsheet,
+                        iconTone: "ok",
+                        onSelect: () => {
+                            downloadCsv(
+                                titleText,
+                                columns.map((column) => String(column.header)),
+                                rows.map((row) =>
+                                    columns.map((column) =>
+                                        column.text
+                                            ? String(column.text(row))
+                                            : "—",
+                                    ),
+                                ),
+                            );
+                            showSuccess(s.exported);
+                        },
+                    },
+                ],
+            },
+        ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [selection.targets, rows, p.view, p.exam_type_id, p.term_id],
+    );
+    useResultsEditRibbon("results", editGroups);
+
+    const usedBranches = new Set(p.place_students.map((row) => row.branch_id));
+    const usedDepartments = new Set(
+        p.place_students.map((row) => row.department_id),
+    );
+    const classes = [
+        ...new Map(p.places.map((row) => [row.class_id, row.class])),
+    ];
+    const subjectOptions = [
+        ...new Map(
+            [...p.teaching, ...p.summary].map((row) => [
+                row.subject_id,
+                row.subject_name,
+            ]),
+        ),
+    ];
+    const teacherOptions = [
+        ...new Map(p.teaching.map((row) => [row.teacher_id, row.teacher_name])),
+    ];
+    const multi = (
+        key: keyof typeof pick,
+        label: string,
+        options: Array<{ value: string; label: string }>,
+    ) => ({
+        key,
+        type: "multi" as const,
+        label,
+        allLabel: s.all,
+        values: pick[key],
+        options,
+        onChange: (values: string[]) => setPick({ ...pick, [key]: values }),
+    });
+    const common = useCommonFilterSpecs(p);
+    const filtered = Object.values(pick).some((values) => values.length > 0);
+    useAttendanceHomeFilters(
+        [
+            ...common.specs,
+            multi(
+                "branch",
+                s.branch,
+                p.branches
+                    .filter((row) => usedBranches.has(row.id))
+                    .map((row) => ({ value: String(row.id), label: row.name })),
+            ),
+            multi(
+                "department",
+                s.department,
+                p.departments
+                    .filter((row) => usedDepartments.has(row.id))
+                    .map((row) => ({ value: String(row.id), label: row.name })),
+            ),
+            multi(
+                "klass",
+                s.classLabel,
+                classes.map(([id, name]) => ({
+                    value: String(id),
+                    label: name,
+                })),
+            ),
+            multi(
+                "section",
+                s.sectionLabel,
+                p.places.map((row) => ({
+                    value: String(row.section_id),
+                    label: `${row.class} ${row.section}`,
+                })),
+            ),
+            multi(
+                "subject",
+                s.subject,
+                subjectOptions.map(([id, name]) => ({
+                    value: String(id),
+                    label: name,
+                })),
+            ),
+            ...(isTeacher
+                ? [
+                      multi(
+                          "teacher",
+                          s.teacher,
+                          teacherOptions.map(([id, name]) => ({
+                              value: String(id),
+                              label: name,
+                          })),
+                      ),
+                  ]
+                : []),
+        ],
+        filtered
+            ? () =>
+                  setPick({
+                      branch: [],
+                      department: [],
+                      klass: [],
+                      section: [],
+                      subject: [],
+                      teacher: [],
+                  })
+            : null,
+        [
+            p.filters.academic_year_id,
+            p.view,
+            p.term_id,
+            p.exam_type_id,
+            pick,
+            p.places.length,
+            p.teaching.length,
+            p.summary.length,
+            common.yearSpec.options.length,
+        ],
+    );
+    useAttendanceMessages([
+        ...(!p.can_view_grades
+            ? [
+                  {
+                      key: "results-sheet-grades-right",
+                      text: s.noGradesRight,
+                      tone: "warning" as const,
+                  },
+              ]
+            : []),
+        ...(isTeacher && !p.can_view_teachers
+            ? [
+                  {
+                      key: "results-sheet-teachers-right",
+                      text: s.noTeachersRight,
+                      tone: "info" as const,
+                  },
+              ]
+            : []),
+    ]);
+
+    return (
+        <ResultsPage
+            title={titleText}
+            current="results"
+            calendar={useExamCard(p)}
+        >
+            <AttendanceTable
+                caption={titleText}
+                storageKey={`results-sheet-${p.view}-${types.length}`}
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={columns}
+                emptyText={s.noSummary}
+                selection={selection}
+                onOpen={(row) => viewer.open([row])}
+            />
+            {viewer.element}
         </ResultsPage>
     );
 }

@@ -1,0 +1,315 @@
+<?php
+
+namespace App\Application\Grading\Support;
+
+use App\Application\Grading\Contracts\GradebookStorePort;
+use App\Application\Grading\Contracts\GradingAuthorityPort;
+use App\Application\Grading\Contracts\TeachingAssignmentsPort;
+use App\Domain\Exams\Data\PlanItemSnapshot;
+use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
+use App\Domain\Exams\ValueObjects\PlanItemKind;
+use App\Domain\Grading\Data\Mark;
+use App\Domain\Grading\Data\SheetRecord;
+use App\Domain\Grading\Data\StudentPlace;
+use App\Domain\Grading\Exceptions\GradingException;
+use App\Domain\Grading\Services\GradebookWorkflow;
+use App\Domain\Grading\Services\GradingCoverage;
+use App\Domain\Grading\Services\MarkParser;
+use App\Domain\Grading\ValueObjects\GradebookSheetStatus;
+use App\Domain\Grading\ValueObjects\GradingAbility;
+use App\Domain\Grading\ValueObjects\MarkState;
+use App\Domain\Grading\ValueObjects\SheetAction;
+
+/**
+ * The gradebook (ADR-026): one sheet = one entry period of one subject in one section, for the students the period's
+ * plan applies to. Marks are written to the official source only (exams.student_grades): every change is VOID +
+ * INSERT, approval finalizes in place, a correction after approval needs grades.correct and a reason.
+ */
+final class GradebookService
+{
+    public function __construct(
+        private readonly GradebookStorePort $store,
+        private readonly GradingPlans $plans,
+        private readonly GradingAuthorityPort $authority,
+        private readonly TeachingAssignmentsPort $assignments,
+    ) {}
+
+    /**
+     * Everything a sheet needs, checked: the section is of the year, the item is an entry period of an active plan that
+     * applies to at least one student of the section for this subject.
+     */
+    public function context(int $schoolId, int $academicYearId, int $sectionId, int $subjectId, int $itemId, int $actorUserId): GradebookContext
+    {
+        $section = $this->store->section($schoolId, $sectionId);
+        if ($section === null || $section['academic_year_id'] !== $academicYearId || ! $this->store->subjectExists($subjectId)) {
+            throw GradingException::notFound();
+        }
+        $roster = $this->store->sectionRoster($schoolId, $academicYearId, $sectionId);
+        $planOf = $this->plans->resolve($schoolId, $academicYearId, $subjectId, $roster);
+
+        $planId = null;
+        foreach (array_unique(array_filter($planOf)) as $candidate) {
+            foreach ($this->plans->items($candidate) as $item) {
+                if ($item->id === $itemId) {
+                    $planId = $candidate;
+                }
+            }
+        }
+        if ($planId === null) {
+            throw GradingException::noPlan();
+        }
+        $plan = $this->plans->plan($planId, $schoolId);
+        if ($plan === null || $plan->status !== AssessmentPlanStatus::Active) {
+            throw GradingException::noPlan();
+        }
+        $items = $this->plans->items($planId);
+        $period = GradingPlans::byId($items)[$itemId];
+        if ($period->kind !== PlanItemKind::Exam) {
+            throw GradingException::invalidInput();
+        }
+
+        $students = array_values(array_filter($roster, static fn (StudentPlace $s): bool => ($planOf[$s->enrollmentId] ?? null) === $planId));
+
+        return new GradebookContext(
+            schoolId: $schoolId,
+            academicYearId: $academicYearId,
+            sectionId: $sectionId,
+            classId: $section['class_id'],
+            subjectId: $subjectId,
+            plan: $plan,
+            items: $items,
+            period: $period,
+            leaves: GradingPlans::leaves($items, $itemId),
+            students: $students,
+            enterAny: $this->authority->allows($actorUserId, $schoolId, GradingAbility::EnterAny),
+            enterOwn: $this->authority->allows($actorUserId, $schoolId, GradingAbility::EnterOwn),
+            assignments: $this->assignments->of($actorUserId, $schoolId, $academicYearId),
+        );
+    }
+
+    /**
+     * Saves typed / pasted marks of a draft sheet. Rows that fail (bad value, above maximum, not assigned, not on the
+     * sheet) are reported one by one; the others are saved.
+     *
+     * @param  list<array{enrollment_id: int, item_id: int, value: ?string}>  $rows
+     * @return array<string, mixed>
+     */
+    public function save(GradebookContext $ctx, array $rows, ?int $lockVersion, int $actorUserId): array
+    {
+        if (! $ctx->enterAny && ! $ctx->enterOwn) {
+            throw GradingException::forbidden();
+        }
+        $sheet = $this->sheet($ctx, $actorUserId);
+        if (! $sheet->status->isEditable()) {
+            throw GradingException::sheetNotEditable();
+        }
+        if ($lockVersion !== null && $lockVersion !== $sheet->lockVersion) {
+            throw GradingException::staleSheet();
+        }
+
+        $students = $ctx->studentsById();
+        $leaves = $ctx->leavesById();
+        $current = $this->store->currentMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, array_keys($students), array_keys($leaves));
+        $saved = 0;
+        $cleared = 0;
+        $unchanged = 0;
+        $errors = [];
+
+        foreach ($rows as $row) {
+            $enrollmentId = (int) $row['enrollment_id'];
+            $itemId = (int) $row['item_id'];
+            $student = $students[$enrollmentId] ?? null;
+            $leaf = $leaves[$itemId] ?? null;
+            if ($student === null || $leaf === null) {
+                $errors[] = ['enrollment_id' => $enrollmentId, 'item_id' => $itemId, 'code' => 'grading.not_on_sheet'];
+
+                continue;
+            }
+            if (! $ctx->canEnter($student, $leaf)) {
+                $errors[] = ['enrollment_id' => $enrollmentId, 'item_id' => $itemId, 'code' => 'grading.not_assigned'];
+
+                continue;
+            }
+            try {
+                $mark = MarkParser::parse($row['value'] ?? null, (string) $leaf->maxScore);
+            } catch (GradingException $e) {
+                $errors[] = ['enrollment_id' => $enrollmentId, 'item_id' => $itemId, 'code' => $e->errorCode()];
+
+                continue;
+            }
+
+            $old = $current[$enrollmentId][$itemId] ?? null;
+            if ($old !== null && $old->mark->sameAs($mark)) {
+                $unchanged++;
+
+                continue;
+            }
+            if ($old === null && $mark->state === MarkState::Missing) {
+                $unchanged++;
+
+                continue;
+            }
+            if ($old !== null) {
+                $this->store->voidMark($old->id, $ctx->academicYearId);
+            }
+            if ($mark->state === MarkState::Missing) {
+                $cleared++;
+
+                continue;
+            }
+            $this->store->insertMark($student, $ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, $ctx->plan->id, $leaf->id,
+                $mark, (string) $leaf->maxScore, false, $old?->id, null, $actorUserId);
+            $saved++;
+        }
+
+        if ($saved + $cleared > 0) {
+            $this->store->touchSheet($sheet->id);
+            $this->store->addEvent($sheet->id, $ctx->schoolId, SheetAction::Saved, $sheet->status, $sheet->status, null, $saved + $cleared, $actorUserId);
+        }
+
+        return [
+            'sheet_id' => $sheet->id,
+            'saved' => $saved,
+            'cleared' => $cleared,
+            'unchanged' => $unchanged,
+            'errors' => $errors,
+            'lock_version' => $sheet->lockVersion + ($saved + $cleared > 0 ? 1 : 0),
+        ];
+    }
+
+    /**
+     * One workflow step of a sheet: submit (entry), take / approve / return / lock (approval), reopen (correction).
+     *
+     * @return array<string, mixed>
+     */
+    public function transition(GradebookContext $ctx, SheetRecord $sheet, SheetAction $action, ?string $note, ?int $lockVersion, int $actorUserId): array
+    {
+        $note = $note === null ? null : trim($note);
+        if ($action->needsNote() && ($note === null || $note === '')) {
+            throw GradingException::noteRequired();
+        }
+        if ($lockVersion !== null && $lockVersion !== $sheet->lockVersion) {
+            throw GradingException::staleSheet();
+        }
+        $this->assertMayTransition($ctx, $action, $actorUserId);
+        $to = GradebookWorkflow::next($sheet->status, $action);
+
+        $affected = 0;
+        if ($action === SheetAction::Submitted) {
+            $this->assertComplete($ctx);
+        }
+        if ($action === SheetAction::Approved) {
+            if ($sheet->submittedBy === $actorUserId) {
+                throw GradingException::ownApproval();
+            }
+            $affected = $this->store->finalizeMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId,
+                array_keys($ctx->studentsById()), array_keys($ctx->leavesById()));
+        }
+
+        $stamp = match ($action) {
+            SheetAction::Submitted => 'submitted',
+            SheetAction::Taken => 'reviewed',
+            SheetAction::Approved => 'approved',
+            SheetAction::Locked => 'locked',
+            default => null,
+        };
+        $this->store->updateSheet($sheet->id, $to, $stamp, $actorUserId, $note);
+        $this->store->addEvent($sheet->id, $ctx->schoolId, $action, $sheet->status, $to, $note, $affected, $actorUserId);
+
+        return ['sheet_id' => $sheet->id, 'status' => $to->value, 'affected' => $affected];
+    }
+
+    /**
+     * Corrects one mark of an approved or locked sheet: the old row is voided and the new one inserted finalized,
+     * linked to it, with the reason (grades.correct).
+     *
+     * @return array<string, mixed>
+     */
+    public function correct(GradebookContext $ctx, SheetRecord $sheet, int $enrollmentId, int $itemId, ?string $value, string $reason, int $actorUserId): array
+    {
+        if (! $this->authority->allows($actorUserId, $ctx->schoolId, GradingAbility::Correct)) {
+            throw GradingException::forbidden();
+        }
+        if (! $sheet->status->isFinal()) {
+            throw GradingException::notFinal();
+        }
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw GradingException::reasonRequired();
+        }
+        $student = $ctx->studentsById()[$enrollmentId] ?? throw GradingException::notFound();
+        $leaf = $ctx->leavesById()[$itemId] ?? throw GradingException::notFound();
+        $mark = MarkParser::parse($value, (string) $leaf->maxScore);
+        if ($mark->state === MarkState::Missing) {
+            throw GradingException::invalidMark();
+        }
+
+        $old = $this->store->currentMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, [$enrollmentId], [$itemId])[$enrollmentId][$itemId] ?? null;
+        if ($old !== null && $old->mark->sameAs($mark)) {
+            return ['sheet_id' => $sheet->id, 'grade_id' => $old->id, 'changed' => false];
+        }
+        if ($old !== null) {
+            $this->store->voidMark($old->id, $ctx->academicYearId);
+        }
+        $id = $this->store->insertMark($student, $ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, $ctx->plan->id, $leaf->id,
+            $mark, (string) $leaf->maxScore, true, $old?->id, $reason, $actorUserId);
+        $this->store->touchSheet($sheet->id);
+        $this->store->addEvent($sheet->id, $ctx->schoolId, SheetAction::Corrected, $sheet->status, $sheet->status, $reason, 1, $actorUserId);
+
+        return ['sheet_id' => $sheet->id, 'grade_id' => $id, 'changed' => true];
+    }
+
+    public function sheetFor(GradebookContext $ctx): ?SheetRecord
+    {
+        return $this->store->lockSheet($ctx->schoolId, $ctx->academicYearId, $ctx->period->id, $ctx->subjectId, $ctx->sectionId);
+    }
+
+    private function sheet(GradebookContext $ctx, int $actorUserId): SheetRecord
+    {
+        $sheet = $this->sheetFor($ctx);
+        if ($sheet !== null) {
+            return $sheet;
+        }
+        $sheet = $this->store->createSheet($ctx->schoolId, $ctx->academicYearId, $ctx->plan->id, $ctx->period->id, $ctx->subjectId, $ctx->sectionId, $actorUserId);
+        $this->store->addEvent($sheet->id, $ctx->schoolId, SheetAction::Created, null, GradebookSheetStatus::Draft, null, 0, $actorUserId);
+
+        return $sheet;
+    }
+
+    private function assertMayTransition(GradebookContext $ctx, SheetAction $action, int $actorUserId): void
+    {
+        $allowed = match ($action) {
+            SheetAction::Submitted => $ctx->enterAny || ($ctx->enterOwn && GradingCoverage::coversSection($ctx->assignments, $ctx->subjectId, $ctx->sectionId, $ctx->classId)),
+            SheetAction::Taken, SheetAction::Approved, SheetAction::Returned, SheetAction::Locked => $this->authority->allows($actorUserId, $ctx->schoolId, GradingAbility::Approve),
+            SheetAction::Reopened => $this->authority->allows($actorUserId, $ctx->schoolId, GradingAbility::Correct),
+            default => false,
+        };
+        if (! $allowed) {
+            throw GradingException::forbidden();
+        }
+    }
+
+    /** Every required column of every student has a mark (a score, absent or excused) before the sheet is submitted. */
+    private function assertComplete(GradebookContext $ctx): void
+    {
+        $required = array_values(array_filter($ctx->leaves, static fn (PlanItemSnapshot $l): bool => $l->isRequired));
+        if ($ctx->students === []) {
+            throw GradingException::incompleteSheet();
+        }
+        $current = $this->store->currentMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId,
+            array_keys($ctx->studentsById()), array_map(static fn (PlanItemSnapshot $l): int => $l->id, $required));
+        foreach ($ctx->students as $student) {
+            foreach ($required as $leaf) {
+                if (! isset($current[$student->enrollmentId][$leaf->id])) {
+                    throw GradingException::incompleteSheet();
+                }
+            }
+        }
+    }
+
+    /** A mark entered for the UI: empty for nothing. */
+    public static function display(?Mark $mark): string
+    {
+        return $mark?->display() ?? '';
+    }
+}

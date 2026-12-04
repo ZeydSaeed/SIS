@@ -1,4 +1,6 @@
 import { arAttendance } from '@/i18n/ar-attendance';
+import { arExamsPlans } from '@/i18n/ar-exams-plans';
+import { arGrading } from '@/i18n/ar-grading';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -7,6 +9,7 @@ import { arAttendance } from '@/i18n/ar-attendance';
  * Numbers/codes should still use dir="ltr" in presentation.
  */
 export const ar = {
+    grading: arGrading,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',
     hub: {
@@ -1140,8 +1143,8 @@ export const ar = {
         curriculumDesc: 'البرامج والمواد',
         results: 'النتائج',
         resultsDesc: 'فصل / سنوي / معدل رسمي',
-        exams: 'الامتحانات',
-        examsDesc: 'كتالوج الامتحانات',
+        exams: 'نظام الدرجات',
+        examsDesc: 'نظام الدرجات',
         grades: 'الدرجات',
         gradesDesc: 'إدخال واعتماد',
         promotion: 'الترقية',
@@ -3140,6 +3143,14 @@ export const ar = {
         },
         // «النتائج» overview (2026-11-28): the cyber_security control panel's items, laid out like «المناهج»; no data.
         // The «النتائج» settings pages as «إعدادات الحضور» (2026-11-30): the shared settings table and its window.
+        // Stored settings of the results pages (2026-12-01) — the server's refusal codes (results.settings.*).
+        settings: {
+            page_invalid: 'صفحة إعدادات غير معروفة.',
+            invalid: 'الإعدادات غير صالحة.',
+            stale: 'حفظ شخص آخر هذه الإعدادات؛ حدّث الصفحة وأعد المحاولة.',
+            forbidden: 'حفظ إعدادات النتائج لمن يملك صلاحية اعتماد النتائج.',
+            idempotency_key_required: 'تعذّر الحفظ: أعد المحاولة.',
+        },
         settingsTable: {
             group: 'المجموعة',
             groups: 'المجموعات',
@@ -3159,6 +3170,7 @@ export const ar = {
             invalid: 'راجع القيم',
             factsOnly: 'هذه الصفوف معلومات للعرض فقط.',
             notStored: 'تُحفظ هذه الإعدادات في الصفحة فقط، ولا تُخزَّن في النظام بعد.',
+            storedSaved: 'حُفظت الإعدادات في النظام لهذه المدرسة والسنة الدراسية.',
         },
         // «تحرير» (in the table) and «تعديل» (in a window) on every «النتائج» page (owner's request, 2026-11-30).
         editing: {
@@ -3189,8 +3201,9 @@ export const ar = {
             students: 'الطلاب',
         },
         board: {
-            entry: 'إدخال الدرجات',
-            entrySubtitle: 'إعلان النتائج للطلبة',
+            entry: 'سجل درجات المدرسين',
+            entrySubtitle: 'فتح / إغلاق إدخال الدرجات',
+            entrySubtitle2: 'نشر / إغلاق نتائج الطلبة',
             links: 'روابط الدخول للمدرسين والطلاب',
             teachers: 'صلاحيات المدرسين',
             students: 'ما يراه الطالب في النتيجة',
@@ -3204,7 +3217,7 @@ export const ar = {
         },
         // «إدخال الدرجات / إعلان النتائج للطلبة» page (2026-11-28): the cyber_security window tab's wording; places from SIS.
         entryWindow: {
-            title: 'إدخال الدرجات',
+            title: 'سجل درجات المدرسين',
             entryTitle: 'إدخال الدرجات للهيئة التدريسية',
             entryOpen: 'إدخال الدرجات مفتوح.',
             entryClosed: 'إدخال الدرجات مغلق.',
@@ -3649,6 +3662,41 @@ export const ar = {
             term: 'الفصل',
             markType: 'نوع الدرجة',
             noTermType: 'أضف فصول السنة وأنواع الدرجات أولًا (صفحة «أنواع الامتحانات»)؛ بعدها تُدخل الدرجات هنا مباشرة.',
+            // Views of the marks (owner's request, 2026-12-01).
+            view: 'طريقة العرض',
+            views: {
+                exam: 'حسب الامتحان',
+                subject: 'حسب المادة',
+                all: 'كل الامتحانات',
+                teacher: 'حسب المدرس',
+                place: 'حسب الفرع والصف والشعبة',
+            } as Record<string, string>,
+            exams: 'الامتحانات',
+            allExams: 'كل الامتحانات',
+            marksCount: ':n درجة',
+            subject: 'المادة',
+            teacher: 'المدرس',
+            branch: 'الفرع',
+            department: 'الاختصاص',
+            classLabel: 'الصف',
+            sectionLabel: 'الشعبة',
+            all: 'الكل',
+            average: 'المعدل',
+            passRate: 'النجاح',
+            enteredOf: 'المُدخل',
+            absentCount: 'الغياب',
+            studentsHeader: 'الطلاب',
+            statusFilter: 'الحالة',
+            statuses: {
+                pass: 'ناجح',
+                fail: 'راسب',
+                absent: 'غائب',
+                empty: 'بلا درجة',
+            } as Record<string, string>,
+            openGroup: 'فتح درجاتهم للتحرير',
+            openGroupOne: 'حدّد صفًّا واحدًا لفتح درجاته.',
+            noTeachersRight: 'أسماء المدرسين تحتاج صلاحية عرض المدرسين.',
+            noSummary: 'لا درجات لهذا الاختيار بعد.',
             noGradesRight: 'لا تملك صلاحية عرض الدرجات؛ تظهر الدرجات لمن يملكها.',
             absent: 'غائب',
             editMarks: 'تحرير الدرجات',
@@ -3950,7 +3998,8 @@ export const ar = {
         othersReviewNotice: 'النسخة قيد المراجعة لدى المعتمدين.',
     },
     exams: {
-        title: 'الامتحانات',
+        plans: arExamsPlans,
+        title: 'نظام الدرجات',
         description: 'تعريفات الامتحانات للسنة الدراسية المحددة.',
         name: 'الاسم',
         term: 'الفصل',
@@ -4067,6 +4116,7 @@ export const ar = {
             readOnly: 'العرض فقط — تعديل الأنواع يحتاج صلاحية إدارة أنواع الامتحانات.',
             backToExams: 'العودة إلى الامتحانات',
         },
+        // «خطط التقويم» + the «الامتحانات» frame (DEC-062..065).
         roster: {
             open: 'كشف المرشحين',
             title: 'كشف المرشحين',

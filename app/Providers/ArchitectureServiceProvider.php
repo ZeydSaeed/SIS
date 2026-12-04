@@ -356,6 +356,29 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(ExamFormLookupsReadRepositoryInterface::class, EloquentExamFormLookupsReadRepository::class);
         $this->app->bind(ExamSessionRosterReadRepositoryInterface::class, EloquentExamSessionRosterReadRepository::class);
         $this->app->bind(ExamTypeRepositoryInterface::class, EloquentExamTypeRepository::class);
+        // EXAMIS assessment plans (DEC-062..065).
+        $this->app->bind(
+            \App\Domain\Exams\Repositories\AssessmentPlanRepositoryInterface::class,
+            \App\Infrastructure\Persistence\Exams\EloquentAssessmentPlanRepository::class,
+        );
+        $this->app->bind(
+            \App\Application\Exams\Contracts\AssessmentPlanReadRepositoryInterface::class,
+            \App\Infrastructure\Persistence\Exams\EloquentAssessmentPlanReadRepository::class,
+        );
+        // «النتائج» page settings (owner's request, 2026-12-01: stored, no longer page-only).
+        $this->app->bind(\App\Application\Results\Contracts\ResultsPageSettingsRepositoryInterface::class, \App\Infrastructure\Persistence\Results\EloquentResultsPageSettingsRepository::class);
+        $this->app->bind(\App\Application\Results\Contracts\ResultsSettingsAuthorityPort::class, \App\Infrastructure\Results\PermissionCatalogResultsSettingsAuthority::class);
+        // «نظام الدرجات» (ADR-026): one store for the gradebook, decisions and results; reads; authority; assignments.
+        $this->app->singleton(\App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradebookStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\DecisionStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\ResultStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradingReadPort::class, \App\Infrastructure\Persistence\Grading\EloquentGradingReadRepository::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradingAuthorityPort::class, \App\Infrastructure\Grading\PermissionCatalogGradingAuthority::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradingJobDispatcher::class, \App\Infrastructure\Grading\QueuedGradingJobs::class);
+        $this->app->bind(\App\Application\Grading\Contracts\GradingStatusStore::class, \App\Infrastructure\Grading\CacheGradingStatusStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\SchemeTemplateStorePort::class, \App\Infrastructure\Persistence\Grading\EloquentSchemeTemplateStore::class);
+        $this->app->bind(\App\Application\Grading\Contracts\TeachingAssignmentsPort::class, \App\Infrastructure\Grading\TeachingAssignmentsReader::class);
         $this->app->bind(ExamTypeWeightVersionRepositoryInterface::class, EloquentExamTypeWeightVersionRepository::class);
         $this->app->bind(GradeListStudentsReadRepositoryInterface::class, EloquentGradeListStudentsReadRepository::class);
         $this->app->bind(StudentRepositoryInterface::class, EloquentStudentRepository::class);

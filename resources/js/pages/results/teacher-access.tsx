@@ -169,11 +169,6 @@ export default function ResultsTeacherAccess() {
                     reset: a.reset,
                 }}
                 messages={[
-                    {
-                        key: "results-teacher-access-note",
-                        text: t().results.settingsTable.notStored,
-                        tone: "info",
-                    },
                 ]}
             />
         </AppLayout>

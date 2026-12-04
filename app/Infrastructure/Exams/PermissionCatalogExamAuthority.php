@@ -61,6 +61,8 @@ final class PermissionCatalogExamAuthority implements ExamAdministrationAuthorit
             ExamAdministrationAction::CancelEnrollment => Permission::EXAM_ENROLLMENT_CANCEL,
             ExamAdministrationAction::PresentEnrollment => Permission::EXAM_ENROLLMENT_PRESENT,
             ExamAdministrationAction::ManageTypes => Permission::EXAM_TYPE_MANAGE,
+            // Assessment plans shape how marks are combined — the same policy authority as exam types and weights.
+            ExamAdministrationAction::ManagePlans => Permission::EXAM_TYPE_MANAGE,
         };
 
         if (! $this->authorization->userHasPermission($user, $permission)) {

@@ -1,7 +1,82 @@
 # EXAMIS — نقطة الاستئناف
 
+## ▶ أحدث نقطة توقف — 2026-12-01 (جلسة d4220a1d): «نظام الدرجات» على `/exams` منفّذ (DEC-067، ADR-026)
+
+**المرجع الكامل:** `docs/examis/GRADING-SYSTEM-DESIGN.md` (الاكتشاف، التصميم، حالة التنفيذ §I، ترحيل `sis` §J، الحدود §K).
+**الفحوص:** T-0166..T-0172 (كلها PASS على قواعد مؤقتة؛ `sis` الحية NOT RUN).
+**Git:** الفرع `V2`، HEAD `e3e2735`، بلا commit؛ ملفات جديدة كثيرة (Grading في Domain/Application/Infrastructure/Http، صفحات `resources/js/pages/exams/*`، migration `2026_12_01_200000`، اختباران PG، اختبار Unit).
+
+**الخطوة التالية (تحتاج المالك):**
+1. ✔ رُحّلت `sis` الحية (DEC-068، T-0174) بعد نسخة احتياطية؛ إعدادات «النتائج» تُخزَّن الآن (DEC-068). أنشئ مخطط درجات من «مخططات الدرجات» (القالب) ثم فعّله.
+2. مراجعة المالك للواجهات على `http://sis.test/exams` بعد الترحيل، ثم commit إن رغب.
+3. اختياري: نشر النتائج، PDF رسمي، احتساب جماعي عبر Queue، نصوص إنجليزية، حسم HOLD H1..H4.
+
+**لا تفعل:** لا تنشئ جداول امتحانات ولا تربط الدرجات بامتحانات؛ لا مصدر درجات موازٍ؛ لا تعدّل برامج أخرى (`/results`، `/grades`، التسجيل).
+
+---
+
+## ▶ أحدث نقطة توقف — 2026-12-01 (جلسة d4220a1d): حذف واجهة /exams وتحويلها إلى صفحة فارغة «نظام الدرجات»
+
+**تفويض المالك:** «احذف كود الامتحانات /exams بالكامل مع تفرعاته مع الإبقاء على الصفحة فارغة وسمّها نظام الدرجات»، واختار نطاق «الصفحة وتفرعاتها فقط» (الخلفية وقاعدة البيانات باقيتان لأن النتائج والدرجات والتسجيل تعتمد عليها).
+
+**ما نُفِّذ فعلًا (بلا commit):**
+- حُذفت: `resources/js/pages/exams/{show,plans,plan,types}.tsx`، `resources/js/components/exams/{exam-forms,exams-chrome}.tsx`، `resources/js/i18n/ar-exams-plans.ts`، المتحكمات `ExamManagementController/ExamPlanController/ExamPlanManagementController/ExamTypeController`، `app/Http/Support/ExamsShellData.php`، 10 طلبات خاصة بالويب في `app/Http/Requests/Exams` (خطط التقويم، أنواع الدرجات، CancelExamSession)، و10 اختبارات ويب PostgreSql (AssessmentPlansWeb, ExamAdministrationWeb, ExamManagementWeb, ExamPagesDisplayNames, ExamRosterWeb, ExamSeating, ExamTypeWeightVersionWeb, ExamTypesWeb, ExamisDemoDataWeb, PhaseUiExamListPage).
+- نُقل `edit-ribbon.tsx` إلى `resources/js/components/sis/` (يستخدمه بنك الأسئلة)؛ والبنك يستخدم `newKey` من `attendance-ui` بدل `idempotencyKey`.
+- `ExamPageController` صار `index` فقط (authorize viewAny) يعرض `exams/index` الفارغة؛ مسارات `/exams` صارت `GET /exams` فقط؛ أُزيلت خاصية `examsShell` من `HandleInertiaRequests`.
+- i18n: `modules.exams` و`exams.title` = «نظام الدرجات» (en: Grading system)؛ أُزيل `exams.plans`.
+
+**الاختبارات (T-0162..T-0165):** `php -l` ✔؛ `route:list` ✔؛ `wayfinder:generate --with-form` ✔؛ `npm run build` ✔؛ `types:check` 20 خطأ سابقة (0 في الملفات المعدلة)؛ `architecture:validate --fitness` مخالفات سابقة فقط؛ PG المستهدف 196/250 PASS والباقي سابق (مسارات `/results/year-sheet` و`/grades/reviews` و`/grades/sheet/*` غائبة عند HEAD). المتصفح الحي `NOT RUN`.
+**Git:** HEAD `e3e2735`، الفرع `V2`، 108 مدخلات، md5 `68eb17eaab5aba1e9720b92310bbecd5` (قبل تحديث هذه الوثائق)، بلا commit.
+
+**الخطوة التالية:** انتظار المالك. اقتراح (PROPOSED، غير معتمد): إصلاح أو حذف اختبارات Grades/Results الويب القديمة التي تطلب مسارات لم تعد موجودة؛ وتنظيف مفاتيح i18n الخاصة بالصفحات المحذوفة.
+**دَين تقني:** معالجات خطط التقويم وأنواع الدرجات في الخلفية بلا واجهة الآن (لا طريقة ويب لإنشاء نسخ أوزان الأنواع)؛ مفاتيح i18n لصفحات الامتحانات المحذوفة ما زالت في `ar.ts/en.ts`.
+**لا تفعل:** لا تحذف Domain/Application/Infrastructure Exams ولا الجداول دون قرار جديد من المالك.
+
+---
+
+
 **آخر تحديث:** 2026-10-27 17:05 (+03:00) · **المسار:** `D:\Projects\sis` · **الفرع:** `V2` · **HEAD:** `4472454` · **لا commit.**
 **Git:** 103 مدخلًا، md5 `ef6944ab234efad3a34249b55a150431` (عند 14:35، بعد ملفات 7.3a). **القواعد المؤقتة (DEC-059، تبقى حتى يأذن المالك بحذفها):** `sis_test_examis_closure`، `sis_e2e_examis_preview` + `sis-examis-lab/tmp/preview_pw.txt`. **عملية جارية:** خادم المعاينة `php -S 127.0.0.1:8124` (قاعدة المعاينة فقط) — يتوقف بانتهاء الجلسة.
+
+## ▶ 2026-12-01 ~11:10 — جلسة `89c2ca37`: «الامتحانات» — خطط التقويم، الوحدة 1 (بطلب المالك، DEC-062..065)
+
+- **الانجراف المُسجَّل قبل العمل:** HEAD الفعلي `e3e2735` (ملفات الحالة تذكر `4472454`). وكانت جلسة `5e7bb484` نشطة بتغييرات غير ملتزمة في results. انتظرتُ بقرار المالك، ثم عملتُ بعد «استمر». لم أعدّل ملفاتها (`results-chrome`، `day-board`، `shell-panels`، `app.css`، `sheet.tsx`، `ResultsPageController`…). في `ar.ts` أضفت سطرين فقط: import ومفتاح `plans`.
+- **ما أُنجز فعلًا:** CHANGELOG (35).
+  - جداول الخطط الثلاثة (migration `2026_12_01_100000`).
+  - Domain وApplication.
+  - `/exams/plans` و`/exams/plans/{plan}` (المنشئ) و`/exams/types`.
+  - `/exams` في إطار الحضور.
+  - الاختبارات (T-0158..T-0161: Unit 8/8، PG 15/15، لا فشل جديد في 151، فحص حي ناجح).
+- **Git:** بلا commit (لم يطلبه المالك). مداخل هذه الوحدة:
+  - **غير متتبعة:**
+    - migration واحدة.
+    - Domain: 4 قيم، 7 data، استثناء، حدث، مستودع، 3 خدمات.
+    - Application: 20 command/handler، 11 result، runner، editor، 6 query، عقد القراءة.
+    - Infrastructure: مستودعان.
+    - HTTP: 3 controllers، 8 requests، `ExamsShellData`.
+    - الواجهة: `ar-exams-plans.ts`، `exams-chrome.tsx`، `plans.tsx` و`plan.tsx` و`types.tsx`.
+    - الاختباران.
+  - **معدّلة:**
+    - `ExamAdministrationAction` و`PermissionCatalogExamAuthority` و`ArchitectureServiceProvider` و`HandleInertiaRequests` و`routes/web.php`.
+    - `pages/exams/index.tsx` و`i18n/ar.ts` (سطران).
+    - `database-blueprint.md` و`EXAMIS-DATA-MODEL.md`، وملفات الحالة الأربعة و`EXAMIS-DECISIONS.md`.
+- **القواعد:**
+  - القاعدتان المؤقتتان `sis_test_examis_20261201_plans1` و`sis_ui_probe_plans` **حُذفتا**.
+  - `sis` الحية **لم تُرحَّل**، والجداول غير موجودة فيها، فـ`/exams/plans` على `sis.test` يفشل حتى يأذن المالك بـ `php artisan migrate` على `sis` (أمر ممنوع دون موافقة صريحة).
+  - `public/build` أُعيد بناؤه (يحوي الصفحات الجديدة).
+- **الخطوة التالية بالضبط:**
+  1. أن يأذن المالك بترحيل `sis` (migration واحدة، إضافية).
+  2. أن يراجع الصفحات.
+  3. بموافقة منفصلة: الوحدة 2 = `exams.student_grade_parts` (DEC-063) + إدخال `/results/sheet` حسب بنود الخطة + احتساب حسب الخطة (ADR، لأنه يغيّر سلوك `TermResultCalculator`/`AnnualResultCalculator`).
+- **ديون:**
+  - `exams/show.tsx` بالتصميم القديم.
+  - `useScopeFilterSpecs` مشترك بدل النسخ من `entry-window`.
+  - نصوص `en.ts` للخطط.
+  - 52 ملاحظة PHPStan من أصناف الكود القائم.
+- **لا تفعل:**
+  - لا تبدأ الوحدة 2 ولا تُرحِّل `sis` دون إذن.
+  - لا تغيّر أوزان الأنواع M1/M2/MID/FIN المنشأة بوزن 0.
+  - لا تعِد فتح DEC-062..065.
 
 ## ▶ 2026-11-28 — جلسة `5e7bb484` (بطلب المالك خارج تسلسل الوحدات)
 
