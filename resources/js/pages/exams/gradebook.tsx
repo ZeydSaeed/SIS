@@ -82,7 +82,7 @@ function cellProblem(raw: string, max: string): string | null {
     return Number(value) > Number(max) ? t().grading.mark_above_max : null;
 }
 
-/** «دفتر الدرجات» — one entry period of one subject in one section, typed like a spreadsheet (ADR-026). */
+/** «سجل الدرجات» — one entry period of one subject in one section, typed like a spreadsheet (ADR-026). */
 export default function Gradebook(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },

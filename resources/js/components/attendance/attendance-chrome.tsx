@@ -859,6 +859,8 @@ export function AttendanceTable<T>({
     selection,
     canSelect,
     onOpen,
+    rowClassName,
+    selectColumnPx,
     menuItems,
     menuLabel,
     server,
@@ -877,6 +879,10 @@ export function AttendanceTable<T>({
     /** Rows that may be checked (default: all). */
     canSelect?: (row: T) => boolean;
     onOpen?: (row: T) => void;
+    /** A class of its own on a row (e.g. a tree's headings and items in their own tint). */
+    rowClassName?: (row: T) => string | undefined;
+    /** Width of the selection column in px (default 52). */
+    selectColumnPx?: number;
     menuItems?: (row: T) => ContextMenuItem[];
     menuLabel?: string;
     server?: ServerPaging;
@@ -1133,7 +1139,7 @@ export function AttendanceTable<T>({
         [columnSignature],
     );
     // «تحديد»: a wider fixed column (scaled with the zoom like the checkbox itself).
-    const selectWidth = Math.round(SELECT_COLUMN_PX * zoom);
+    const selectWidth = Math.round((selectColumnPx ?? SELECT_COLUMN_PX) * zoom);
     useResizableTableColumns(tableRef, {
         storageKey: `attendance.${storageKey}`,
         columnSignature,
@@ -1406,9 +1412,9 @@ export function AttendanceTable<T>({
                                         key={id}
                                         tabIndex={0}
                                         className={
-                                            selected
-                                                ? 'sis-admission-periods-table__row--selected'
-                                                : undefined
+                                            [selected ? 'sis-admission-periods-table__row--selected' : '', rowClassName?.(row) ?? '']
+                                                .filter(Boolean)
+                                                .join(' ') || undefined
                                         }
                                         aria-selected={selected}
                                         onClick={() => selection?.select(id)}

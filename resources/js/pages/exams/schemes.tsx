@@ -801,6 +801,10 @@ function SchemeWindow({
         return next;
     });
     const componentName = (code: number | null) => typeName(itemTypes, 1, code);
+    // Marks, weights and pass marks with the scheme's decimal places (0 = whole numbers).
+    const fmt = (v: string | null | undefined) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(plan.decimals));
+    // A soft tint per row: headings, computed items, entered marks and their parts each their own.
+    const rowTint = (i: Item) => (i.kind === 1 && i.aggregation === null ? 'sis-grading-row--heading' : i.kind === 1 ? 'sis-grading-row--computed' : i.kind === 2 ? 'sis-grading-row--entered' : 'sis-grading-row--part');
 
     // ── «عرض البنية»: one block per calculated item, innermost first ─────────────────────────────────────────────
     const childrenOf = (id: number | null) => items.filter((i) => i.parent_id === id);
@@ -821,9 +825,9 @@ function SchemeWindow({
     const blockColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => row.title, sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: role, sort: false },
-        { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{row.max_score ?? '—'}</span>, sort: false },
-        { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.weight ?? '—'}</span>, sort: false },
-        { id: 'pass', header: sc.passLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.pass_score ?? '—'}</span>, sort: false },
+        { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{fmt(row.max_score)}</span>, sort: false },
+        { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{fmt(row.weight)}</span>, sort: false },
+        { id: 'pass', header: sc.passLabel, kind: 'num', cell: (row) => <span dir="ltr">{fmt(row.pass_score)}</span>, sort: false },
         { id: 'component', header: sc.component, kind: 'text', cell: (row) => componentName(row.component_type), sort: false },
         { id: 'term', header: sc.term, kind: 'text', cell: (row) => termName(row.effective_term_id), sort: false },
         { id: 'required', header: sc.requiredLabel, kind: 'status', tone: (row) => (row.is_required ? 1 : 0), cell: (row) => (row.is_required ? g.gradebook.required : g.gradebook.optional), sort: false },
@@ -987,7 +991,7 @@ function SchemeWindow({
         ) : field === 'title' ? (
             treeTitle(row)
         ) : (
-            <span dir="ltr">{display ?? '—'}</span>
+            <span dir="ltr">{fmt(display)}</span>
         );
     const treeColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => cellInput(row, 'title', sc.itemTitle, row.title), text: (row) => row.title, sort: false },
@@ -1133,7 +1137,7 @@ function SchemeWindow({
                                   id: 'scheme-tree',
                                   title: sc.editItems,
                                   plain: true,
-                                  content: <AttendanceTable caption={sc.editItems} storageKey={`grading-scheme-tree-${plan.id}`} rows={shownItems} rowKey={(row) => row.id} columns={treeColumns} emptyText={sc.empty} selection={selection} onOpen={(row) => (editable && inline === null ? openItem('edit', null, row) : undefined)} fit={false} pageSize={500} />,
+                                  content: <AttendanceTable rowClassName={rowTint} selectColumnPx={34} caption={sc.editItems} storageKey={`grading-scheme-tree-${plan.id}`} rows={shownItems} rowKey={(row) => row.id} columns={treeColumns} emptyText={sc.empty} selection={selection} onOpen={(row) => (editable && inline === null ? openItem('edit', null, row) : undefined)} fit={false} pageSize={500} />,
                               },
                           ]
                         : blocks.map((b) => ({
@@ -1141,7 +1145,7 @@ function SchemeWindow({
                               title: b.title,
                               content: (
                                   <div className="flex min-w-0 flex-col gap-2">
-                                      <AttendanceTable caption={b.title} storageKey="grading-scheme-block" rows={isHeading(b) ? childrenOf(b.id) : inputsOf(b)} rowKey={(row) => row.id} columns={blockColumns} emptyText="—" fit={false} pageSize={100} />
+                                      <AttendanceTable rowClassName={rowTint} caption={b.title} storageKey="grading-scheme-block" rows={isHeading(b) ? childrenOf(b.id) : inputsOf(b)} rowKey={(row) => row.id} columns={blockColumns} emptyText="—" fit={false} pageSize={100} />
                                       <p className="sis-admission-sheet__label" dir="rtl">
                                           {sc.resultOf}: {formula(b)}
                                       </p>
@@ -1285,7 +1289,7 @@ function TemplateTree({
         { id: 'term', header: sc.term, kind: 'text', cell: (row) => (row.termOrder === null ? '—' : (terms.find((x) => x.order === row.termOrder)?.name ?? `${sc.termOrder} ${row.termOrder}`)), sort: false },
     ];
 
-    return <AttendanceTable caption={sc.templatePreview} storageKey={storageKey} rows={shown} rowKey={(row) => row.key} columns={columns} emptyText={sc.empty} selection={selection} onOpen={onOpen} fit={false} pageSize={500} />;
+    return <AttendanceTable rowClassName={(row) => (row.node.kind === 1 && (row.node.aggregation === undefined || row.node.aggregation === null) ? 'sis-grading-row--heading' : row.node.kind === 1 ? 'sis-grading-row--computed' : row.node.kind === 2 ? 'sis-grading-row--entered' : 'sis-grading-row--part')} selectColumnPx={34} caption={sc.templatePreview} storageKey={storageKey} rows={shown} rowKey={(row) => row.key} columns={columns} emptyText={sc.empty} selection={selection} onOpen={onOpen} fit={false} pageSize={500} />;
 }
 
 /** «تحرير القالب»: the template's name, settings and tree — items added, changed, moved or removed, then saved as one. */

@@ -22353,12 +22353,16 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
     outline-offset: 1px;
 }
 
+/* A sub-item: a small tree connector (└) instead of a dotted line. */
 .sis-grading-tree__leaf {
     display: inline-block;
     flex: none;
-    width: 1rem;
-    border-block-end: 1px dotted var(--sis-mist);
-    margin-block-start: 0.5rem;
+    width: 0.75rem;
+    height: 0.6rem;
+    margin-block-start: -0.35rem;
+    border-inline-start: 2px solid var(--sis-mist);
+    border-block-end: 2px solid var(--sis-mist);
+    border-end-start-radius: 0.25rem;
 }
 
 .sis-grading-tree__title--branch {
@@ -22534,3 +22538,13 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
     cursor: default;
     pointer-events: none;
 }
+
+/* «تحرير البنود»: a soft tint per kind — headings, computed items, entered marks, parts (owner's request). */
+tr.sis-grading-row--heading > td { background: color-mix(in srgb, var(--sis-curriculum-chrome) 11%, #ffffff); font-weight: 600; }
+tr.sis-grading-row--computed > td { background: color-mix(in srgb, var(--sis-admission-status-0) 8%, #ffffff); }
+tr.sis-grading-row--entered > td { background: #ffffff; }
+tr.sis-grading-row--part > td { background: color-mix(in srgb, var(--sis-admission-status-5) 8%, #ffffff); }
+tr.sis-grading-row--heading.sis-admission-periods-table__row--selected > td,
+tr.sis-grading-row--computed.sis-admission-periods-table__row--selected > td,
+tr.sis-grading-row--entered.sis-admission-periods-table__row--selected > td,
+tr.sis-grading-row--part.sis-admission-periods-table__row--selected > td { background: var(--sis-hover); }
