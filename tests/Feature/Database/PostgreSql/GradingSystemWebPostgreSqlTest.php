@@ -150,7 +150,10 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('sheet', null)
             ->has('register.rows', count($s['students']))
             ->where('register.columns', fn ($cols) => collect($cols)->contains(fn ($c) => $c['id'] === $s['theory'] && $c['abbreviation'] === 'ن 1'))
-            ->where('register.rows', fn ($rows) => collect($rows)->firstWhere('enrollment_id', $s['students'][0])['cells'][(string) $s['theory']] !== ''));
+            ->where('register.rows', fn ($rows) => collect($rows)->firstWhere('enrollment_id', $s['students'][0])['cells'][(string) $s['theory']] !== '')
+            // Each row carries its decision and final mark; each column its heading group (null without headings).
+            ->where('register.rows', fn ($rows) => collect($rows)->every(fn ($r) => is_int($r['status']) && array_key_exists('final', $r)))
+            ->where('register.columns', fn ($cols) => collect($cols)->every(fn ($c) => array_key_exists('group', $c) && array_key_exists('leaf', $c))));
         // One chosen part → only it (and what is under it); the whole class when no section is chosen.
         $get('&class_id='.$s['class'].'&items='.$s['theory'])->assertOk()->assertInertia(fn ($a) => $a->has('register.columns', 1)->has('register.rows', count($s['students'])));
     }

@@ -67,7 +67,8 @@ function writeStored(
 }
 
 function headerCells(table: HTMLTableElement): HTMLTableCellElement[] {
-    const row = table.tHead?.rows[0];
+    // The last header row holds one cell per column (a group row may sit above it).
+    const row = table.tHead?.rows[table.tHead.rows.length - 1];
 
     if (!row) {
         return [];
@@ -130,6 +131,14 @@ function applyWidths(table: HTMLTableElement, widths: number[]): void {
         total += width;
     });
 
+    // With a group row above the header, the <col>s carry the widths (fixed layout reads the first row).
+    const cols = table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col');
+    if (cols.length === widths.length) {
+        cols.forEach((col, index) => {
+            col.style.width = `${widths[index]}px`;
+        });
+    }
+
     table.style.tableLayout = 'fixed';
     table.style.width = `${total}px`;
     table.style.minWidth = `${total}px`;
@@ -140,6 +149,9 @@ function clearWidths(table: HTMLTableElement): void {
         cell.style.width = '';
         cell.style.minWidth = '';
         cell.style.maxWidth = '';
+    });
+    table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col').forEach((col) => {
+        col.style.width = '';
     });
     table.style.width = '';
     table.style.minWidth = '';

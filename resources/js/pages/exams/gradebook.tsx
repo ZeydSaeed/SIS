@@ -20,13 +20,12 @@ import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent }
 import {
     AttendanceTable,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSelection,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages, RESULT_TONE } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -60,8 +59,8 @@ type Picker = {
 /** «سجل الدرجات» preview: the scheme's items (to choose its parts) and the chosen columns per student. */
 type Register = {
     tree: Array<{ id: number; parent_id: number | null; depth: number; title: string; abbreviation: string | null; kind: number; heading: boolean; max: string | null }>;
-    columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null; leaf: boolean; period_id: number | null }>;
-    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; cells: Record<string, string> }>;
+    columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null; leaf: boolean; period_id: number | null; group: string | null }>;
+    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; cells: Record<string, string>; status: number; final: string | null }>;
     decimals: number;
 };
 type Props = {
@@ -501,7 +500,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/gradebook', { academic_year_id: year }));
     // The place, subject and scheme are chosen in the side panel («التصفية»); the Home tab keeps the year only.
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
-    useAttendanceMessages(
+    useGradingMessages(
         sheetError !== null
             ? [{ key: `gb-error-${sheetError}`, text: resolveUiMessage(sheetError), tone: 'error' }]
             : sheet === null
@@ -590,7 +589,11 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             text: (row) => row.cells[String(c.id)] ?? '',
             sort: (row) => Number(row.cells[String(c.id)] || -1),
         })),
+        // «القرار»: the subject's result once the decision marks are applied.
+        { id: 'decision', header: gb.decision, kind: 'status', tone: (row) => RESULT_TONE[row.status] ?? 0, cell: (row) => g.resultStatus[row.status] ?? '—' },
     ];
+    // The group row: each column under the heading it belongs to (الفصل الأول over its months and average …).
+    const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
     const previewSelection = useAttendanceSelection(register?.rows ?? [], (row) => row.enrollment_id, 'grading-register-preview');
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
@@ -603,6 +606,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     columns={previewColumns}
                     emptyText={g.common.noData}
                     selection={previewSelection}
+                    columnGroups={previewGroups}
                 />
             ) : null}
             {sheet !== null ? (

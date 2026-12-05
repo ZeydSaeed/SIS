@@ -33,6 +33,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import {
     AttendanceTable,
     AttendanceWindow,
+    useAttendanceMessages,
     useAttendanceZoom,
     visitWith,
     zoomGroup,
@@ -793,6 +794,13 @@ export function useGradingRibbon(
         [reportsSig, page.exportUrl, current],
     );
     useRegisterPageRibbon('reports', reports);
+}
+
+/**
+ * The page messages of «نظام الدرجات» (owner's request, 2026-12-05): no «معلومة» dialogs — only errors and warnings.
+ */
+export function useGradingMessages(messages: Parameters<typeof useAttendanceMessages>[0], title?: string): void {
+    useAttendanceMessages(messages.filter((m) => m.tone !== 'info'), title);
 }
 
 /** A new idempotency key for one write (the server replays the same key, refuses it for another request). */

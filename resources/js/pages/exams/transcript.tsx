@@ -4,7 +4,6 @@ import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSearch,
     useAttendanceSelection,
     useRowViewer,
@@ -12,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, RESULT_TONE, useGradingRibbon, usePlaceFilters, FormattedMark } from '@/components/grading/grading-chrome';
+import { GradingPage, RESULT_TONE, useGradingRibbon, usePlaceFilters, FormattedMark, useGradingMessages } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -82,7 +81,7 @@ function TranscriptContent({ yearId, filters, students, transcript }: Props) {
     useAttendanceSearch(filters.q, tr.search, (q) => visitWith('/exams/transcript', { academic_year_id: yearId, q }));
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/transcript', { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
-    useAttendanceMessages(
+    useGradingMessages(
         transcript === null
             ? [{ key: 'grading-transcript-pick', text: tr.pick, tone: 'info' }]
             : transcript.student === null

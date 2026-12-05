@@ -26,7 +26,6 @@ import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
@@ -34,7 +33,7 @@ import {
     WindowFact,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages } from '@/components/grading/grading-chrome';
 import { evaluationValue, ItemFormWindow, ItemTypesWindow, itemBody, KIND_CHILDREN, TermsWindow, typeName, type FunctionDef, type FunctionParams, type ItemForm, type ItemType, type YearTerm } from '@/components/grading/scheme-tools';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -1061,7 +1060,7 @@ function SchemeWindow({
         { id: 'term', header: sc.term, kind: 'text', cell: (row) => termName(row.effective_term_id), sort: false },
         { id: 'required', header: sc.requiredLabel, kind: 'status', tone: (row) => (row.is_required ? 1 : 0), cell: (row) => (row.is_required ? g.gradebook.required : g.gradebook.optional), sort: false },
     ];
-    useAttendanceMessages(
+    useGradingMessages(
         editMode && !editable && plan.status === 2 ? [{ key: `scheme-active-${plan.id}`, text: sc.editInactiveOnly, tone: 'info' }] : [],
         plan.name,
     );

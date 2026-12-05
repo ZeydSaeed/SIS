@@ -5,14 +5,13 @@ import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, statusGroup, useGradingRibbon, usePlaceFilters, type PanelGroup } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, statusGroup, useGradingRibbon, usePlaceFilters, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -145,7 +144,7 @@ function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
     useGradingRibbon('assignments', { edit });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/assignments', { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
-    useAttendanceMessages([{ key: 'grading-assignments-source', text: a.source, tone: 'info' }], a.title);
+    useGradingMessages([{ key: 'grading-assignments-source', text: a.source, tone: 'info' }], a.title);
 
     // «التصفية» (owner's request, 2026-12-05): everything at first, then by branch, specialization, class, section,
     // subject, part, role and state — each on the server.

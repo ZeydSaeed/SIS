@@ -5,14 +5,13 @@ import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -218,13 +217,13 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
             .replace(':done', String(yearCalculation?.done ?? 0))
             .replace(':skipped', String(yearCalculation?.skipped ?? 0))
             .replace(':written', String(yearCalculation?.written ?? 0));
-    useAttendanceMessages(
+    useGradingMessages(
         yearCalculation !== null && yearCalculation.status !== 'done'
             ? [{ key: `res-year-${yearCalculation.status}-${yearCalculation.done ?? 0}`, text: yearText(yearCalculation.status === 'queued' ? r.yearQueued : r.yearRunning), tone: 'info' }]
             : [],
         r.title,
     );
-    useAttendanceMessages(
+    useGradingMessages(
         previewError !== null
             ? [{ key: `res-err-${previewError}`, text: resolveUiMessage(previewError), tone: 'error' }]
             : preview !== null && preview.not_final > 0

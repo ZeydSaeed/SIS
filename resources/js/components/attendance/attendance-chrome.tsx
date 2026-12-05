@@ -861,6 +861,7 @@ export function AttendanceTable<T>({
     onOpen,
     rowClassName,
     selectColumnPx,
+    columnGroups,
     menuItems,
     menuLabel,
     server,
@@ -883,6 +884,8 @@ export function AttendanceTable<T>({
     rowClassName?: (row: T) => string | undefined;
     /** Width of the selection column in px (default 52). */
     selectColumnPx?: number;
+    /** A header row above the columns: column id → its group's label (consecutive columns of a group share one cell). */
+    columnGroups?: Record<string, string | null>;
     menuItems?: (row: T) => ContextMenuItem[];
     menuLabel?: string;
     server?: ServerPaging;
@@ -1087,6 +1090,10 @@ export function AttendanceTable<T>({
                     spare > 0 ? Math.floor(w - (give[i] * cut) / spare) : w,
                 );
                 const left = shrunk.reduce((sum, w) => sum + w, 0);
+                // A page table that overflows even squeezed scrolls sideways anyway: keep every text whole instead.
+                if (fit && left > room) {
+                    return needed;
+                }
                 // In a window: the window grows (up to the screen) so every column keeps at least its header width.
                 if (!fit && left > room) {
                     const dialog = scrollerRef.current?.closest<HTMLElement>(
@@ -1152,7 +1159,7 @@ export function AttendanceTable<T>({
     // A column squeezed below its text gets a smaller font so the text stays whole; back to full size when it is wide enough.
     const applyFitScale = () => {
         const table = tableRef.current;
-        const head = table?.tHead?.rows[0]?.cells;
+        const head = table?.tHead?.rows[table.tHead.rows.length - 1]?.cells;
         if (!fit || table === null || !head) {
             return;
         }
@@ -1230,7 +1237,7 @@ export function AttendanceTable<T>({
     // header. Works on the intended widths (style), not offsetWidth (cell borders would inflate it on every pass).
     useLayoutEffect(() => {
         const table = tableRef.current;
-        const cells = Array.from(table?.tHead?.rows[0]?.cells ?? []);
+        const cells = Array.from(table?.tHead?.rows[(table?.tHead?.rows.length ?? 1) - 1]?.cells ?? []);
         if (
             table === null ||
             cells.length === 0 ||
@@ -1332,7 +1339,41 @@ export function AttendanceTable<T>({
                 >
                     <table ref={tableRef}>
                         <caption className="sr-only">{caption}</caption>
+                        {columnGroups ? (
+                            // A fixed-layout table takes its widths from the first row; with a group row on top the
+                            // <col>s carry them instead (sized by the resize hook).
+                            <colgroup>
+                                {selection ? <col /> : null}
+                                <col />
+                                {columns.map((c) => (
+                                    <col key={`col-${c.id}`} />
+                                ))}
+                            </colgroup>
+                        ) : null}
                         <thead>
+                            {columnGroups ? (
+                                <tr className="sis-attendance-table__groups">
+                                    {selection ? <th aria-hidden /> : null}
+                                    <th aria-hidden />
+                                    {columns
+                                        .map((c) => ({ id: c.id, label: columnGroups[c.id] ?? null }))
+                                        .reduce<Array<{ key: string; label: string | null; span: number }>>((runs, c) => {
+                                            const last = runs[runs.length - 1];
+                                            if (last && last.label !== null && last.label === c.label) {
+                                                last.span += 1;
+                                            } else {
+                                                runs.push({ key: c.id, label: c.label, span: 1 });
+                                            }
+
+                                            return runs;
+                                        }, [])
+                                        .map((run) => (
+                                            <th key={`g-${run.key}`} colSpan={run.span} className={run.label ? 'sis-attendance-table__group' : undefined} scope="colgroup">
+                                                {run.label ?? ''}
+                                            </th>
+                                        ))}
+                                </tr>
+                            ) : null}
                             <tr>
                                 {selection ? (
                                     <th className="sis-admission-drafts-table__select">

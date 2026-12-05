@@ -22658,3 +22658,13 @@ tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background:
 .sis-grading-panel__group { flex: none; }
 /* «سجل الدرجات» preview: a mark field keeps a fixed width so the student's name keeps its room. */
 .sis-grading-register-input { width: 3.75rem !important; min-width: 0; text-align: center; }
+
+/* A group row above a table's columns (the register: each heading of the scheme over its items). */
+.sis-attendance-table__groups > th { height: auto; padding-block: 0.25rem; background: var(--sis-pearl); border-block-end: 0; }
+.sis-attendance-table__groups > th.sis-attendance-table__group {
+    background: var(--sis-steel);
+    color: #ffffff;
+    font-weight: 700;
+    text-align: center;
+    border-inline: 2px solid #ffffff;
+}

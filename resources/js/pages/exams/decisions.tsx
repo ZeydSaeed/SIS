@@ -4,14 +4,13 @@ import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
-    useAttendanceMessages,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
@@ -143,7 +142,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith(`/exams/${kind}`, { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
-    useAttendanceMessages([{ key: `grading-${kind}-hold`, text: d.holdNote, tone: 'info' }], title);
+    useGradingMessages([{ key: `grading-${kind}-hold`, text: d.holdNote, tone: 'info' }], title);
 
     const set = (patch: Partial<typeof blank>) => setForm((now) => (now === null ? now : { ...now, ...patch }));
     const studentOptions = students.map((s) => ({ value: String(s.enrollment_id), label: `${s.name} — ${s.class_name} ${s.section_name}` }));

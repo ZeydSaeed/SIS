@@ -230,7 +230,7 @@ final class GradingQueries
         $planItems = null;
         foreach ($sections as $section) {
             try {
-                $out = $this->results->calculate($schoolId, $academicYearId, $section['id'], $subjectId, false);
+                $out = $this->results->calculate($schoolId, $academicYearId, $section['id'], $subjectId);
             } catch (GradingException) {
                 continue;
             }
@@ -261,7 +261,9 @@ final class GradingQueries
                             default => $node['score'] === null ? '' : number_format((float) $node['score'], $decimals, '.', ''),
                         };
                 }
-                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells];
+                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells,
+                    // «القرار»: the subject's result with the decision marks applied (passed / failed / incomplete …).
+                    'status' => $r['calc']->status->value, 'final' => $r['calc']->finalScore === null ? null : number_format((float) $r['calc']->finalScore, $decimals, '.', '')];
             }
         }
 
@@ -306,6 +308,16 @@ final class GradingQueries
         foreach ($items as $i) {
             $byId[$i->id] = $i;
         }
+        // The heading a column sits under (its nearest one) — the table's group row.
+        $groupOf = static function (int $id) use ($byId): ?string {
+            for ($x = ($byId[$id] ?? null)?->parentId === null ? null : ($byId[$byId[$id]->parentId] ?? null); $x !== null; $x = $x->parentId === null ? null : ($byId[$x->parentId] ?? null)) {
+                if ($x->isHeading()) {
+                    return $x->title;
+                }
+            }
+
+            return null;
+        };
         $periodOf = static function (int $id) use ($byId): ?int {
             for ($x = $byId[$id] ?? null; $x !== null; $x = $x->parentId === null ? null : ($byId[$x->parentId] ?? null)) {
                 if ($x->kind === \App\Domain\Exams\ValueObjects\PlanItemKind::Exam) {
@@ -317,7 +329,7 @@ final class GradingQueries
         };
         $columns = array_values(array_map(
             static fn (array $t): array => ['id' => $t['id'], 'title' => $t['title'], 'abbreviation' => $t['abbreviation'], 'kind' => $t['kind'], 'max' => $t['max'],
-                'leaf' => $t['kind'] !== 1 && ($children[$t['id']] ?? []) === [], 'period_id' => $periodOf($t['id'])],
+                'leaf' => $t['kind'] !== 1 && ($children[$t['id']] ?? []) === [], 'period_id' => $periodOf($t['id']), 'group' => $groupOf($t['id'])],
             array_filter($tree, static fn (array $t): bool => isset($wanted[$t['id']]) && ! $t['heading']),
         ));
 
