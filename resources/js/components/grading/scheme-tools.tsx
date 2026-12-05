@@ -574,15 +574,16 @@ export function ItemFormWindow({
     const multi = { className: 'sis-admission-sheet-list-select', triggerClassName: 'sis-admission-sheet__control sis-admission-draft-select', menuClassName: 'sis-admission-sheet-list-select__menu' };
     const yesNo = [{ value: '1', label: sc.yes }, { value: '0', label: sc.no }];
     // «نوع البند»: محسوب / درجة مُدخلة / عنوان (a heading is a calculated-kind item without aggregation); the parts
-    // (مكوّن / مكوّن فرعي) only where the chosen parent takes them. An existing item keeps its stored kind.
+    // (مكوّن / مكوّن فرعي) only where the chosen parent takes them. An item being edited may change its type too
+    // (the server refuses it once marks were entered on it, or when the items under it do not fit the new type).
     const kindValue = form.kind === '1' ? (form.aggregation === '' ? 'h' : 'c') : form.kind === '2' ? 'e' : form.kind;
     const allowed = kindOptions.map((o) => o.value);
     const kindChoices = [
         ...(allowed.includes('1') ? [{ value: 'c', label: sc.kindComputed }] : []),
-        ...(allowed.includes('2') && (form.mode === 'add' || form.kind === '2') ? [{ value: 'e', label: g.itemKind[2] }] : []),
+        ...(allowed.includes('2') ? [{ value: 'e', label: g.itemKind[2] }] : []),
         ...(allowed.includes('1') ? [{ value: 'h', label: sc.heading }] : []),
         ...kindOptions.filter((o) => o.value === '3' || o.value === '4'),
-    ].filter((o) => form.mode === 'add' || (form.kind === '1' ? o.value === 'c' || o.value === 'h' : o.value === kindValue));
+    ];
     const chooseKind = (v: string) =>
         setForm(
             v === 'h'
@@ -590,7 +591,7 @@ export function ItemFormWindow({
                 : v === 'c'
                   ? { ...form, kind: '1', aggregation: form.aggregation === '' ? '1' : form.aggregation }
                   : v === 'e'
-                    ? { ...form, kind: '2' }
+                    ? { ...form, kind: '2', max: form.max === '' ? '100' : form.max, sources: [] }
                     : { ...form, kind: v },
         );
 

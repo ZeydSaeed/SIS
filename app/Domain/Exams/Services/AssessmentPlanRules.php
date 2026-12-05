@@ -257,6 +257,22 @@ final class AssessmentPlanRules
     }
 
     /**
+     * An item may change its type when its parent takes the new type and every item under it fits under the new one.
+     *
+     * @param  list<PlanItemSnapshot>  $items
+     */
+    public static function assertKindChange(array $items, PlanItemSnapshot $item, PlanItemKind $kind): void
+    {
+        $byId = self::index($items);
+        self::assertParent($item->parentId === null ? null : ($byId[$item->parentId] ?? null), $kind);
+        foreach (self::children($items)[$item->id] ?? [] as $child) {
+            if (! in_array($child->kind, $kind->allowedChildren(), true)) {
+                throw AssessmentPlanException::parentNotAllowed();
+            }
+        }
+    }
+
+    /**
      * Moving `$itemId` under `$newParentId` must keep the tree a tree and respect the level rules.
      *
      * @param  list<PlanItemSnapshot>  $items

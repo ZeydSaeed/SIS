@@ -16,6 +16,7 @@ use App\Domain\Exams\Services\IraqiVocationalPlanTemplate;
 use App\Domain\Exams\Services\PlanScopeResolver;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
 use App\Domain\Exams\ValueObjects\DeliveryMode;
+use App\Domain\Exams\ValueObjects\PlanItemKind;
 
 /**
  * The mutations of assessment plans. Always called inside AssessmentPlanCommandRunner's transaction, so every method
@@ -139,9 +140,22 @@ final class AssessmentPlanEditor
     public function updateItem(int $planId, int $schoolId, int $itemId, PlanItemFields $fields): array
     {
         $plan = $this->draft($planId, $schoolId);
-        $item = AssessmentPlanRules::index($this->plans->items($planId))[$itemId] ?? throw AssessmentPlanException::notFound();
+        $all = $this->plans->items($planId);
+        $item = AssessmentPlanRules::index($all)[$itemId] ?? throw AssessmentPlanException::notFound();
         if ($item->kind !== $fields->kind) {
-            throw AssessmentPlanException::invalidKind();
+            // «تعديل بند» may change its type (owner's request, 2026-12-05) while nothing was entered on it.
+            if (in_array($itemId, $this->plans->usedItemIds($planId), true)) {
+                throw AssessmentPlanException::itemInUse();
+            }
+            AssessmentPlanRules::assertKindChange($all, $item, $fields->kind);
+        }
+        if ($fields->kind === PlanItemKind::Group && $fields->aggregation === null) {
+            // A heading has no mark: no item may keep computing from it.
+            foreach ($all as $other) {
+                if (in_array($itemId, $other->sources ?? [], true)) {
+                    throw AssessmentPlanException::invalidSources();
+                }
+            }
         }
         // Marks entered on an item keep their maximum (each grade row carries it): it cannot change under them.
         if ($item->maxScore !== $fields->maxScore && in_array($itemId, $this->plans->usedItemIds($planId), true)) {
@@ -171,7 +185,8 @@ final class AssessmentPlanEditor
             static fn (PlanItemSnapshot $s): bool => $s->id !== $itemId,
         ));
         $ids = array_map(static fn (PlanItemSnapshot $s): int => $s->id, $siblings);
-        array_splice($ids, max(0, min($position, count($ids))), 0, [$itemId]);
+        // `position` is the item's place among its siblings, from 1 (the request requires >= 1).
+        array_splice($ids, max(0, min($position - 1, count($ids))), 0, [$itemId]);
         foreach ($ids as $order => $id) {
             $this->plans->moveItem($id, $parentId, $order + 1);
         }

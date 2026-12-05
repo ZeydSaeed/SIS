@@ -558,6 +558,40 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function items_move_up_and_down_and_change_their_type(): void
+    {
+        $p = $this->place();
+        $m = $this->user('GradesManager', $p['school']);
+        $items = SchemaHelper::qualified('exams', 'assessment_plan_items');
+        $this->send($m, $p['school'], '/exams/schemes', ['academic_year_id' => $p['year'], 'code' => 'MV', 'name' => 'تحريك', 'source' => 'blank'], 'mv-create')->assertSessionHas('success');
+        $plan = (int) DB::table(SchemaHelper::qualified('exams', 'assessment_plans'))->where('code', 'MV')->value('id');
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['kind' => 2, 'titles' => ['أ', 'ب', 'ج'], 'max' => '100', 'delivery_mode' => 1], 'mv-add')->assertSessionHas('success');
+        $order = fn () => DB::table($items)->where('plan_id', $plan)->whereNull('parent_id')->orderBy('sort_order')->pluck('title')->all();
+        $id = fn (string $t) => (int) DB::table($items)->where('plan_id', $plan)->where('title', $t)->value('id');
+        $this->assertSame(['أ', 'ب', 'ج'], $order());
+
+        // «↑» on ب (2nd → 1st), «↓» on ب (1st → 2nd), «↓» on ب again (2nd → 3rd).
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('ب')}/move", ['parent_id' => null, 'position' => 1], 'mv-up')->assertSessionHas('success');
+        $this->assertSame(['ب', 'أ', 'ج'], $order());
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('ب')}/move", ['parent_id' => null, 'position' => 2], 'mv-down')->assertSessionHas('success');
+        $this->assertSame(['أ', 'ب', 'ج'], $order());
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('ب')}/move", ['parent_id' => null, 'position' => 3], 'mv-down2')->assertSessionHas('success');
+        $this->assertSame(['أ', 'ج', 'ب'], $order());
+
+        // «تعديل بند» changes its type: an entered mark becomes a heading, then a computed item.
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('أ')}/update", ['kind' => 1, 'title' => 'أ'], 'mv-kind-h')->assertSessionHas('success');
+        $row = DB::table($items)->where('id', $id('أ'))->first();
+        $this->assertSame(1, (int) $row->kind);
+        $this->assertNull($row->aggregation);
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items", ['parent_id' => $id('أ'), 'kind' => 2, 'titles' => ['تحت أ'], 'max' => '100', 'delivery_mode' => 1], 'mv-child')->assertSessionHas('success');
+        // A heading with an entered mark under it cannot become an entered mark (it would hold a mark under a mark).
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('أ')}/update", ['kind' => 2, 'title' => 'أ', 'max' => '100', 'delivery_mode' => 1], 'mv-kind-bad')
+            ->assertSessionHas('error', 'exams.plans.parent_invalid');
+        $this->send($m, $p['school'], "/exams/schemes/{$plan}/items/{$id('أ')}/update", ['kind' => 1, 'title' => 'أ', 'aggregation' => 1], 'mv-kind-c')->assertSessionHas('success');
+        $this->assertSame(1, (int) DB::table($items)->where('id', $id('أ'))->value('aggregation'));
+    }
+
+    #[Test]
     public function grading_tables_force_rls_and_refuse_deletes(): void
     {
         $p = $this->place();
