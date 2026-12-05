@@ -143,6 +143,18 @@ final class GradingActionController extends GradingController
         return back()->with('success', 'grading.flash.format_saved');
     }
 
+    /** «ترويسة سجل الدرجات»: the register's editable heading (text boxes, fonts, margins) of the school and year. */
+    public function saveRegisterHeading(\App\Http\Requests\Grading\RegisterHeadingRequest $request, \App\Application\Grading\Commands\SaveRegisterHeadingHandler $handler): RedirectResponse
+    {
+        $template = (array) $request->validated('template');
+        $template['boxes'] = array_map(static fn (array $b): array => [...$b, 'text' => (string) ($b['text'] ?? '')], (array) ($template['boxes'] ?? []));
+        $handler->handle(new \App\Application\Grading\Commands\SaveRegisterHeadingCommand(
+            $this->schoolId(), (int) $request->validated('academic_year_id'), $template, $this->userId($request), (string) $request->header('X-Idempotency-Key'),
+        ));
+
+        return back()->with('success', 'grading.flash.heading_saved');
+    }
+
     /** «احتساب الكل»: the year's decisions and results for every section, on the queue (never in this request). */
     public function calculateYear(CalculateYearRequest $request, QueueYearCalculationHandler $handler, SecurityAuditLoggerInterface $audit): RedirectResponse
     {

@@ -168,6 +168,37 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function the_register_heading_is_saved_as_clean_data_by_whoever_configures_grading(): void
+    {
+        $s = $this->scene();
+        $box = ['id' => 'title', 'text' => 'سجل درجات الطلبة {السنة}', 'x' => 30, 'y' => 0, 'w' => 40, 'font' => 'Tahoma', 'size' => 22, 'bold' => true, 'italic' => false, 'underline' => true, 'align' => 'center', 'color' => '#1B263B'];
+        $template = ['height' => 120, 'border' => true, 'margins' => ['top' => 10, 'right' => 18, 'bottom' => 10, 'left' => 18], 'boxes' => [$box]];
+        $post = fn (User $as, array $tpl, string $key) => $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->from('/exams/gradebook')
+            ->post('/exams/gradebook/heading', ['academic_year_id' => $s['year'], 'template' => $tpl], ['X-Idempotency-Key' => $key]);
+        $stored = fn () => DB::table('grading.page_settings')->where('school_id', $s['school'])->where('academic_year_id', $s['year'])->where('key', 'register_heading')->value('settings');
+
+        // A teacher may not change the school's heading.
+        $post($this->user('GradesTeacher', $s['school']), $template, 'head-t')->assertSessionHas('error');
+        $this->assertNull($stored());
+
+        $manager = $this->user('GradesManager', $s['school']);
+        $post($manager, $template, 'head-1')->assertSessionHas('success');
+        $saved = json_decode((string) $stored(), true);
+        $this->assertSame('سجل درجات الطلبة {السنة}', $saved['boxes'][0]['text']);
+        $this->assertSame('#1b263b', $saved['boxes'][0]['color']);
+        $this->assertSame('Tahoma', $saved['boxes'][0]['font']);
+
+        // A font outside the school's set or a markup-like id is refused; nothing changes.
+        $post($manager, [...$template, 'boxes' => [[...$box, 'font' => 'Comic Sans']]], 'head-2')->assertSessionHasErrors('template.boxes.0.font');
+        $post($manager, [...$template, 'boxes' => [[...$box, 'id' => '<b>x</b>']]], 'head-3')->assertSessionHasErrors('template.boxes.0.id');
+        $this->assertSame('Tahoma', json_decode((string) $stored(), true)['boxes'][0]['font']);
+
+        // The page hands the stored heading to the register.
+        $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/gradebook?academic_year_id='.$s['year'].'&subject_id='.$s['subject'].'&section_id='.$s['section'])
+            ->assertOk()->assertInertia(fn ($a) => $a->where('registerHeading.boxes.0.id', 'title'));
+    }
+
+    #[Test]
     public function manual_marks_go_to_the_official_source_without_any_exam_record(): void
     {
         $s = $this->scene();

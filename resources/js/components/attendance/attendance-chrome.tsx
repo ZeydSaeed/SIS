@@ -832,6 +832,11 @@ export type AttendanceColumn<T> = {
     sort?: ((row: T) => SortValue) | false;
     /** Extra class on the column's header and body cells (e.g. a light tint for a block of columns). */
     className?: string;
+    /**
+     * The header text's direction — horizontal, vertical top to bottom, vertical bottom to top. Once set, the column is
+     * exactly as wide as its header text (fixed, not hand-resizable).
+     */
+    headerDir?: 'h' | 'down' | 'up';
 };
 
 /** Server-side paging: the page size follows the visible height and is sent back as `per_page`. */
@@ -864,6 +869,9 @@ export function AttendanceTable<T>({
     rowClassName,
     selectColumnPx,
     columnGroups,
+    className,
+    activeHeader,
+    onHeaderSelect,
     menuItems,
     menuLabel,
     server,
@@ -888,6 +896,12 @@ export function AttendanceTable<T>({
     selectColumnPx?: number;
     /** A header row above the columns: column id → its group's label (consecutive columns of a group share one cell). */
     columnGroups?: Record<string, string | null>;
+    /** A class of its own on the table's card (a page's styling of this one table). */
+    className?: string;
+    /** The column header picked for a header command (e.g. its text direction), shown as chosen. */
+    activeHeader?: string | null;
+    /** A header cell was pressed (the sort still runs): the page may pick that column for a command. */
+    onHeaderSelect?: (columnId: string) => void;
     menuItems?: (row: T) => ContextMenuItem[];
     menuLabel?: string;
     server?: ServerPaging;
@@ -1034,6 +1048,8 @@ export function AttendanceTable<T>({
      * columns: their buttons). When the columns do not all fit, they shrink in proportion — never below their header
      * — so every column is on screen; the room left over goes to the main text column(s).
      */
+    // Columns fixed to their header text («اتجاه النص»): measured below, kept out of the shrink / grow here.
+    const [headFixed, setHeadFixed] = useState<Record<number, number>>({});
     const measureWidths = useCallback(
         (cells: HTMLTableCellElement[]): number[] => {
             // Layout sizes only (offsetWidth / canvas text) — never the on-screen rectangles, which a window's open
@@ -1045,6 +1061,10 @@ export function AttendanceTable<T>({
                 cell.style.maxWidth = '';
             });
             if (table) {
+                // The <col>s (a table with a group row) hold the last widths: cleared, or they would be measured back.
+                table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col').forEach((col) => {
+                    col.style.width = '';
+                });
                 table.style.tableLayout = '';
                 table.style.minWidth = '';
                 table.style.maxWidth = '';
@@ -1070,6 +1090,12 @@ export function AttendanceTable<T>({
                     cell.offsetWidth + (kinds[index] === 'plain' ? 24 : 0),
                 ),
             );
+            Object.entries(headFixed).forEach(([i, w]) => {
+                if (Number(i) < needed.length) {
+                    needed[Number(i)] = w;
+                    headers[Number(i)] = w;
+                }
+            });
             neededRef.current = needed.slice();
             table?.style.removeProperty('width');
             const room =
@@ -1131,7 +1157,7 @@ export function AttendanceTable<T>({
             return widths;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [columnSignature],
+        [columnSignature, headFixed],
     );
     const measure = useCallback(
         (cells: HTMLTableCellElement[]): number[] => {
@@ -1145,10 +1171,33 @@ export function AttendanceTable<T>({
             }
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [columnSignature],
+        [columnSignature, headFixed],
     );
     // «تحديد»: a wider fixed column (scaled with the zoom like the checkbox itself).
     const selectWidth = Math.round((selectColumnPx ?? SELECT_COLUMN_PX) * zoom);
+    // A column with a chosen header direction: exactly its header text's width (the text kept on one line) + padding.
+    const dirKey = columns.map((c) => `${c.id}:${c.headerDir ?? ''}`).join('|');
+    useLayoutEffect(() => {
+        const table = tableRef.current;
+        const next: Record<number, number> = {};
+        if (table !== null) {
+            const lead = (selection ? 1 : 0) + 1;
+            columns.forEach((c, i) => {
+                if (!c.headerDir) {
+                    return;
+                }
+                const th = table.querySelector<HTMLElement>(`thead th[data-col="${CSS.escape(c.id)}"]`);
+                const text = th?.querySelector<HTMLElement>('.sis-th-text');
+                if (!th || !text) {
+                    return;
+                }
+                const style = getComputedStyle(th);
+                next[lead + i] = Math.ceil(text.offsetWidth + (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) + 2);
+            });
+        }
+        setHeadFixed((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dirKey, zoom, shown.length]);
     useResizableTableColumns(tableRef, {
         storageKey: `attendance.${storageKey}`,
         columnSignature,
@@ -1156,7 +1205,7 @@ export function AttendanceTable<T>({
         measure,
         // A page table opens with every column as wide as its longest text (saved widths would cut longer text).
         fitToContent: fit,
-        fixedColumns: selection ? { 0: selectWidth } : undefined,
+        fixedColumns: selection || Object.keys(headFixed).length > 0 ? (selection ? { ...headFixed, 0: selectWidth } : headFixed) : undefined,
     });
     // A column squeezed below its text gets a smaller font so the text stays whole; back to full size when it is wide enough.
     const applyFitScale = () => {
@@ -1253,9 +1302,10 @@ export function AttendanceTable<T>({
             ...columns.map((c) => c.kind ?? 'text'),
         ];
         const minOf = cells.map((cell, index) =>
-            kindOf[index] === 'select' ? 0 : headerTextWidth(cell),
+            kindOf[index] === 'select' || headFixed[index] !== undefined ? 0 : headerTextWidth(cell),
         );
         const widths = cells.map((cell, index) =>
+            headFixed[index] ??
             Math.max(
                 Number.parseFloat(cell.style.width) || cell.offsetWidth,
                 minOf[index],
@@ -1263,7 +1313,9 @@ export function AttendanceTable<T>({
         );
         const room = (scrollerRef.current?.clientWidth ?? 0) - cells.length - 4;
         let over = widths.reduce((sum, w) => sum + w, 0) - room;
-        if (room > 0 && over > 0) {
+        // Only when giving the name column back brings the table inside its card; otherwise it scrolls anyway.
+        const canGive = kindOf.reduce((sum, kind, index) => sum + (kind === 'name' ? Math.max(0, widths[index] - minOf[index]) : 0), 0);
+        if (room > 0 && over > 0 && canGive >= over) {
             kindOf.forEach((kind, index) => {
                 if (kind === 'name' && over > 0) {
                     const give = Math.min(over, widths[index] - minOf[index]);
@@ -1282,6 +1334,16 @@ export function AttendanceTable<T>({
                 changed = true;
             }
         });
+        // A table with a group row takes its widths from the <col>s: keep them in step.
+        const cols = table.querySelectorAll<HTMLTableColElement>(':scope > colgroup > col');
+        if (cols.length === widths.length) {
+            cols.forEach((col, index) => {
+                const width = `${Math.round(widths[index])}px`;
+                if (col.style.width !== width) {
+                    col.style.width = width;
+                }
+            });
+        }
         const total = `${Math.round(widths.reduce((sum, w) => sum + w, 0))}px`;
         if (changed || table.style.width !== total) {
             table.style.width = total;
@@ -1332,7 +1394,7 @@ export function AttendanceTable<T>({
         <section aria-label={caption} className="flex min-h-0 flex-1 flex-col">
             <div
                 ref={cardRef}
-                className={`sis-admission-periods-table sis-admission-drafts-table sis-attendance-table${fit ? '' : ' sis-attendance-table--embedded'}`}
+                className={`sis-admission-periods-table sis-admission-drafts-table sis-attendance-table${fit ? '' : ' sis-attendance-table--embedded'}${className ? ` ${className}` : ''}`}
                 style={{ '--att-zoom': zoom } as CSSProperties}
             >
                 <div
@@ -1374,33 +1436,41 @@ export function AttendanceTable<T>({
                                         #
                                     </th>
                                 );
-                                const colHead = (c: AttendanceColumn<T>, rowSpan?: number) => (
-                                    <th
-                                        key={c.id}
-                                        rowSpan={rowSpan}
-                                        className={
-                                            [
-                                                c.kind === 'num'
-                                                    ? 'sis-admission-drafts-table__num'
-                                                    : c.kind === 'name'
-                                                      ? 'sis-admission-drafts-table__name-head'
-                                                      : '',
-                                                c.className ?? '',
-                                            ]
-                                                .filter(Boolean)
-                                                .join(' ') || undefined
-                                        }
-                                        aria-sort={sortable(c) ? ariaSort(sort, c.id) : undefined}
-                                    >
-                                        {sortable(c) ? (
-                                            <SortButton sort={sort} column={c.id}>
-                                                {c.header}
-                                            </SortButton>
-                                        ) : (
-                                            c.header
-                                        )}
-                                    </th>
-                                );
+                                const colHead = (c: AttendanceColumn<T>, rowSpan?: number) => {
+                                    const label = c.headerDir ? <span className={`sis-th-text sis-th-text--${c.headerDir}`}>{c.header}</span> : c.header;
+
+                                    return (
+                                        <th
+                                            key={c.id}
+                                            data-col={c.id}
+                                            rowSpan={rowSpan}
+                                            className={
+                                                [
+                                                    c.kind === 'num'
+                                                        ? 'sis-admission-drafts-table__num'
+                                                        : c.kind === 'name'
+                                                          ? 'sis-admission-drafts-table__name-head'
+                                                          : '',
+                                                    c.className ?? '',
+                                                    c.headerDir ? `sis-th-dir sis-th-dir--${c.headerDir}` : '',
+                                                    activeHeader === c.id ? 'is-active-head' : '',
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' ') || undefined
+                                            }
+                                            aria-sort={sortable(c) ? ariaSort(sort, c.id) : undefined}
+                                            onPointerDown={onHeaderSelect ? () => onHeaderSelect(c.id) : undefined}
+                                        >
+                                            {sortable(c) ? (
+                                                <SortButton sort={sort} column={c.id}>
+                                                    {label}
+                                                </SortButton>
+                                            ) : (
+                                                label
+                                            )}
+                                        </th>
+                                    );
+                                };
                                 if (!columnGroups) {
                                     return (
                                         <tr>

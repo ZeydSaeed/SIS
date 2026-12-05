@@ -4,10 +4,18 @@ import {
     ClipboardCheck,
     Eraser,
     FileUp,
+    ArrowDownToLine,
+    ArrowUpToLine,
+    Columns3,
+    Eye,
+    EyeOff,
     History,
     ListTree,
     Lock,
     LockOpen,
+    MoveHorizontal,
+    PanelTop,
+    RotateCcw,
     PencilLine,
     Save,
     Send,
@@ -25,7 +33,8 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
+import { RegisterHeadingSheet, type HeadingTemplate } from '@/components/grading/register-heading';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingAbility, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -77,40 +86,31 @@ type Register = {
     history: HistoryEntry[] | null;
     history_of: number | null;
 };
+/** The values of the heading's fields ({الصف} …) from the chosen place. */
+function headingValues(h: Register['heading'], sectionChosen: boolean): Record<string, string> {
+    const all = t().grading.gradebook.heading.all;
+
+    return {
+        المدرسة: h.school ?? '',
+        // Kept left-to-right inside the Arabic line (2026-2027, not 2027-2026).
+        السنة: h.year ? `\u2066${h.year.replace(/^السنة الدراسية\s*/, '')}\u2069` : '',
+        الفرع: h.branch ?? all,
+        الاختصاص: h.department ?? all,
+        الصف: h.class ?? all,
+        // A class of a single section is named by the class alone: the section field then says nothing.
+        الشعبة: h.single_section ? '' : (h.section ?? (sectionChosen ? '' : all)),
+        المادة: h.subject ?? '',
+        'مدرس المادة': h.main.join('، '),
+        'المدرس المساعد': h.assistant.join('، '),
+    };
+}
 type HistoryEntry = { id: number; item_id: number; item: string; value: string; max: string; current: boolean; status: number; note: string | null; at: string; actor: string | null };
 
-/** The register's heading: who and what the marks below belong to, laid out as an official sheet. */
-function RegisterHeading({ heading, sectionChosen }: { heading: Register['heading']; sectionChosen: boolean }) {
-    const h = t().grading.gradebook.heading;
-    const all = h.all;
-    const fields: Array<{ label: string; value: string; wide?: boolean }> = [
-        { label: h.school, value: heading.school ?? '—', wide: true },
-        { label: h.year, value: (heading.year ?? '—').replace(/^السنة الدراسية\s*/, '') },
-        { label: h.branch, value: heading.branch ?? all },
-        { label: h.department, value: heading.department ?? all },
-        { label: h.class, value: heading.class ?? all },
-        // A class of one section is named by the class alone.
-        ...(heading.single_section ? [] : [{ label: h.section, value: heading.section ?? (sectionChosen ? '—' : all) }]),
-        { label: h.subject, value: heading.subject ?? '—', wide: true },
-        { label: h.mainTeacher, value: heading.main.length > 0 ? heading.main.join('، ') : h.none },
-        { label: h.assistantTeacher, value: heading.assistant.length > 0 ? heading.assistant.join('، ') : h.none },
-    ];
-
-    return (
-        <dl className="sis-grading-register-head">
-            {fields.map((f) => (
-                <div key={f.label} className={`sis-grading-register-head__field${f.wide ? ' sis-grading-register-head__field--wide' : ''}`}>
-                    <dt>{f.label}</dt>
-                    <dd>{f.value}</dd>
-                </div>
-            ))}
-        </dl>
-    );
-}
 type Props = {
     yearId: number;
     filters: { section_id: number | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number | null; department_id?: number | null; class_id?: number | null };
     register?: Register | null;
+    registerHeading?: HeadingTemplate | null;
     picker: Picker;
     sheet: Sheet | null;
     sheetError: string | null;
@@ -149,7 +149,7 @@ export default function Gradebook(props: Props) {
     );
 }
 
-function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null }: Props) {
+function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null, registerHeading = null }: Props) {
     const g = t().grading;
     const gb = g.gradebook;
     const { showInfo, showError } = usePageError();
@@ -433,6 +433,70 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         }
     };
     const [regDraft, setRegDraft] = useState<Record<string, string>>({});
+    // «الترويسة»: shown or hidden for this user (browser), edited for the school and year by whoever configures grading.
+    const HEAD_KEY = 'sis.grading.register.heading';
+    const [headShown, setHeadShown] = useState(() => {
+        try {
+            return window.localStorage.getItem(HEAD_KEY) !== '0';
+        } catch {
+            return true;
+        }
+    });
+    const showHead = (shown: boolean) => {
+        setHeadShown(shown);
+        try {
+            window.localStorage.setItem(HEAD_KEY, shown ? '1' : '0');
+        } catch {
+            // Storage may be unavailable.
+        }
+    };
+    const [headEditing, setHeadEditing] = useState(false);
+    // «اتجاه النص» of each column header (owner's request, 2026-12-05): kept in this browser; the column then fits its
+    // header text exactly. The column is picked by pressing its header.
+    const DIR_KEY = 'sis.grading.register.dirs';
+    const [headDirs, setHeadDirs] = useState<Record<string, 'h' | 'down' | 'up'>>(() => {
+        try {
+            return JSON.parse(window.localStorage.getItem(DIR_KEY) ?? '{}') as Record<string, 'h' | 'down' | 'up'>;
+        } catch {
+            return {};
+        }
+    });
+    const [activeHead, setActiveHead] = useState<string | null>(null);
+    const setDir = (dir: 'h' | 'down' | 'up' | null, all = false) => {
+        const ids = all ? (previewColumnIds ?? []) : activeHead === null ? [] : [activeHead];
+        if (ids.length === 0) {
+            showInfo(gb.textDirPick);
+
+            return;
+        }
+        setHeadDirs((now) => {
+            const next = { ...now };
+            ids.forEach((id) => {
+                if (dir === null) {
+                    delete next[id];
+                } else {
+                    next[id] = dir;
+                }
+            });
+            try {
+                window.localStorage.setItem(DIR_KEY, JSON.stringify(next));
+            } catch {
+                // Storage may be unavailable.
+            }
+
+            return next;
+        });
+    };
+    // A preview column's title for the ribbon (the student, an item's abbreviation …).
+    const previewColumnTitle = (id: string): string =>
+        ({ name: g.common.student, code: gb.studentCode, section: g.common.section, decision: gb.decision })[id] ??
+        (() => {
+            const c = register?.columns.find((x) => `item-${x.id}` === id);
+
+            return c ? (c.abbreviation ?? c.title) : id;
+        })();
+    const previewColumnIds = register === null ? null : ['name', 'code', 'section', ...register.columns.map((c) => `item-${c.id}`), 'decision'];
+    const canConfigure = useGradingAbility('configure');
     // «تاريخ الدرجة»: every stored mark of the chosen student in this subject (who entered or changed it, and when).
     const [historyOpen, setHistoryOpen] = useState(false);
     const openHistory = (enrollmentId: number) => {
@@ -509,6 +573,40 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                                   },
                               ],
                           },
+                          {
+                              id: 'grading-register-textdir',
+                              label: activeHead === null ? gb.textDir : `${gb.textDir}: ${previewColumnTitle(activeHead)}`,
+                              commands: [
+                                  { id: 'gb-dir-h', label: gb.textDirH, icon: MoveHorizontal, iconTone: 'steel', pressed: activeHead !== null && headDirs[activeHead] === 'h', title: gb.textDirHelp, onSelect: () => setDir('h') },
+                                  { id: 'gb-dir-down', label: gb.textDirDown, icon: ArrowDownToLine, iconTone: 'steel', pressed: activeHead !== null && headDirs[activeHead] === 'down', title: gb.textDirHelp, onSelect: () => setDir('down') },
+                                  { id: 'gb-dir-up', label: gb.textDirUp, icon: ArrowUpToLine, iconTone: 'steel', pressed: activeHead !== null && headDirs[activeHead] === 'up', title: gb.textDirHelp, onSelect: () => setDir('up') },
+                                  { id: 'gb-dir-reset', label: gb.textDirReset, icon: RotateCcw, iconTone: 'warning', title: gb.textDirResetHelp, disabled: activeHead === null || headDirs[activeHead] === undefined, onSelect: () => setDir(null) },
+                                  { id: 'gb-dir-all', label: gb.textDirAll, icon: Columns3, iconTone: 'education', title: gb.textDirAllHelp, disabled: activeHead === null || headDirs[activeHead] === undefined, onSelect: () => setDir(activeHead === null ? null : (headDirs[activeHead] ?? null), true) },
+                              ],
+                          },
+                          {
+                              id: 'grading-register-heading',
+                              label: gb.headingGroup,
+                              commands: [
+                                  { id: 'gb-head-toggle', label: headShown ? gb.headingHide : gb.headingShow, icon: headShown ? EyeOff : Eye, iconTone: 'steel', pressed: headShown, onSelect: () => showHead(!headShown) },
+                                  ...(canConfigure
+                                      ? [
+                                            {
+                                                id: 'gb-head-edit',
+                                                label: gb.headingEdit,
+                                                icon: PanelTop,
+                                                iconTone: 'education' as const,
+                                                pressed: headEditing,
+                                                title: gb.headingEditTitle,
+                                                onSelect: () => {
+                                                    showHead(true);
+                                                    setHeadEditing(!headEditing);
+                                                },
+                                            },
+                                        ]
+                                      : []),
+                              ],
+                          },
                       ]
                 : [
                       {
@@ -537,7 +635,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                       },
                   ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length, historyTarget],
+        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length, historyTarget, headShown, headEditing, canConfigure, activeHead, headDirs],
     );
     useGradingRibbon('gradebook', {
         edit,
@@ -629,19 +727,21 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         let last: string | null = null;
         register.columns.forEach((c) => {
             const block = c.group ?? `item-${c.id}`;
-            if (block !== last) {
+            const starts = block !== last;
+            if (starts) {
                 n = (n % 6) + 1;
                 last = block;
             }
-            tintOf[c.id] = `sis-grading-tint sis-grading-tint--${n}`;
+            // The first column of a block opens with a heavier dividing line.
+            tintOf[c.id] = `sis-grading-tint sis-grading-tint--${n}${starts ? ' sis-grading-block-start' : ''}`;
         });
     }
-    const previewColumns: AttendanceColumn<Register['rows'][number]>[] = register === null ? [] : [
-        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
-        { id: 'code', header: gb.studentCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
+    const previewColumnsBase: AttendanceColumn<Register['rows'][number]>[] = register === null ? [] : [
+        { id: 'name', header: g.common.student, kind: 'name', className: 'sis-grading-tint sis-grading-tint--name sis-grading-block-start', cell: (row) => row.name },
+        { id: 'code', header: gb.studentCode, kind: 'num', className: 'sis-grading-tint sis-grading-tint--code sis-grading-block-start', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
         // The section only when the heading does not already name it: the letter once the class is above, else the class too.
         ...(filters.section_id === null && !register.heading.single_section
-            ? [{ id: 'section', header: g.common.section, kind: 'text' as const, cell: (row: Register['rows'][number]) => (register.heading.class !== null ? row.section_letter : row.section) }]
+            ? [{ id: 'section', header: g.common.section, kind: 'text' as const, className: 'sis-grading-tint sis-grading-tint--section', cell: (row: Register['rows'][number]) => (register.heading.class !== null ? row.section_letter : row.section) }]
             : []),
         ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
             id: `item-${c.id}`,
@@ -682,7 +782,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             id: 'decision',
             header: gb.decision,
             kind: 'plain',
-            className: 'sis-grading-decision-col',
+            className: 'sis-grading-decision-col sis-grading-tint sis-grading-tint--decision sis-grading-block-start',
             cell: (row) =>
                 row.status === 4 ? (
                     <span className="sis-grading-decision sis-grading-decision--pending">{gb.decisionPending}</span>
@@ -693,12 +793,21 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             sort: (row) => row.status,
         },
     ];
+    const previewColumns = previewColumnsBase.map((c) => (headDirs[c.id] ? { ...c, headerDir: headDirs[c.id] } : c));
     // The group row: each column under the heading it belongs to (الفصل الأول over its months and average …).
     const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
             {sheet === null && register !== null && register.columns.length > 0 ? (
-                <RegisterHeading heading={register.heading} sectionChosen={filters.section_id !== null} />
+                headShown || headEditing ? (
+                    <RegisterHeadingSheet
+                        template={registerHeading}
+                        values={headingValues(register.heading, filters.section_id !== null)}
+                        editing={headEditing}
+                        onCancel={() => setHeadEditing(false)}
+                        onSave={(template) => gradingPost('/exams/gradebook/heading', { academic_year_id: yearId, template }, { onSuccess: () => setHeadEditing(false) })}
+                    />
+                ) : null
             ) : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 <AttendanceTable
@@ -710,6 +819,9 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     emptyText={g.common.noData}
                     selection={previewSelection}
                     columnGroups={previewGroups}
+                    className="sis-grading-register-table"
+                    activeHeader={activeHead}
+                    onHeaderSelect={setActiveHead}
                     onOpen={(row) => openHistory(row.enrollment_id)}
                 />
             ) : null}
