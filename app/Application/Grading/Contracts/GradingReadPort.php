@@ -70,6 +70,11 @@ interface GradingReadPort
      */
     public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId, array $filters = []): array;
 
-    /** @return array<string, list<array<string, mixed>>> */
-    public function reports(int $schoolId, int $academicYearId): array;
+    /**
+     * «التقارير» at the side panel's filters (each one id or several; none = all).
+     *
+     * @param  array{branch_id?: ?list<int>, department_id?: ?list<int>, class_id?: ?list<int>, section_id?: ?list<int>, subject_id?: ?list<int>, plan_id?: ?list<int>, period_id?: ?list<int>, teacher_id?: ?list<int>, status?: ?list<int>}  $filters
+     * @return array<string, mixed>
+     */
+    public function reports(int $schoolId, int $academicYearId, array $filters = []): array;
 }

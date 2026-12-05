@@ -920,6 +920,8 @@ export function useGradingRibbon(
         tools?: PageRibbonCommand[];
         reports?: PageRibbonCommand[];
         exportUrl?: string | null;
+        /** The page's own printing (e.g. «التقارير» prints its data, not the screen); default: the browser's print. */
+        print?: () => void;
     },
 ): void {
     const zoom = useAttendanceZoom();
@@ -993,7 +995,7 @@ export function useGradingRibbon(
                 commands: [
                     { id: 'grading-tool-format', label: g.format.title, icon: Palette, iconTone: 'rose', title: g.format.help, onSelect: () => window.dispatchEvent(new Event(FORMAT_EVENT)) },
                     { id: 'grading-tool-refresh', label: g.common.refresh, icon: RefreshCw, iconTone: 'sky', onSelect: () => router.reload() },
-                    { id: 'grading-tool-print', label: g.common.print, icon: Printer, iconTone: 'steel', onSelect: () => window.print() },
+                    { id: 'grading-tool-print', label: g.common.print, icon: Printer, iconTone: 'steel', onSelect: () => (latest.current.print ?? (() => window.print()))() },
                     {
                         id: 'grading-tool-help',
                         label: g.common.help,

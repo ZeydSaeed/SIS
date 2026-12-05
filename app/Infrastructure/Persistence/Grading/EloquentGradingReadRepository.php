@@ -3,10 +3,12 @@
 namespace App\Infrastructure\Persistence\Grading;
 
 use App\Application\Grading\Contracts\GradingReadPort;
+use App\Application\Grading\Support\GradingReportBuilder;
 use App\Database\SchemaHelper;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
 use App\Domain\Grading\ValueObjects\DecisionStatus;
 use App\Domain\Teachers\ValueObjects\TeachingAssignmentStatus;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /** «نظام الدرجات» read models — explicit columns, school-scoped filters (RLS also applies), no N+1. */
@@ -215,23 +217,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
 
     public function sheets(int $schoolId, int $academicYearId, array $filters): array
     {
-        return $this->sheetQuery($schoolId)
-            ->where('g.academic_year_id', $academicYearId)
-            ->tap(static fn ($q) => self::match($q, 'g.status', $filters['status'] ?? null))
-            ->tap(static fn ($q) => self::match($q, 'g.section_id', $filters['section_id'] ?? null))
-            ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
-            ->tap(static fn ($q) => self::match($q, 'c.id', $filters['class_id'] ?? null))
-            ->when(($filters['branch_id'] ?? null) !== null || ($filters['department_id'] ?? null) !== null, fn ($q) => $this->enrolledIn($q, 'e.section_id', 'g.section_id', $filters))
-            // «المخطط» and «الفترة» (owner's request, 2026-12-05): the sheet's scheme and its entry period.
-            ->tap(static fn ($q) => self::match($q, 'g.plan_id', $filters['plan_id'] ?? null))
-            ->tap(static fn ($q) => self::match($q, 'g.item_id', $filters['period_id'] ?? null))
-            // «اسم المدرس»: a teacher assigned to the sheet's subject there (a whole-class or whole-branch assignment covers it).
-            ->when(self::list($filters['teacher_id'] ?? null) !== [], static fn ($q) => $q->whereExists(static fn ($w) => $w->select(DB::raw(1))
-                ->from(self::t('teachers', 'teaching_assignments').' as ta')
-                ->whereColumn('ta.subject_id', 'g.subject_id')->whereColumn('ta.school_id', 'g.school_id')->whereColumn('ta.academic_year_id', 'g.academic_year_id')
-                ->where('ta.status', 1)->whereIn('ta.teacher_id', self::list($filters['teacher_id'] ?? null))
-                ->where(static fn ($x) => $x->whereColumn('ta.section_id', 'g.section_id')
-                    ->orWhere(static fn ($y) => $y->whereNull('ta.section_id')->where(static fn ($z) => $z->whereColumn('ta.class_id', 'c.id')->orWhereNull('ta.class_id'))))))
+        return $this->filteredSheets($schoolId, $academicYearId, $filters)
             ->orderByDesc('g.updated_at')->orderByDesc('g.id')
             ->limit(500)
             ->get(self::SHEET_COLUMNS)
@@ -457,6 +443,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
     public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId, array $filters = []): array
     {
         $part = $filters['part'] ?? null;
+
         return DB::table(self::t('teachers', 'teaching_assignments').' as a')
             ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
             ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'a.subject_id')
@@ -510,44 +497,77 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ]))->all();
     }
 
-    public function reports(int $schoolId, int $academicYearId): array
+    public function reports(int $schoolId, int $academicYearId, array $filters = []): array
     {
-        $bySubject = DB::table(self::t('grading', 'subject_results').' as r')
+        // «التقارير» (owner's request, 2026-12-05): the side panel's filters choose the rows; with «الفترة» each
+        // result counts with the chosen period's mark (read from its trace), as on «نتيجة الطالب».
+        $periodIds = self::list($filters['period_id'] ?? null);
+        $byPeriod = $periodIds !== [];
+        $columns = [
+            'r.enrollment_id', 'r.subject_id', 'r.section_id', 'c.id as class_id', 'e.branch_id', 'e.department_id',
+            'su.name as subject_name', 's.name as section_name', 'c.name as class_name', 'b.name as branch_name', 'd.name as department_name',
+            'st.full_name as student_name', 'st.student_code', 'r.final_score as score', 'r.max_score as max', 'r.pass_score as pass', 'r.status',
+        ];
+        $q = DB::table(self::t('grading', 'subject_results').' as r')
+            ->join(self::t('enrollment', 'enrollments').' as e', 'e.id', '=', 'r.enrollment_id')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'r.student_id')
             ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'r.subject_id')
-            ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
-            ->groupBy('su.id', 'su.name')->orderBy('su.name')
-            ->get([
-                'su.id', 'su.name',
-                DB::raw('count(*) as students'),
-                DB::raw('count(*) filter (where r.status = 1) as passed'),
-                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
-                DB::raw('count(*) filter (where r.status = 3) as exempt'),
-                DB::raw('count(*) filter (where r.status = 4) as incomplete'),
-                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 < 50) as b0'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 50 and r.final_score / r.max_score * 100 < 60) as b50'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 60 and r.final_score / r.max_score * 100 < 70) as b60'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 70 and r.final_score / r.max_score * 100 < 80) as b70'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 80 and r.final_score / r.max_score * 100 < 90) as b80'),
-                DB::raw('count(*) filter (where r.final_score / r.max_score * 100 >= 90) as b90'),
-            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
-
-        $bySection = DB::table(self::t('grading', 'subject_results').' as r')
             ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'r.section_id')
             ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->leftJoin(self::t('organization', 'branches').' as b', 'b.id', '=', 'e.branch_id')
+            ->leftJoin(self::t('organization', 'departments').' as d', 'd.id', '=', 'e.department_id')
             ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
-            ->groupBy('s.id', 's.name', 'c.name')->orderBy('c.name')->orderBy('s.name')
-            ->get([
-                's.id', 's.name', 'c.name as class_name',
-                DB::raw('count(*) as results'),
-                DB::raw('count(*) filter (where r.status = 1) as passed'),
-                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
-                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
-            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
+            ->tap(static fn ($q) => self::match($q, 'e.branch_id', $filters['branch_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.department_id', $filters['department_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'c.id', $filters['class_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'r.section_id', $filters['section_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'r.subject_id', $filters['subject_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'r.plan_id', $filters['plan_id'] ?? null))
+            ->when(self::list($filters['teacher_id'] ?? null) !== [], fn ($q) => $this->taughtBy($q, self::list($filters['teacher_id'] ?? null)));
+        if ($byPeriod) {
+            // One row per result and chosen period that its scheme has.
+            $q->crossJoin(DB::raw("LATERAL jsonb_array_elements(COALESCE(r.trace->'nodes', '[]'::jsonb)) AS n(node)"))
+                ->whereIn(DB::raw("(n.node->>'id')::bigint"), $periodIds);
+            $columns = [...$columns, DB::raw("n.node->>'score' as node_score"), DB::raw("n.node->>'max' as node_max"),
+                DB::raw("n.node->>'state' as node_state"), DB::raw("n.node->>'pass' as node_pass")];
+        }
+        $rows = $q->orderBy('r.id')->limit(60000)->get($columns)->map(static fn (object $r): array => [
+            ...(array) $r,
+            'enrollment_id' => (int) $r->enrollment_id,
+            'subject_id' => (int) $r->subject_id,
+            'section_id' => (int) $r->section_id,
+            'class_id' => (int) $r->class_id,
+            'branch_id' => $r->branch_id === null ? null : (int) $r->branch_id,
+            'department_id' => $r->department_id === null ? null : (int) $r->department_id,
+            'status' => (int) $r->status,
+            'score' => $r->score === null ? null : (string) $r->score,
+        ])->all();
+        $rows = GradingReportBuilder::normalize($rows, $byPeriod);
+        // «الحالة»: the shown mark's status (a period's own status when periods are chosen).
+        $statuses = self::list($filters['status'] ?? null);
+        if ($statuses !== []) {
+            $rows = array_values(array_filter($rows, static fn (array $r): bool => in_array((int) $r['status'], $statuses, true)));
+        }
 
-        $progress = DB::table(self::t('grading', 'gradebook_sheets').' as g')
-            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
-            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)
+        $assignments = DB::table(self::t('teachers', 'teaching_assignments').' as a')
+            ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
+            ->where('a.school_id', $schoolId)->where('a.academic_year_id', $academicYearId)->where('a.status', 1)
+            ->get(['a.teacher_id', 't.full_name as teacher_name', 'a.subject_id', 'a.branch_id', 'a.department_id', 'a.class_id', 'a.section_id', 'a.role'])
+            ->map(static fn (object $r): array => (array) $r)->all();
+
+        return [
+            ...GradingReportBuilder::build($rows, $assignments, self::list($filters['teacher_id'] ?? null)),
+            'progress' => $this->reportProgress($schoolId, $academicYearId, $filters),
+            'teachers' => $this->reportActivity($schoolId, $academicYearId, $filters),
+            'by_period' => $byPeriod,
+        ];
+    }
+
+    /** «تقدّم إدخال الدرجات»: the sheets of each subject by state, with the same filters as «المراجعة». */
+    private function reportProgress(int $schoolId, int $academicYearId, array $filters): array
+    {
+        // The panel's «الحالة» is the results' status, not the sheets'.
+        return $this->filteredSheets($schoolId, $academicYearId, ['status' => null] + $filters)
             ->groupBy('su.id', 'su.name')->orderBy('su.name')
             ->get([
                 'su.id', 'su.name',
@@ -556,10 +576,34 @@ final class EloquentGradingReadRepository implements GradingReadPort
                 DB::raw('count(*) filter (where g.status in (2, 3)) as in_review'),
                 DB::raw('count(*) filter (where g.status in (4, 5)) as approved'),
             ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) ? $v + 0 : $v, (array) $r))->all();
+    }
 
-        $teachers = DB::table(self::t('exams', 'student_grades').' as g')
+    /**
+     * «نشاط إدخال الدرجات»: the marks each user entered — at the chosen places, subjects, schemes and periods (a period
+     * brings the items under it); «اسم المدرس» = the marks those teachers entered.
+     */
+    private function reportActivity(int $schoolId, int $academicYearId, array $filters): array
+    {
+        $items = $this->itemsUnder($schoolId, $academicYearId, self::list($filters['period_id'] ?? null));
+        $placed = self::list($filters['branch_id'] ?? null) !== [] || self::list($filters['department_id'] ?? null) !== []
+            || self::list($filters['class_id'] ?? null) !== [] || self::list($filters['section_id'] ?? null) !== [];
+
+        return DB::table(self::t('exams', 'student_grades').' as g')
             ->join('users as u', 'u.id', '=', 'g.entered_by')
             ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)->whereNotNull('g.assessment_item_id')
+            ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
+            ->when($items !== null, static fn ($q) => $q->whereIn('g.assessment_item_id', $items === [] ? [0] : $items))
+            ->when(self::list($filters['plan_id'] ?? null) !== [], static fn ($q) => $q->whereExists(static fn ($w) => $w->select(DB::raw(1))
+                ->from(self::t('exams', 'assessment_plan_items').' as i')->whereColumn('i.id', 'g.assessment_item_id')
+                ->whereIn('i.plan_id', self::list($filters['plan_id'] ?? null))))
+            ->when($placed, static fn ($q) => $q->whereExists(static fn ($w) => $w->select(DB::raw(1))
+                ->from(self::t('enrollment', 'enrollments').' as e')->whereColumn('e.id', 'g.enrollment_id')
+                ->tap(static fn ($x) => self::match($x, 'e.branch_id', $filters['branch_id'] ?? null))
+                ->tap(static fn ($x) => self::match($x, 'e.department_id', $filters['department_id'] ?? null))
+                ->tap(static fn ($x) => self::match($x, 'e.class_id', $filters['class_id'] ?? null))
+                ->tap(static fn ($x) => self::match($x, 'e.section_id', $filters['section_id'] ?? null))))
+            ->when(self::list($filters['teacher_id'] ?? null) !== [], static fn ($q) => $q->whereIn('g.entered_by', DB::table(self::t('teachers', 'teachers'))
+                ->whereIn('id', self::list($filters['teacher_id'] ?? null))->whereNotNull('user_id')->select('user_id')))
             ->groupBy('u.id', 'u.name')->orderBy('u.name')
             ->get([
                 'u.id', 'u.name',
@@ -568,27 +612,58 @@ final class EloquentGradingReadRepository implements GradingReadPort
                 DB::raw('count(*) filter (where g.correction_of_grade_id is not null) as corrections'),
                 DB::raw('max(g.entered_at) as last_entry'),
             ])->map(static fn (object $r): array => (array) $r)->all();
+    }
 
-        // Student standing: subjects passed / failed and the average of final marks, ranked in the section and the school.
-        $ranking = DB::table(self::t('grading', 'subject_results').' as r')
-            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'r.student_id')
-            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'r.section_id')
-            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
-            ->where('r.school_id', $schoolId)->where('r.academic_year_id', $academicYearId)->where('r.is_current', true)
-            ->groupBy('r.enrollment_id', 'st.full_name', 'st.student_code', 'r.section_id', 's.name', 'c.name')
-            ->orderBy('c.name')->orderBy('s.name')->orderByRaw('avg(r.final_score / r.max_score * 100) desc nulls last')
-            ->limit(3000)
-            ->get([
-                'r.enrollment_id as id', 'st.full_name as name', 'st.student_code as code', 's.name as section_name', 'c.name as class_name',
-                DB::raw('count(*) as subjects'),
-                DB::raw('count(*) filter (where r.status = 1) as passed'),
-                DB::raw('count(*) filter (where r.status in (2, 5)) as failed'),
-                DB::raw('round(avg(r.final_score / r.max_score * 100), 2) as average'),
-                DB::raw('rank() over (partition by r.section_id order by avg(r.final_score / r.max_score * 100) desc nulls last) as section_rank'),
-                DB::raw('rank() over (order by avg(r.final_score / r.max_score * 100) desc nulls last) as school_rank'),
-            ])->map(static fn (object $r): array => array_map(static fn (mixed $v): mixed => is_numeric($v) && ! is_string($v) ? $v + 0 : $v, (array) $r))->all();
+    /**
+     * The chosen periods and every item under them (marks are entered on a period's components); null = no period chosen.
+     *
+     * @param  list<int>  $periodIds
+     * @return list<int>|null
+     */
+    private function itemsUnder(int $schoolId, int $academicYearId, array $periodIds): ?array
+    {
+        if ($periodIds === []) {
+            return null;
+        }
+        $children = [];
+        DB::table(self::t('exams', 'assessment_plan_items').' as i')
+            ->join(self::t('exams', 'assessment_plans').' as p', 'p.id', '=', 'i.plan_id')
+            ->where('p.school_id', $schoolId)->where('p.academic_year_id', $academicYearId)->whereNotNull('i.parent_id')
+            ->get(['i.id', 'i.parent_id'])
+            ->each(static function (object $r) use (&$children): void {
+                $children[(int) $r->parent_id][] = (int) $r->id;
+            });
+        $out = [];
+        $queue = $periodIds;
+        while ($queue !== []) {
+            $id = array_shift($queue);
+            if (isset($out[$id])) {
+                continue;
+            }
+            $out[$id] = true;
+            array_push($queue, ...($children[$id] ?? []));
+        }
 
-        return ['subjects' => $bySubject, 'sections' => $bySection, 'progress' => $progress, 'teachers' => $teachers, 'ranking' => $ranking];
+        return array_keys($out);
+    }
+
+    /**
+     * Rows (with r.subject_id, r.section_id, c.id and e.*) of a subject the chosen teachers teach there: an active
+     * assignment of the subject in the student's branch, for the class (or the whole branch) and the section (or the
+     * whole class).
+     *
+     * @param  list<int>  $teacherIds
+     */
+    private function taughtBy(Builder $q, array $teacherIds): Builder
+    {
+        return $q->whereExists(static fn ($w) => $w->select(DB::raw(1))
+            ->from(self::t('teachers', 'teaching_assignments').' as ta')
+            ->whereColumn('ta.subject_id', 'r.subject_id')->whereColumn('ta.school_id', 'r.school_id')->whereColumn('ta.academic_year_id', 'r.academic_year_id')
+            ->where('ta.status', 1)->whereIn('ta.teacher_id', $teacherIds)
+            ->where(static fn ($x) => $x->whereNull('e.branch_id')->orWhereColumn('ta.branch_id', 'e.branch_id'))
+            ->where(static fn ($x) => $x->whereNull('ta.department_id')->orWhereColumn('ta.department_id', 'e.department_id'))
+            ->where(static fn ($x) => $x->whereNull('ta.class_id')->orWhereColumn('ta.class_id', 'c.id'))
+            ->where(static fn ($x) => $x->whereNull('ta.section_id')->orWhereColumn('ta.section_id', 'r.section_id')));
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -612,7 +687,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
     }
 
     /** The side panel's filters choose one value or several (owner's request, 2026-12-05). */
-    private static function match(\Illuminate\Database\Query\Builder $q, string $column, mixed $value): \Illuminate\Database\Query\Builder
+    private static function match(Builder $q, string $column, mixed $value): Builder
     {
         $ids = self::list($value);
 
@@ -624,7 +699,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
     }
 
     /** Rows of a student (and subject) whose current result was calculated by one of the chosen schemes. */
-    private function gradedBy(\Illuminate\Database\Query\Builder $q, string $enrollmentColumn, ?string $subjectColumn, mixed $planIds): \Illuminate\Database\Query\Builder
+    private function gradedBy(Builder $q, string $enrollmentColumn, ?string $subjectColumn, mixed $planIds): Builder
     {
         $ids = self::list($planIds);
 
@@ -633,7 +708,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->when($subjectColumn !== null, static fn ($x) => $x->whereColumn('sr.subject_id', $subjectColumn)));
     }
 
-    private function enrolledIn(\Illuminate\Database\Query\Builder $q, string $enrollmentColumn, string $outerColumn, array $filters): \Illuminate\Database\Query\Builder
+    private function enrolledIn(Builder $q, string $enrollmentColumn, string $outerColumn, array $filters): Builder
     {
         return $q->whereExists(static fn ($w) => $w->select(DB::raw(1))->from(self::t('enrollment', 'enrollments').' as e')
             ->whereColumn($enrollmentColumn, $outerColumn)->where('e.status', 1)->whereNull('e.effective_to')
@@ -641,7 +716,29 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->tap(static fn ($q) => self::match($q, 'e.department_id', $filters['department_id'] ?? null)));
     }
 
-    private function sheetQuery(int $schoolId): \Illuminate\Database\Query\Builder
+    /** The year's sheets at the side panel's filters («المراجعة» and «تقدّم إدخال الدرجات»). */
+    private function filteredSheets(int $schoolId, int $academicYearId, array $filters): Builder
+    {
+        return $this->sheetQuery($schoolId)
+            ->where('g.academic_year_id', $academicYearId)
+            ->tap(static fn ($q) => self::match($q, 'g.status', $filters['status'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.section_id', $filters['section_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'c.id', $filters['class_id'] ?? null))
+            ->when(($filters['branch_id'] ?? null) !== null || ($filters['department_id'] ?? null) !== null, fn ($q) => $this->enrolledIn($q, 'e.section_id', 'g.section_id', $filters))
+            // «المخطط» and «الفترة» (owner's request, 2026-12-05): the sheet's scheme and its entry period.
+            ->tap(static fn ($q) => self::match($q, 'g.plan_id', $filters['plan_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.item_id', $filters['period_id'] ?? null))
+            // «اسم المدرس»: a teacher assigned to the sheet's subject there (a whole-class or whole-branch assignment covers it).
+            ->when(self::list($filters['teacher_id'] ?? null) !== [], static fn ($q) => $q->whereExists(static fn ($w) => $w->select(DB::raw(1))
+                ->from(self::t('teachers', 'teaching_assignments').' as ta')
+                ->whereColumn('ta.subject_id', 'g.subject_id')->whereColumn('ta.school_id', 'g.school_id')->whereColumn('ta.academic_year_id', 'g.academic_year_id')
+                ->where('ta.status', 1)->whereIn('ta.teacher_id', self::list($filters['teacher_id'] ?? null))
+                ->where(static fn ($x) => $x->whereColumn('ta.section_id', 'g.section_id')
+                    ->orWhere(static fn ($y) => $y->whereNull('ta.section_id')->where(static fn ($z) => $z->whereColumn('ta.class_id', 'c.id')->orWhereNull('ta.class_id'))))));
+    }
+
+    private function sheetQuery(int $schoolId): Builder
     {
         return DB::table(self::t('grading', 'gradebook_sheets').' as g')
             ->join(self::t('exams', 'assessment_plan_items').' as i', 'i.id', '=', 'g.item_id')
@@ -687,7 +784,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
         's.name as section_name', 'c.name as class_name',
     ];
 
-    private function resultQuery(int $schoolId): \Illuminate\Database\Query\Builder
+    private function resultQuery(int $schoolId): Builder
     {
         return DB::table(self::t('grading', 'subject_results').' as r')
             ->join(self::t('students', 'students').' as st', 'st.id', '=', 'r.student_id')

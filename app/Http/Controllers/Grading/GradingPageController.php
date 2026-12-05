@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Grading;
 
+use App\Application\Grading\Commands\SaveRegisterHeadingHandler;
+use App\Application\Grading\Contracts\GradingSettingsStorePort;
+use App\Application\Grading\Contracts\GradingStatusStore;
 use App\Domain\Grading\Exceptions\GradingException;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -61,7 +64,7 @@ final class GradingPageController extends GradingController
             'picker' => $this->queries->picker($this->schoolId(), $yearId, $userId, $sectionId, $subjectId),
             'register' => $register,
             // «ترويسة سجل الدرجات»: the school's edited heading for the year (null = the default layout).
-            'registerHeading' => app(\App\Application\Grading\Contracts\GradingSettingsStorePort::class)->find($this->schoolId(), $yearId, \App\Application\Grading\Commands\SaveRegisterHeadingHandler::KEY)['settings'] ?? null,
+            'registerHeading' => app(GradingSettingsStorePort::class)->find($this->schoolId(), $yearId, SaveRegisterHeadingHandler::KEY)['settings'] ?? null,
             'sheet' => $sheet,
             'sheetError' => $sheetError,
             'rowErrors' => $request->session()->get('grading_errors', []),
@@ -84,7 +87,7 @@ final class GradingPageController extends GradingController
         ]);
     }
 
-    public function results(Request $request, \App\Application\Grading\Contracts\GradingStatusStore $status): Response
+    public function results(Request $request, GradingStatusStore $status): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
@@ -154,10 +157,15 @@ final class GradingPageController extends GradingController
         $this->assertView($request);
         $yearId = $this->yearId($request);
 
+        // The side panel as on «سجل الدرجات» (owner's request, 2026-12-05): every report at the chosen places, subjects,
+        // schemes, periods, teachers and result states.
+        $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
+
         return Inertia::render('exams/reports', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId),
+            'filters' => $filters,
+            'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId, $filters),
         ]);
     }
 

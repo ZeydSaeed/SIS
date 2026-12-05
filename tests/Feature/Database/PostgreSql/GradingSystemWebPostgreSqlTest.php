@@ -6,7 +6,10 @@ use App\Database\SchemaHelper;
 use App\Database\StudentGradesPartitionManager;
 use App\Models\User;
 use Database\Seeders\SecurityPermissionSeeder;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithSecurity;
@@ -87,7 +90,7 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         return $user;
     }
 
-    private function save(array $s, array $rows, string $key, ?User $as = null): \Illuminate\Testing\TestResponse
+    private function save(array $s, array $rows, string $key, ?User $as = null): TestResponse
     {
         if ($as !== null) {
             $this->actingAs($as);
@@ -106,13 +109,13 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         return (int) DB::table(SchemaHelper::qualified('grading', 'gradebook_sheets'))->where('item_id', $s['month'])->where('section_id', $s['section'])->value('id');
     }
 
-    private function step(array $s, User $as, string $action, string $key, ?string $note = null): \Illuminate\Testing\TestResponse
+    private function step(array $s, User $as, string $action, string $key, ?string $note = null): TestResponse
     {
         return $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->from('/exams/gradebook')
             ->post('/exams/gradebook/sheets/'.$this->sheetId($s).'/transition', ['action' => $action, 'note' => $note], ['X-Idempotency-Key' => $key]);
     }
 
-    private function grades(array $s): \Illuminate\Database\Query\Builder
+    private function grades(array $s): Builder
     {
         return DB::table(SchemaHelper::qualified('exams', 'student_grades'))->where('school_id', $s['school'])->where('academic_year_id', $s['year']);
     }
@@ -260,7 +263,7 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         // The same key replays (nothing new); in-place updates of the official row are still refused by the trigger.
         $this->save($s, [['enrollment_id' => $a, 'item_id' => $s['theory'], 'value' => '16']], 'save-2')->assertSessionHas('success');
         $this->assertCount(2, $this->grades($s)->where('enrollment_id', $a)->where('assessment_item_id', $s['theory'])->get());
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         $this->grades($s)->where('id', $history[1]->id)->update(['score' => '19']);
     }
 
@@ -382,6 +385,47 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $commit('commit-2')->assertSessionHas('success', 'grading.flash.committed?written=0&unchanged=3');
         $trace = json_decode((string) $results[$a]->trace, true);
         $this->assertCount(3, $trace['nodes']);
+    }
+
+    #[Test]
+    public function reports_follow_the_side_panel_filters_and_read_a_chosen_period_from_the_trace(): void
+    {
+        $s = $this->scene();
+        $teacher = $this->practicalTeacher($s);
+        $teacherId = (int) DB::table(SchemaHelper::qualified('teachers', 'teachers'))->where('user_id', $teacher->id)->value('id');
+        $manager = $this->user('GradesManager', $s['school']);
+        $resultsManager = $this->user('ResultsManager', $s['school']);
+        $rows = [];
+        foreach ([[$s['students'][0], '15', '60'], [$s['students'][1], '5', '50'], [$s['students'][2], 'م', '20']] as [$e, $t, $p]) {
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['theory'], 'value' => $t];
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['practical'], 'value' => $p];
+        }
+        $this->save($s, $rows, 'rep-1', $manager)->assertSessionHas('success');
+        $this->step($s, $teacher, 'submit', 'rep-submit')->assertSessionHas('success');
+        $this->step($s, $manager, 'approve', 'rep-approve')->assertSessionHas('success');
+        $this->actingAs($resultsManager)->withSession(['current_school_id' => $s['school']])->from('/exams/results')
+            ->post('/exams/results/commit', ['academic_year_id' => $s['year'], 'section_id' => $s['section'], 'subject_id' => $s['subject']], ['X-Idempotency-Key' => 'rep-commit'])
+            ->assertSessionHas('success');
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/reports?academic_year_id='.$s['year'].$q);
+
+        // All: one subject of three results (75 and 55 passed, 25 failed); the practical teacher covers them.
+        $get('')->assertOk()->assertInertia(fn (Assert $a) => $a->component('exams/reports')
+            ->where('reports.by_period', false)
+            ->where('reports.subjects.0.results', 3)->where('reports.subjects.0.passed', 2)->where('reports.subjects.0.failed', 1)
+            ->where('reports.subjects.0.highest', 75)->where('reports.subjects.0.lowest', 25)
+            ->has('reports.classes', 1)->has('reports.branches', 1)->has('reports.ranking', 3)->has('reports.failing', 1)
+            ->where('reports.ranking', fn ($r) => collect($r)->firstWhere('id', $s['students'][0])['section_rank'] === 1)
+            ->where('reports.teacher_results.0.teacher_id', $teacherId)->where('reports.teacher_results.0.results', 3)
+            ->has('reports.progress', 1));
+        // The chosen period's mark from each result's trace (the month: the same marks here).
+        $get('&period_id='.$s['month'])->assertOk()->assertInertia(fn (Assert $a) => $a->where('reports.by_period', true)
+            ->where('reports.subjects.0.results', 3)->where('reports.subjects.0.failed', 1)->has('reports.progress', 1));
+        foreach (['&status=2' => 1, '&teacher_id='.$teacherId => 3, '&branch_id='.$s['branch'] => 3, '&plan_id='.$s['plan'] => 3, '&section_id=999999,'.$s['section'] => 3] as $q => $n) {
+            $get($q)->assertOk()->assertInertia(fn (Assert $a) => $a->has('reports.ranking', $n));
+        }
+        foreach (['&teacher_id=999999', '&section_id=999999', '&plan_id=999999', '&period_id=999999', '&status=3'] as $q) {
+            $get($q)->assertOk()->assertInertia(fn (Assert $a) => $a->has('reports.subjects', 0)->has('reports.ranking', 0));
+        }
     }
 
     #[Test]
