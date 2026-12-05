@@ -18,6 +18,7 @@ export const arStudentResult = {
         columns: 'أعمدة الجدول',
         sections: 'أقسام النتيجة',
         notes: 'الملاحظات',
+        item: 'البيان',
         all: 'العرض',
         showAll: 'إظهار الكل',
     },

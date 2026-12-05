@@ -22,8 +22,13 @@ final class StudentResultController extends GradingController
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $period = $request->query('period');
-        $result = $handler->handle(new GetStudentResultQuery($this->schoolId(), $yearId, $enrollment, is_string($period) && $period !== '' ? mb_substr($period, 0, 500) : null));
+        // `period[]=…` (several views; «final» = the final result) or one `period=…`.
+        $raw = $request->query('period');
+        $periods = array_slice(array_values(array_filter(
+            array_map(static fn (mixed $v): string => is_string($v) ? mb_substr($v, 0, 500) : '', is_array($raw) ? $raw : [$raw]),
+            static fn (string $v): bool => $v !== '',
+        )), 0, 30);
+        $result = $handler->handle(new GetStudentResultQuery($this->schoolId(), $yearId, $enrollment, $periods));
         abort_if($result === null, 404);
         // «إغلاق» returns to «نتائج الطلاب» with the same filters (only the list's own keys are carried back).
         $back = [];

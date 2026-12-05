@@ -284,6 +284,9 @@ export function GradingWindow({ reopen, className, ...props }: ComponentProps<ty
  * windows and on the student result page (`.sis-grading-smooth`). Right/left (Shift + wheel, or a sideways wheel /
  * touchpad): every table and box that scrolls sideways on the grading pages.
  */
+/** Share of the remaining distance moved each frame: lower = a longer, softer glide (owner: «سموث جدا جدا»). */
+const GLIDE = 0.085;
+
 export function useSmoothWindowScroll(): void {
     useEffect(() => {
         document.body.classList.add('sis-grading-windows');
@@ -349,9 +352,9 @@ export function useSmoothWindowScroll(): void {
                     return;
                 }
                 if (axis === 'y') {
-                    el.scrollTop += diff * 0.14;
+                    el.scrollTop += diff * GLIDE;
                 } else {
-                    el.scrollLeft += diff * 0.14;
+                    el.scrollLeft += diff * GLIDE;
                 }
                 s.frame = requestAnimationFrame(step);
             };

@@ -231,32 +231,40 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
         // The root is the final result: it is not offered; the periods come in tree order with their depth.
         $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])->get($url)->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('result.period', null)
+                ->has('result.views', 1)
+                ->where('result.views.0.key', 'final')
                 ->where('result.periods', [
                     ['key' => 'الدرجة النهائية › الفصل الأول', 'label' => 'الفصل الأول', 'path' => 'الفصل الأول', 'level' => 0],
                     ['key' => 'الدرجة النهائية › الفصل الأول › الشهر الأول', 'label' => 'الشهر الأول', 'path' => 'الفصل الأول › الشهر الأول', 'level' => 1],
                 ])
-                ->where('result.subjects.0.mark.score', '70.00')
+                ->where('result.subjects.0.marks.0.score', '70.00')
                 ->where('result.summary.total', '150.00')
                 ->where('result.summary.section_rank', 1));
 
-        // «الشهر الأول»: a failed 40 (pass 50 of 100) and a 90 → total 130, average 65; b (95 + 85) is now first.
+        // «الشهر الأول» and the final result together (several views): a failed 40 (pass 50 of 100) and a 90 → total
+        // 130, average 65, b (95 + 85) now first; the views come final first, whatever order they were asked in.
+        $month = 'الدرجة النهائية › الفصل الأول › الشهر الأول';
         $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
-            ->get($url.'&period='.rawurlencode('الدرجة النهائية › الفصل الأول › الشهر الأول'))->assertOk()
+            ->get($url.'&period[]='.rawurlencode($month).'&period[]=final')->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('result.period', 'الدرجة النهائية › الفصل الأول › الشهر الأول')
-                ->where('result.subjects.0.mark', ['score' => '40.00', 'max' => '100.00', 'status' => 2])
-                ->where('result.subjects.0.final_score', '70.00')
-                ->where('result.summary.total', '130.00')
-                ->where('result.summary.average', '65.00')
-                ->has('result.summary.failed', 1)
-                ->where('result.summary.section_rank', 2)
-                ->where('result.summary.section_ranked', 2));
+                ->where('result.views.0.key', 'final')
+                ->where('result.views.1.key', $month)
+                ->where('result.views.1.label', 'الشهر الأول')
+                ->where('result.subjects.0.marks', [['score' => '70.00', 'max' => '100.00', 'status' => 1], ['score' => '40.00', 'max' => '100.00', 'status' => 2]])
+                ->where('result.views.1.summary.total', '130.00')
+                ->where('result.views.1.summary.average', '65.00')
+                ->has('result.views.1.summary.failed', 1)
+                ->where('result.views.1.summary.section_rank', 2)
+                ->where('result.views.0.summary.total', '150.00')
+                ->where('result.views.0.summary.section_rank', 1));
 
-        // An unknown period falls back to the final result.
+        // One period alone (`period=` also works); an unknown one falls back to the final result.
         $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
-            ->get($url.'&period=nothing')->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('result.period', null)->where('result.summary.total', '150.00'));
+            ->get($url.'&period='.rawurlencode($month))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('result.views', 1)->where('result.summary.total', '130.00'));
+        $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
+            ->get($url.'&period[]=nothing')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('result.views.0.key', 'final')->where('result.summary.total', '150.00'));
     }
 
     #[Test]

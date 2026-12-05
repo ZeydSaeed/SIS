@@ -17,6 +17,9 @@ final class GetStudentResultHandler
 {
     private const MAIN_TEACHER = 1;
 
+    /** The view key of the final result (the periods are keyed by their title paths). */
+    public const FINAL = 'final';
+
     public function __construct(private readonly StudentResultReadPort $reads) {}
 
     /** @return array<string, mixed>|null null when the enrollment is not one of this school-year's */
@@ -33,25 +36,68 @@ final class GetStudentResultHandler
             $student['department_id'], $student['class_id'], $student['section_id'], array_column($results, 'subject_id')));
         $exemptionById = array_column($exemptions, null, 'id');
 
-        // The periods the student's schemes record (owner's request, 2026-12-05): «النهائية» or one period by its path.
-        $periods = [];
+        // The periods the student's schemes record (owner's requests, 2026-12-05): «النهائية» and / or several periods,
+        // each by its title path; one column of marks and one column of statistics each, in the scheme's order.
+        $found = [];
         foreach ($results as $r) {
             foreach (array_keys(ResultTrace::periods($r['nodes'])) as $path) {
-                $periods[$path] = true;
+                $found[$path] = true;
             }
         }
-        $period = $query->period !== null && isset($periods[$query->period]) ? $query->period : null;
-        // The mark each subject shows: the final result, or the chosen period's mark from the result's trace.
-        $marks = array_map(static fn (array $r): array => self::mark($r, $period), $results);
+        $periodList = self::periodList(array_keys($found));
+        $wanted = array_flip($query->periods);
+        $chosen = array_values(array_filter(
+            [self::FINAL, ...array_column($periodList, 'key')],
+            static fn (string $key): bool => isset($wanted[$key]),
+        ));
+        if ($chosen === []) {
+            $chosen = [self::FINAL];
+        }
+        $byKey = array_column($periodList, null, 'key');
+        $needsNodes = $chosen !== [self::FINAL];
+        $cohort = $this->reads->cohort($query->schoolId, $query->academicYearId, $student['class_id'], $student['branch_id'], $needsNodes);
+        $calculated = array_filter(array_column($results, 'calculated_at'));
 
-        $summary = StudentStanding::summarize(array_map(self::scored(...), $marks));
-        $ranks = $this->ranks($query, $student, $period);
+        $views = [];
+        $marksOf = [];
+        foreach ($chosen as $key) {
+            $period = $key === self::FINAL ? null : $key;
+            // The mark each subject shows: the final result, or the period's mark from the result's trace.
+            $marks = array_map(static fn (array $r): array => self::mark($r, $period), $results);
+            $marksOf[$key] = $marks;
+            $summary = StudentStanding::summarize(array_map(self::scored(...), $marks));
+            $ranks = self::ranks($cohort, $student, $period);
+            $failedIds = array_flip($summary['failed']);
+            $views[] = [
+                'key' => $key,
+                'label' => $period === null ? null : $byKey[$key]['label'],
+                'path' => $period === null ? null : $byKey[$key]['path'],
+                'summary' => [
+                    'subjects' => count($results),
+                    'counted' => $summary['counted'],
+                    'total' => $summary['total'],
+                    'max_total' => $summary['max_total'],
+                    'average' => $summary['average'],
+                    'passed' => count(array_filter($marks, static fn (array $r): bool => $r['status'] === SubjectResultStatus::Passed->value)),
+                    'failed' => array_values(array_map(
+                        static fn (array $r): array => ['subject_id' => $r['subject_id'], 'subject_name' => $r['subject_name'], 'final_score' => $r['final_score'], 'max_score' => $r['max_score'], 'status' => $r['status']],
+                        array_filter($marks, static fn (array $r): bool => isset($failedIds[$r['subject_id']])),
+                    )),
+                    ...$ranks,
+                    'calculated_at' => $calculated === [] ? null : max($calculated),
+                ],
+            ];
+        }
 
         $subjects = [];
         foreach ($results as $i => $r) {
             $applied = $r['exemption_id'] === null ? null : ($exemptionById[$r['exemption_id']] ?? null);
             $subjects[] = [
-                'mark' => ['score' => $marks[$i]['final_score'], 'max' => $marks[$i]['max_score'], 'status' => $marks[$i]['status']],
+                // One mark per chosen view, in the views' order.
+                'marks' => array_map(
+                    static fn (string $key): array => ['score' => $marksOf[$key][$i]['final_score'], 'max' => $marksOf[$key][$i]['max_score'], 'status' => $marksOf[$key][$i]['status']],
+                    $chosen,
+                ),
                 'subject_id' => $r['subject_id'],
                 'subject_name' => $r['subject_name'],
                 'plan_name' => $r['plan_name'],
@@ -71,11 +117,6 @@ final class GetStudentResultHandler
                 ],
             ];
         }
-        $failedIds = array_flip($summary['failed']);
-        $failed = array_values(array_map(
-            static fn (array $r): array => ['subject_id' => $r['subject_id'], 'subject_name' => $r['subject_name'], 'final_score' => $r['final_score'], 'max_score' => $r['max_score'], 'status' => $r['status']],
-            array_filter($marks, static fn (array $r): bool => isset($failedIds[$r['subject_id']])),
-        ));
         $appliedIds = array_flip(array_values(array_filter(array_column($results, 'exemption_id'))));
         $exemptionRow = static fn (array $x): array => [
             'id' => $x['id'],
@@ -88,27 +129,14 @@ final class GetStudentResultHandler
             'decided_at' => $x['decided_at'],
             'applied' => isset($appliedIds[$x['id']]),
         ];
-        $calculated = array_filter(array_column($results, 'calculated_at'));
 
         return [
             'student' => $student,
-            'period' => $period,
-            'periods' => self::periodList(array_keys($periods)),
+            'periods' => $periodList,
+            'views' => $views,
             'subjects' => $subjects,
-            'summary' => [
-                'subjects' => count($results),
-                'counted' => $summary['counted'],
-                'total' => $summary['total'],
-                'max_total' => $summary['max_total'],
-                'average' => $summary['average'],
-                'passed' => count(array_filter($marks, static fn (array $r): bool => $r['status'] === SubjectResultStatus::Passed->value)),
-                'failed' => $failed,
-                'section_rank' => $ranks['section_rank'],
-                'section_ranked' => $ranks['section_ranked'],
-                'class_rank' => $ranks['class_rank'],
-                'class_ranked' => $ranks['class_ranked'],
-                'calculated_at' => $calculated === [] ? null : max($calculated),
-            ],
+            // The first view's statistics (the final result unless only periods are chosen) — the CSV download.
+            'summary' => $views[0]['summary'],
             'exemptions' => [
                 'individual' => array_values(array_map($exemptionRow, array_filter($exemptions, static fn (array $x): bool => $x['enrollment_id'] !== null))),
                 'general' => array_values(array_map($exemptionRow, array_filter($exemptions, static fn (array $x): bool => $x['enrollment_id'] === null))),
@@ -117,14 +145,15 @@ final class GetStudentResultHandler
     }
 
     /**
+     * @param  list<array<string, mixed>>  $cohort  the class's current results (with trace nodes when a period is shown)
      * @param  array<string, mixed>  $student
      * @return array{section_rank: ?int, section_ranked: int, class_rank: ?int, class_ranked: int}
      */
-    private function ranks(GetStudentResultQuery $query, array $student, ?string $period): array
+    private static function ranks(array $cohort, array $student, ?string $period): array
     {
         $byStudent = [];
         $sectionOf = [];
-        foreach ($this->reads->cohort($query->schoolId, $query->academicYearId, $student['class_id'], $student['branch_id'], $period !== null) as $row) {
+        foreach ($cohort as $row) {
             $byStudent[$row['enrollment_id']][] = self::scored(self::mark($row, $period));
             $sectionOf[$row['enrollment_id']] = $row['section_id'];
         }

@@ -25,7 +25,7 @@ type Subject = {
     subject_id: number;
     subject_name: string;
     teachers: string[];
-    mark: { score: string | null; max: string; status: number };
+    marks: Array<{ score: string | null; max: string; status: number }>;
     raw_score: string | null;
     adjustment_total: string | null;
     final_score: string | null;
@@ -45,11 +45,12 @@ type Summary = {
     class_ranked: number;
 };
 type Period = { key: string; label: string; path: string; level: number };
+type View = { key: string; label: string | null; path: string | null; summary: Summary };
 type ExemptionRow = { id: number; subject_name: string; level: string; method: number; score: string | null; reason: string | null; reference: string | null; applied: boolean };
 type Result = {
     student: Student;
-    period: string | null;
     periods: Period[];
+    views: View[];
     subjects: Subject[];
     summary: Summary;
     exemptions: { individual: ExemptionRow[]; general: ExemptionRow[] };
@@ -67,6 +68,7 @@ type PartGroup = keyof typeof PARTS;
 type Part = (typeof PARTS)[PartGroup][number];
 
 const INCOMPLETE = 4;
+const FINAL = 'final';
 const LTR = ({ children }: { children: ReactNode }) => <span dir="ltr">{children}</span>;
 const dash = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? '—' : v);
 const isZero = (v: string | null) => v === null || Number(v) === 0;
@@ -143,7 +145,7 @@ export default function StudentResult(props: Props) {
 function StudentResultContent({ yearId, result }: Props) {
     const g = t().grading;
     const sr = t().studentResult;
-    const { student, subjects, summary, exemptions, periods } = result;
+    const { student, subjects, exemptions, periods, views } = result;
     const sheetRef = useRef<HTMLElement | null>(null);
 
     // Shown / hidden parts — kept in the address (no server round trip).
@@ -162,18 +164,22 @@ function StudentResultContent({ yearId, result }: Props) {
     const toggle = useCallback((part: Part) => apply(hidden.includes(part) ? hidden.filter((x) => x !== part) : [...hidden, part]), [apply, hidden]);
     const showGroup = useCallback((group: PartGroup) => apply(hidden.filter((x) => !(PARTS[group] as readonly string[]).includes(x))), [apply, hidden]);
 
-    // The period: «النتيجة النهائية» or one of the schemes' periods (a server read: marks, totals and ranks change).
-    const choosePeriod = (key: string | null) => {
+    // The views (owner's request, 2026-12-05): «النتيجة النهائية» and / or several periods at once — one column of
+    // marks and one of statistics each (a server read: marks, totals and ranks change).
+    const chosen = views.map((v) => v.key);
+    const choosePeriods = (keys: string[]) => {
         const url = new URL(window.location.href);
-        if (key === null) {
-            url.searchParams.delete('period');
-        } else {
-            url.searchParams.set('period', key);
-        }
+        url.searchParams.delete('period');
+        url.searchParams.delete('period[]');
+        keys.forEach((k) => url.searchParams.append('period[]', k));
         router.visit(url.pathname + url.search, { preserveScroll: true, preserveState: true });
     };
-    const current = periods.find((p) => p.key === result.period) ?? null;
-    const periodTitle = current === null ? sr.final : current.path.split(' › ').slice(-2).join(' › ');
+    const togglePeriod = (key: string) => {
+        const next = chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key];
+        choosePeriods(next.length === 0 ? [FINAL] : next);
+    };
+    const viewTitle = (v: View) => (v.path === null ? sr.final : v.path.split(' › ').slice(-2).join(' › '));
+    const periodTitle = views.map(viewTitle).join('، ');
     const yearText = years(student.year_name);
     const title = [sr.title, periodTitle, yearText].filter(Boolean).join(' — ');
 
@@ -210,16 +216,17 @@ function StudentResultContent({ yearId, result }: Props) {
             title: sr.period,
             icon: CalendarClock,
             tone: 'teal',
-            single: true,
+            count: chosen.length,
+            onClear: chosen.length === 1 && chosen[0] === FINAL ? undefined : () => choosePeriods([FINAL]),
             items: [
-                { key: 'period-final', label: sr.final, active: current === null, onSelect: () => current !== null && choosePeriod(null) },
+                { key: 'period-final', label: sr.final, active: chosen.includes(FINAL), onSelect: () => togglePeriod(FINAL) },
                 ...periods.map((p) => ({
                     key: `period-${p.key}`,
                     label: p.label,
                     level: p.level,
                     hint: p.path,
-                    active: current?.key === p.key,
-                    onSelect: () => current?.key !== p.key && choosePeriod(p.key),
+                    active: chosen.includes(p.key),
+                    onSelect: () => togglePeriod(p.key),
                 })),
             ],
         },
@@ -287,7 +294,7 @@ function StudentResultContent({ yearId, result }: Props) {
 
     const ofText = (n: number | null, of: number, none: string) => (n === null ? none : `${n} ${sr.student.of} ${of}`);
     const status = (s: number) => <span className={`sis-student-result__status--${s}`}>{g.resultStatus[s] ?? '—'}</span>;
-    const missing = subjects.some((s) => s.mark.status === INCOMPLETE || s.mark.score === null);
+    const missing = subjects.some((s) => s.marks.some((m) => m.status === INCOMPLETE || m.score === null));
     const passes = [...new Set(subjects.map((s) => `${Number(s.pass_score)}/${Number(s.max_score)}`))];
     const passNote = passes.length === 1 ? sr.notes.passOne.replace(':pass', passes[0].split('/')[0]).replace(':max', passes[0].split('/')[1]) : sr.notes.passMany;
     const decided = subjects.filter((s) => !isZero(s.adjustment_total));
@@ -296,19 +303,31 @@ function StudentResultContent({ yearId, result }: Props) {
         ...exemptions.individual.map((x) => ({ ...x, kind: sr.exemptions.kind.individual })),
         ...exemptions.general.map((x) => ({ ...x, kind: `${sr.exemptions.kind.general} (${sr.exemptions.levels[x.level] ?? x.level})` })),
     ];
-    const stats: Array<[Part, ReactNode]> = (
-        [
-            ['total', <LTR key="t">{dash(summary.total)}</LTR>],
-            ['average', <LTR key="a">{summary.average === null ? '—' : `${summary.average}%`}</LTR>],
-            ['section-rank', ofText(summary.section_rank, summary.section_ranked, sr.summary.notRanked)],
-            ['class-rank', ofText(summary.class_rank, summary.class_ranked, sr.summary.notRanked)],
-            ['subjects', <LTR key="s">{summary.subjects}</LTR>],
-            ['passed', <LTR key="p">{summary.passed}</LTR>],
-            ['failed-count', <LTR key="f">{summary.failed.length}</LTR>],
-            ['failed', summary.failed.length === 0 ? sr.summary.noFailed : summary.failed.map((f) => f.subject_name).join('، ')],
-        ] as Array<[Part, ReactNode]>
-    ).filter(([part]) => shown(part));
-    const columns = 2 + (shown('col-mark') ? 1 : 0) + (shown('col-status') ? 1 : 0) + (shown('col-teacher') ? 1 : 0);
+    // One statistics value per view, each row an item (البيان) — one column per chosen view.
+    const statValue = (part: Part, m: Summary): ReactNode => {
+        switch (part) {
+            case 'total':
+                return <LTR>{dash(m.total)}</LTR>;
+            case 'average':
+                return <LTR>{m.average === null ? '—' : `${m.average}%`}</LTR>;
+            case 'section-rank':
+                return ofText(m.section_rank, m.section_ranked, sr.summary.notRanked);
+            case 'class-rank':
+                return ofText(m.class_rank, m.class_ranked, sr.summary.notRanked);
+            case 'subjects':
+                return <LTR>{m.subjects}</LTR>;
+            case 'passed':
+                return <LTR>{m.passed}</LTR>;
+            case 'failed-count':
+                return <LTR>{m.failed.length}</LTR>;
+            default:
+                return m.failed.length === 0 ? sr.summary.noFailed : m.failed.map((f) => f.subject_name).join('، ');
+        }
+    };
+    const stats = PARTS.stats.filter((part) => shown(part));
+    const many = views.length > 1;
+    const perView = (shown('col-mark') ? 1 : 0) + (shown('col-status') ? 1 : 0);
+    const columns = 2 + perView * views.length + (shown('col-teacher') ? 1 : 0);
 
     return (
         <GradingPage title={title} current="transcript" panel={panel}>
@@ -379,13 +398,41 @@ function StudentResultContent({ yearId, result }: Props) {
                     <div className="sis-student-result__scroll">
                         <table className="sis-student-result__table">
                             <thead>
-                                <tr>
-                                    <th>{sr.subjects.index}</th>
-                                    <th className="is-text">{sr.subjects.subject}</th>
-                                    {shown('col-mark') ? <th>{sr.subjects.mark}</th> : null}
-                                    {shown('col-status') ? <th>{sr.subjects.status}</th> : null}
-                                    {shown('col-teacher') ? <th className="is-text">{sr.subjects.teacher}</th> : null}
-                                </tr>
+                                {many && perView > 0 ? (
+                                    // Several views: each view's title over its mark and status (a merged header).
+                                    <>
+                                        <tr>
+                                            <th rowSpan={2}>{sr.subjects.index}</th>
+                                            <th rowSpan={2} className="is-text">
+                                                {sr.subjects.subject}
+                                            </th>
+                                            {views.map((v) => (
+                                                <th key={v.key} colSpan={perView} className="sis-student-result__view">
+                                                    {viewTitle(v)}
+                                                </th>
+                                            ))}
+                                            {shown('col-teacher') ? (
+                                                <th rowSpan={2} className="is-text">
+                                                    {sr.subjects.teacher}
+                                                </th>
+                                            ) : null}
+                                        </tr>
+                                        <tr>
+                                            {views.map((v) => [
+                                                shown('col-mark') ? <th key={`${v.key}-m`}>{sr.subjects.mark}</th> : null,
+                                                shown('col-status') ? <th key={`${v.key}-s`}>{sr.subjects.status}</th> : null,
+                                            ])}
+                                        </tr>
+                                    </>
+                                ) : (
+                                    <tr>
+                                        <th>{sr.subjects.index}</th>
+                                        <th className="is-text">{sr.subjects.subject}</th>
+                                        {shown('col-mark') ? <th>{sr.subjects.mark}</th> : null}
+                                        {shown('col-status') ? <th>{sr.subjects.status}</th> : null}
+                                        {shown('col-teacher') ? <th className="is-text">{sr.subjects.teacher}</th> : null}
+                                    </tr>
+                                )}
                             </thead>
                             <tbody>
                                 {subjects.length === 0 ? (
@@ -399,8 +446,10 @@ function StudentResultContent({ yearId, result }: Props) {
                                                 <LTR>{i + 1}</LTR>
                                             </td>
                                             <td className="is-text">{s.subject_name}</td>
-                                            {shown('col-mark') ? <td>{s.mark.score === null ? '' : <FormattedMark value={s.mark.score} max={s.mark.max} />}</td> : null}
-                                            {shown('col-status') ? <td>{s.mark.status === INCOMPLETE ? sr.notes.notEntered : status(s.mark.status)}</td> : null}
+                                            {s.marks.map((m, k) => [
+                                                shown('col-mark') ? <td key={`m${k}`}>{m.score === null ? '' : <FormattedMark value={m.score} max={m.max} />}</td> : null,
+                                                shown('col-status') ? <td key={`s${k}`}>{m.status === INCOMPLETE ? sr.notes.notEntered : status(m.status)}</td> : null,
+                                            ])}
                                             {shown('col-teacher') ? <td className="is-text">{s.teachers.length === 0 ? sr.subjects.noTeacher : s.teachers.join('، ')}</td> : null}
                                         </tr>
                                     ))
@@ -421,11 +470,27 @@ function StudentResultContent({ yearId, result }: Props) {
                             <h2>{sr.summary.caption}</h2>
                             <div className="sis-student-result__scroll">
                                 <table className="sis-student-result__table sis-student-result__table--narrow">
+                                    {many ? (
+                                        <thead>
+                                            <tr>
+                                                <th className="is-text">{sr.parts.item}</th>
+                                                {views.map((v) => (
+                                                    <th key={v.key} className="sis-student-result__view">
+                                                        {viewTitle(v)}
+                                                    </th>
+                                                ))}
+                                            </tr>
+                                        </thead>
+                                    ) : null}
                                     <tbody>
-                                        {stats.map(([part, value]) => (
+                                        {stats.map((part) => (
                                             <tr key={part}>
                                                 <td className="is-text is-label">{labels[part]}</td>
-                                                <td className="is-text">{value}</td>
+                                                {views.map((v) => (
+                                                    <td key={v.key} className="is-text">
+                                                        {statValue(part, v.summary)}
+                                                    </td>
+                                                ))}
                                             </tr>
                                         ))}
                                     </tbody>

@@ -23149,3 +23149,25 @@ html body table tr td > .sis-grade-fmt:only-child {
     background: transparent !important;
     padding-inline: 0;
 }
+
+/* «نتيجة الطالب» scrolls up and down inside the grading frame (owner's request, 2026-12-05): the page frame clips its
+   content, so the main column itself scrolls — no visible scrollbar; the wheel glides (grading-chrome). */
+.sis-att-shell__main:has(> .sis-student-result) {
+    overflow-y: auto !important;
+    min-height: 0;
+    max-height: 100%;
+    overscroll-behavior: contain;
+    scrollbar-width: none !important;
+    scroll-behavior: auto !important;
+}
+
+.sis-att-shell__main:has(> .sis-student-result)::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+/* Several periods on one result: each view's title heads its own columns (merged header). */
+.sis-student-result__table th.sis-student-result__view {
+    background: var(--sis-oxford);
+}
