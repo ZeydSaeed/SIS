@@ -1741,8 +1741,11 @@ export function AttendanceWindow({
     footer,
     fit = false,
     className,
+    closeLabel,
 }: {
     title: string;
+    /** The closing button's label (default «إلغاء»); a read-only window may say «إغلاق». */
+    closeLabel?: string;
     /** Extra window class (e.g. a three-column layout). */
     className?: string;
     /** Size the window to its content (width grows until nothing is clipped, height fits, the form scrolls). */
@@ -1817,7 +1820,7 @@ export function AttendanceWindow({
                     disabled={pending}
                     onClick={close}
                 >
-                    {t().dialog.cancel}
+                    {closeLabel ?? t().dialog.cancel}
                 </Button>
                 {confirmLabel && onConfirm ? (
                     <Button

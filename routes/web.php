@@ -484,6 +484,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/results/commit', [\App\Http\Controllers\Grading\GradingActionController::class, 'commitResults'])->name('results.commit');
         Route::post('/results/calculate-all', [\App\Http\Controllers\Grading\GradingActionController::class, 'calculateYear'])->middleware('throttle:6,1')->name('results.calculate_all');
         Route::get('/transcript', [\App\Http\Controllers\Grading\GradingPageController::class, 'transcript'])->name('transcript');
+        // «نتيجة الطالب» — one student's result page, opened from «نتائج الطلاب».
+        Route::get('/transcript/{enrollment}', [\App\Http\Controllers\Grading\StudentResultController::class, 'show'])->whereNumber('enrollment')->name('transcript.show');
+        Route::get('/transcript/{enrollment}/export', [\App\Http\Controllers\Grading\StudentResultController::class, 'export'])->whereNumber('enrollment')->name('transcript.export');
         Route::get('/reports', [\App\Http\Controllers\Grading\GradingPageController::class, 'reports'])->name('reports');
         Route::get('/assignments', [\App\Http\Controllers\Grading\GradingPageController::class, 'assignments'])->name('assignments');
         Route::get('/{kind}', [\App\Http\Controllers\Grading\GradingPageController::class, 'decisions'])->where('kind', 'adjustments|exemptions')->name('decisions');

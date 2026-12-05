@@ -1,6 +1,7 @@
 import { arAttendance } from '@/i18n/ar-attendance';
 import { arExamsPlans } from '@/i18n/ar-exams-plans';
 import { arGrading } from '@/i18n/ar-grading';
+import { arStudentResult } from '@/i18n/ar-student-result';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -10,6 +11,7 @@ import { arGrading } from '@/i18n/ar-grading';
  */
 export const ar = {
     grading: arGrading,
+    studentResult: arStudentResult,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',
     hub: {
