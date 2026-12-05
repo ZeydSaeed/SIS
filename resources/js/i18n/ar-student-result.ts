@@ -15,13 +15,14 @@ export const arStudentResult = {
         name: 'الاسم',
         branch: 'الفرع',
         specialization: 'الاختصاص',
-        className: 'الصف',
+        className: 'المرحلة',
         section: 'الشعبة',
         year: 'السنة الدراسية',
         of: 'من',
     },
     subjects: {
         caption: 'الدرجات',
+        index: 'ت',
         subject: 'المادة',
         mark: 'الدرجة',
         status: 'الحالة',
@@ -43,6 +44,12 @@ export const arStudentResult = {
         noFailed: 'لا توجد',
         notRanked: 'غير مرتّب',
         of: 'من',
+    },
+    notes: {
+        missing: 'بعض الدرجات لم تُدخل بعد.',
+        notEntered: 'لم تُدخل بعد',
+        passOne: 'النجاح في كل مادة عند :pass من :max حسب مخطط الدرجات. الغياب بلا عذر يُحسب صفراً.',
+        passMany: 'النجاح في كل مادة عند درجة نجاحها في مخطط الدرجات. الغياب بلا عذر يُحسب صفراً.',
     },
     decisions: {
         caption: 'درجات ومواد القرار',

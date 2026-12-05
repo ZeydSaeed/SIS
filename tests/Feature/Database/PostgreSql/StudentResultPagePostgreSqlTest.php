@@ -137,10 +137,10 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
 
         $viewer = $this->viewer($s['school']);
         $this->page($s, $viewer, $s['b'])->assertOk()->assertInertia(fn (Assert $page) => $page
-            // The window opens over «نتائج الطلاب»: the same page, its list and its (empty) filters.
-            ->component('exams/transcript')
-            ->has('students', 4)
-            ->where('filters.enrollment_id', null)
+            // Its own page; «إغلاق» goes back to «نتائج الطلاب».
+            ->component('exams/student-result')
+            ->where('backUrl', '/exams/transcript?academic_year_id='.$s['year'])
+            ->where('result.student.school_name', 'Results')
             ->where('result.student.full_name', 'باسم')
             ->where('result.student.serial', 2)
             ->where('result.student.section_size', 3)
@@ -178,10 +178,12 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
             ->where('result.summary.class_rank', 2)
             ->has('result.summary.failed', 0));
 
-        // The list's filters come with the window (closing returns to the same list).
+        // The list's filters come with the page and go back with «إغلاق» (only the list's own keys).
         $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
-            ->get("/exams/transcript/{$s['a']}?academic_year_id={$s['year']}&section_id={$s['sectionB']}")
-            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('filters.section_id', [$s['sectionB']])->has('students', 1)->where('result.student.serial', 1));
+            ->get("/exams/transcript/{$s['a']}?academic_year_id={$s['year']}&section_id={$s['sectionB']}&q=%D8%A3&evil=1")
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('backUrl', '/exams/transcript?'.http_build_query(['academic_year_id' => (string) $s['year'], 'q' => 'أ', 'section_id' => (string) $s['sectionB']]))
+                ->where('result.student.serial', 1));
 
         // «تحميل النتيجة»: a CSV of the same result (student, subjects with teacher, total, average, ranks).
         $csv = $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])

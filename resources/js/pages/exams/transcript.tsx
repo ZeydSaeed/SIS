@@ -13,24 +13,22 @@ import {
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
 import { filtersQuery, GradingPage, useGradingRibbon, usePlaceFilters, visitFilters } from '@/components/grading/grading-chrome';
-import { StudentResultWindow, type StudentResultData } from '@/components/grading/student-result-window';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import type { BreadcrumbItem } from '@/types';
 
 type Student = { enrollment_id: number; name: string; code: string | null; class_name: string; section_name: string };
-type Props = { yearId: number; filters: { enrollment_id: number | null; q: string; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; plan_id?: number[] | null }; students: Student[]; result?: StudentResultData | null };
+type Props = { yearId: number; filters: { enrollment_id: number | null; q: string; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; plan_id?: number[] | null }; students: Student[] };
 
 /**
- * «نتائج الطلاب» — the students of the year. A student opens «نتيجة الطالب» (/exams/transcript/{enrollment}): the
- * system window over this list, with the list's filters kept; «إغلاق» returns here.
+ * «نتائج الطلاب» — the students of the year. A student opens «نتيجة الطالب» (/exams/transcript/{enrollment}), its own
+ * page; the list's filters go with it and «إغلاق» there returns here with them.
  */
 export default function GradingTranscript(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },
         { title: t().grading.transcript.title, href: '/exams/transcript' },
-        ...(props.result ? [{ title: t().studentResult.title, href: `/exams/transcript/${props.result.student.enrollment_id}` }] : []),
     ];
 
     return (
@@ -40,13 +38,12 @@ export default function GradingTranscript(props: Props) {
     );
 }
 
-function TranscriptContent({ yearId, filters, students, result = null }: Props) {
+function TranscriptContent({ yearId, filters, students }: Props) {
     const g = t().grading;
     const tr = g.transcript;
     // «نتيجة الطالب» has its own address (owner's request, 2026-12-05); the list's filters go with it and come back.
     const query = `?academic_year_id=${yearId}${filtersQuery({ ...filters, enrollment_id: null })}`;
-    const open = (row: Student) => router.visit(`/exams/transcript/${row.enrollment_id}${query}`, { preserveScroll: true });
-    const close = () => router.visit(`/exams/transcript${query}`, { preserveScroll: true });
+    const open = (row: Student) => router.visit(`/exams/transcript/${row.enrollment_id}${query}`);
     // An old link that still names a student (`?enrollment_id=`) opens that student's result.
     useEffect(() => {
         if (filters.enrollment_id) {
@@ -99,7 +96,6 @@ function TranscriptContent({ yearId, filters, students, result = null }: Props) 
                 onOpen={open}
             />
             {viewer.element}
-            {result ? <StudentResultWindow result={result} exportUrl={`/exams/transcript/${result.student.enrollment_id}/export?academic_year_id=${yearId}`} onClose={close} /> : null}
         </GradingPage>
     );
 }

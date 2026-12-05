@@ -12,7 +12,7 @@ interface StudentResultReadPort
      * The enrollment in this school and year with its place names and its sequence in the section (by name, as the
      * section roster is ordered); null when it is not one of this school-year's enrollments.
      *
-     * @return array{enrollment_id: int, student_id: int, full_name: string, student_code: ?string, branch_id: ?int, department_id: ?int, class_id: int, section_id: int, branch_name: ?string, department_name: ?string, class_name: string, section_name: string, year_name: ?string, serial: ?int, section_size: int}|null
+     * @return array{enrollment_id: int, student_id: int, full_name: string, student_code: ?string, branch_id: ?int, department_id: ?int, class_id: int, section_id: int, branch_name: ?string, department_name: ?string, class_name: string, section_name: string, year_name: ?string, school_name: ?string, serial: ?int, section_size: int}|null
      */
     public function student(int $schoolId, int $academicYearId, int $enrollmentId): ?array;
 

@@ -37,6 +37,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import {
     AttendanceTable,
     AttendanceWindow,
+    TableSizingContext,
     useAttendanceMessages,
     useAttendanceZoom,
     visitWith,
@@ -194,6 +195,8 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
     }, []);
 
     return (
+        // Every table of «نظام الدرجات» (pages and windows): columns as wide as their content, sideways scrolling.
+        <TableSizingContext.Provider value="content">
         <WindowTrailProvider>
             <Head title={title} />
             <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar">
@@ -219,6 +222,7 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
             </div>
             {formatOpen && shell ? <FormatWindow yearId={pageYear} onClose={() => setFormatOpen(false)} /> : null}
         </WindowTrailProvider>
+        </TableSizingContext.Provider>
     );
 }
 
@@ -275,27 +279,43 @@ export function GradingWindow({ reopen, className, ...props }: ComponentProps<ty
 }
 
 /**
- * «نظام الدرجات» windows (owner's request, 2026-12-04): no scrollbar (CSS `.sis-grading-windows`) and a very smooth
- * wheel — each turn eases the nearest scrolling box toward its target instead of jumping.
+ * «نظام الدرجات» scrolling (owner's requests, 2026-12-04 / 12-05): no scrollbar (CSS `.sis-grading-windows`) and a very
+ * smooth wheel — each turn eases the nearest scrolling box toward its target instead of jumping. Up/down: inside the
+ * windows and on the student result page (`.sis-grading-smooth`). Right/left (Shift + wheel, or a sideways wheel /
+ * touchpad): every table and box that scrolls sideways on the grading pages.
  */
-function useSmoothWindowScroll(): void {
+export function useSmoothWindowScroll(): void {
     useEffect(() => {
         document.body.classList.add('sis-grading-windows');
         if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             return () => document.body.classList.remove('sis-grading-windows');
         }
-        const state = new WeakMap<HTMLElement, { target: number; frame: number }>();
-        const scroller = (from: EventTarget | null, down: boolean): HTMLElement | null => {
+        type Axis = 'x' | 'y';
+        const state = new WeakMap<HTMLElement, Record<Axis, { target: number; frame: number }>>();
+        // The scroll range of a box on an axis (a right-to-left box scrolls sideways from 0 down to −max).
+        const range = (el: HTMLElement, axis: Axis): [number, number] => {
+            if (axis === 'y') {
+                return [0, el.scrollHeight - el.clientHeight];
+            }
+            const max = el.scrollWidth - el.clientWidth;
+
+            return getComputedStyle(el).direction === 'rtl' ? [-max, 0] : [0, max];
+        };
+        const scroller = (from: EventTarget | null, axis: Axis, delta: number, stop: string): HTMLElement | null => {
             let el = from instanceof Element ? from : null;
             while (el !== null) {
-                if (el instanceof HTMLElement && el.scrollHeight > el.clientHeight + 1) {
-                    const overflow = getComputedStyle(el).overflowY;
-                    const room = down ? el.scrollTop < el.scrollHeight - el.clientHeight - 1 : el.scrollTop > 0;
-                    if ((overflow === 'auto' || overflow === 'scroll') && room) {
-                        return el;
+                if (el instanceof HTMLElement) {
+                    const size = axis === 'y' ? el.scrollHeight > el.clientHeight + 1 : el.scrollWidth > el.clientWidth + 1;
+                    const overflow = axis === 'y' ? getComputedStyle(el).overflowY : getComputedStyle(el).overflowX;
+                    if (size && (overflow === 'auto' || overflow === 'scroll')) {
+                        const [min, max] = range(el, axis);
+                        const now = axis === 'y' ? el.scrollTop : el.scrollLeft;
+                        if (delta > 0 ? now < max - 1 : now > min + 1) {
+                            return el;
+                        }
                     }
                 }
-                if (el.classList.contains('sis-registry-sheet')) {
+                if (el.matches(stop)) {
                     return null;
                 }
                 el = el.parentElement;
@@ -303,36 +323,75 @@ function useSmoothWindowScroll(): void {
 
             return null;
         };
-        const onWheel = (event: WheelEvent) => {
-            if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || !(event.target instanceof Element) || !event.target.closest('.sis-registry-sheet')) {
+        const glide = (el: HTMLElement, axis: Axis, delta: number) => {
+            const all = state.get(el) ?? { x: { target: 0, frame: 0 }, y: { target: 0, frame: 0 } };
+            const s = all[axis];
+            const now = () => (axis === 'y' ? el.scrollTop : el.scrollLeft);
+            if (s.frame === 0) {
+                s.target = now();
+            }
+            const [min, max] = range(el, axis);
+            s.target = Math.max(min, Math.min(max, s.target + delta));
+            state.set(el, all);
+            if (s.frame !== 0) {
                 return;
             }
-            const el = scroller(event.target, event.deltaY > 0);
+            const step = () => {
+                const diff = s.target - now();
+                if (Math.abs(diff) < 0.6) {
+                    if (axis === 'y') {
+                        el.scrollTop = s.target;
+                    } else {
+                        el.scrollLeft = s.target;
+                    }
+                    s.frame = 0;
+
+                    return;
+                }
+                if (axis === 'y') {
+                    el.scrollTop += diff * 0.14;
+                } else {
+                    el.scrollLeft += diff * 0.14;
+                }
+                s.frame = requestAnimationFrame(step);
+            };
+            s.frame = requestAnimationFrame(step);
+        };
+        const onWheel = (event: WheelEvent) => {
+            if (event.ctrlKey || !(event.target instanceof Element)) {
+                return;
+            }
+            const unit = (el: HTMLElement, axis: Axis) => (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? (axis === 'y' ? el.clientHeight : el.clientWidth) : 1);
+            const sideways = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
+            if (sideways) {
+                const raw = event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX;
+                // Wheel down / right moves toward the row's end: in a right-to-left table that is to the left.
+                const rtl = getComputedStyle(event.target).direction === 'rtl';
+                const delta = rtl && event.shiftKey && event.deltaX === 0 ? -raw : raw;
+                const el = scroller(event.target, 'x', delta, 'body');
+                if (el === null) {
+                    return;
+                }
+                event.preventDefault();
+                glide(el, 'x', delta * unit(el, 'x'));
+
+                return;
+            }
+            const area = event.target.closest('.sis-registry-sheet, .sis-grading-smooth');
+            if (area === null) {
+                return;
+            }
+            const el = scroller(event.target, 'y', event.deltaY, area.matches('.sis-registry-sheet') ? '.sis-registry-sheet' : 'body') ??
+                (area.matches('.sis-grading-smooth') ? (document.scrollingElement as HTMLElement | null) : null);
             if (el === null) {
                 return;
             }
+            const [min, max] = range(el, 'y');
+            if (event.deltaY > 0 ? el.scrollTop >= max - 1 : el.scrollTop <= min + 1) {
+                return;
+            }
             event.preventDefault();
-            const delta = event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? el.clientHeight : 1);
-            const s = state.get(el) ?? { target: el.scrollTop, frame: 0 };
-            if (s.frame === 0) {
-                s.target = el.scrollTop;
-            }
-            s.target = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, s.target + delta));
-            state.set(el, s);
-            if (s.frame === 0) {
-                const step = () => {
-                    const diff = s.target - el.scrollTop;
-                    if (Math.abs(diff) < 0.6) {
-                        el.scrollTop = s.target;
-                        s.frame = 0;
-
-                        return;
-                    }
-                    el.scrollTop += diff * 0.14;
-                    s.frame = requestAnimationFrame(step);
-                };
-                s.frame = requestAnimationFrame(step);
-            }
+            glide(el, 'y', event.deltaY * unit(el, 'y'));
         };
         document.addEventListener('wheel', onWheel, { passive: false });
 

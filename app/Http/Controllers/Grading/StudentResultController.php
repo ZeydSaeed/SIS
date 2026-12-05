@@ -11,8 +11,8 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * «نتيجة الطالب» (/exams/transcript/{enrollment}): one student's result, read only; needs grades.view. It opens as
- * the system window over «نتائج الطلاب» (the same list and filters), so «إغلاق» returns to that list.
+ * «نتيجة الطالب» (/exams/transcript/{enrollment}): one student's result, read only; needs grades.view. Its own plain
+ * document page (owner's request, 2026-12-05); «إغلاق» returns to «نتائج الطلاب» with the list's filters.
  */
 final class StudentResultController extends GradingController
 {
@@ -24,18 +24,20 @@ final class StudentResultController extends GradingController
         $yearId = $this->yearId($request);
         $result = $handler->handle(new GetStudentResultQuery($this->schoolId(), $yearId, $enrollment));
         abort_if($result === null, 404);
-        $search = (string) $request->query('q', '');
-        $place = [];
-        foreach (['branch_id', 'department_id', 'class_id', 'section_id', 'plan_id'] as $key) {
-            $place[$key] = self::idList($request, $key);
+        // «إغلاق» returns to «نتائج الطلاب» with the same filters (only the list's own keys are carried back).
+        $back = [];
+        foreach (['academic_year_id', 'q', 'branch_id', 'department_id', 'class_id', 'section_id', 'plan_id'] as $key) {
+            $value = $request->query($key);
+            if (is_string($value) && $value !== '') {
+                $back[$key] = mb_substr($value, 0, 200);
+            }
         }
 
-        return Inertia::render('exams/transcript', [
+        return Inertia::render('exams/student-result', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['enrollment_id' => null, 'q' => $search, ...$place],
-            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200, $place),
             'result' => $result,
+            'backUrl' => '/exams/transcript'.($back === [] ? '' : '?'.http_build_query($back)),
         ]);
     }
 

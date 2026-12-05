@@ -20,7 +20,9 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import {
+    createContext,
     useCallback,
+    useContext,
     useEffect,
     useLayoutEffect,
     useMemo,
@@ -31,6 +33,14 @@ import {
     type ReactNode,
 } from 'react';
 import type { AttendanceAbilities } from '@/components/attendance/attendance-ui';
+
+/**
+ * How the tables under a page size their columns. `fill` (default): longest text, squeezed towards the header when
+ * the room is short, spare room to the name column. `content` («نظام الدرجات», owner's request 2026-12-05): every
+ * column as wide as its content and never squeezed — a wider table scrolls sideways; spare room is shared in
+ * proportion to each column's content.
+ */
+export const TableSizingContext = createContext<'fill' | 'content'>('fill');
 import {
     AttendanceRail,
     DaySidePanel,
@@ -915,6 +925,7 @@ export function AttendanceTable<T>({
     const menu = useContextMenu<T>();
     const cardRef = useRef<HTMLDivElement | null>(null);
     const scrollerRef = useRef<HTMLDivElement | null>(null);
+    const sizing = useContext(TableSizingContext);
     /** Each column's width when its text is at full size (set by the last measure): the font shrinks only below it. */
     const neededRef = useRef<number[]>([]);
     const tableRef = useRef<HTMLTableElement | null>(null);
@@ -1037,7 +1048,7 @@ export function AttendanceTable<T>({
         };
     }, [fit, hasRows]);
     // A page table is fitted again whenever the rows on screen change (page, filter, sort, data).
-    const columnSignature = `v6:${selection ? 'sel' : 'ro'}:${columns.map((c) => c.id).join(',')}${fit ? `:p${page}:${shown.length}:${JSON.stringify(shown).length}:w${roomWidth}` : `:n${rows.length}`}`;
+    const columnSignature = `v6:${sizing}:${selection ? 'sel' : 'ro'}:${columns.map((c) => c.id).join(',')}${fit ? `:p${page}:${shown.length}:${JSON.stringify(shown).length}:w${roomWidth}` : `:n${rows.length}`}`;
     const kinds = [
         ...(selection ? ['select'] : []),
         'num',
@@ -1101,6 +1112,20 @@ export function AttendanceTable<T>({
             const room =
                 (scrollerRef.current?.clientWidth ?? 0) - cells.length - 4;
             const total = needed.reduce((sum, w) => sum + w, 0);
+            // Content sizing: never squeezed. Wider than the room → a window grows (up to the screen) and the table
+            // scrolls sideways; narrower → the spare room is shared in proportion to each column's content.
+            if (sizing === 'content') {
+                if (room > 0 && total > room && !fit) {
+                    const dialog = scrollerRef.current?.closest<HTMLElement>('.sis-admission-sheet-dialog');
+                    dialog?.style.setProperty('--sis-sheet-w', `min(96vw, ${Math.ceil(total + (dialog.offsetWidth - room) + 4)}px)`);
+                }
+                if (room <= total || total <= 0) {
+                    return needed;
+                }
+                const spare = room - total;
+
+                return needed.map((w) => w + Math.floor((spare * w) / total));
+            }
             // Too narrow: the columns shrink in proportion (never below their header) so the whole table is on screen.
             if (room > 0 && total > room) {
                 // Shrink the text columns towards their header width, in proportion to what they can give.

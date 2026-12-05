@@ -22,9 +22,10 @@ final class EloquentStudentResultReader implements StudentResultReadPort
             ->leftJoin(self::t('organization', 'branches').' as b', 'b.id', '=', 'e.branch_id')
             ->leftJoin(self::t('organization', 'departments').' as d', 'd.id', '=', 'e.department_id')
             ->leftJoin(self::t('academic', 'academic_years').' as y', 'y.id', '=', 'e.academic_year_id')
+            ->leftJoin(self::t('organization', 'schools').' as sc', 'sc.id', '=', 'e.school_id')
             ->where('e.school_id', $schoolId)->where('e.academic_year_id', $academicYearId)->where('e.id', $enrollmentId)
             ->first(['e.id', 'e.student_id', 'st.full_name', 'st.student_code', 'e.branch_id', 'e.department_id', 'e.class_id', 'e.section_id',
-                'b.name as branch_name', 'd.name as department_name', 'c.name as class_name', 's.name as section_name', 'y.name as year_name']);
+                'b.name as branch_name', 'd.name as department_name', 'c.name as class_name', 's.name as section_name', 'y.name as year_name', 'sc.name as school_name']);
         if ($row === null) {
             return null;
         }
@@ -53,6 +54,7 @@ final class EloquentStudentResultReader implements StudentResultReadPort
             'class_name' => (string) $row->class_name,
             'section_name' => (string) $row->section_name,
             'year_name' => $row->year_name === null ? null : (string) $row->year_name,
+            'school_name' => $row->school_name === null ? null : (string) $row->school_name,
             'serial' => $int($place?->serial),
             'section_size' => (int) $size,
         ];
