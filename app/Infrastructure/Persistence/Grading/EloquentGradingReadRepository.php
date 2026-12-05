@@ -425,9 +425,17 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->tap(static fn ($q) => self::match($q, 'x.subject_id', $place['subject_id'] ?? null))
             ->tap(static fn ($q) => self::match($q, 'e.section_id', $place['section_id'] ?? null))
             ->tap(fn ($q) => $this->gradedBy($q, 'x.enrollment_id', 'x.subject_id', $place['plan_id'] ?? null))
+            // The student's current result in the subject: the mark before / after the decision is read from it.
+            ->leftJoin(self::t('grading', 'subject_results').' as sr', static fn ($j) => $j->on('sr.enrollment_id', '=', 'x.enrollment_id')
+                ->on('sr.subject_id', '=', 'x.subject_id')->on('sr.school_id', '=', 'x.school_id')->where('sr.is_current', true))
             ->orderByDesc('x.id')->limit(1000);
         $columns = ['x.id', 'x.status', 'x.reason', 'x.reference', 'x.requested_at', 'x.decided_at', 'x.decision_note', 'x.requested_by',
-            'su.name as subject_name', 'st.full_name as student_name', 'ru.name as requested_name', 'du.name as decided_name', 'x.enrollment_id'];
+            'su.name as subject_name', 'st.full_name as student_name', 'ru.name as requested_name', 'du.name as decided_name', 'x.enrollment_id',
+            'sr.raw_score as result_raw', 'sr.final_score as result_final', 'sr.max_score as result_max',
+            // Whether the result already counts this decision (its id in the result's trace).
+            $exemptions
+                ? DB::raw("COALESCE((sr.trace->'exemption'->>'id')::bigint = x.id, false) AS applied")
+                : DB::raw("COALESCE(EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(sr.trace->'adjustments', '[]'::jsonb)) a WHERE a->>'id' = x.id::text), false) AS applied")];
         if ($exemptions) {
             $q->leftJoin(self::t('enrollment', 'sections').' as sc', 'sc.id', '=', 'x.section_id')
                 ->leftJoin(self::t('enrollment', 'classes').' as cl', 'cl.id', '=', 'x.class_id')
@@ -442,6 +450,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             'status' => (int) $r->status,
             'requested_by' => $r->requested_by === null ? null : (int) $r->requested_by,
             'enrollment_id' => $r->enrollment_id === null ? null : (int) $r->enrollment_id,
+            'applied' => (bool) $r->applied,
         ]))->all();
     }
 

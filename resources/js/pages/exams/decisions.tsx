@@ -37,6 +37,12 @@ type Decision = {
     section_name?: string | null;
     class_name?: string | null;
     department_name?: string | null;
+    /** The subject mark before and after the decision (from the current result; «expected» while not counted yet). */
+    mark_before: string | null;
+    mark_after: string | null;
+    mark_expected: boolean;
+    mark_excluded: boolean;
+    mark_max: string | null;
 };
 type Lookups = {
     sections: Array<{ id: number; name: string; class_id: number; class_name: string }>;
@@ -87,6 +93,38 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
             ? { id: 'method', header: d.method, kind: 'text', cell: (row) => `${g.exemptionMethod[row.method ?? 1]}${row.score ? ` (${row.score})` : ''}` }
             : { id: 'type', header: d.type, kind: 'text', cell: (row) => g.adjustmentType[row.adjustment_type ?? 9] },
         ...(exemptions ? [] : [{ id: 'amount', header: d.amount, kind: 'num' as const, cell: (row: Decision) => <span dir="ltr">{row.amount}</span>, sort: (row: Decision) => Number(row.amount) }]),
+        // «الدرجة قبل القرار» / «بعد القرار» (owner's request, 2026-12-05): the change shown beside the mark after.
+        { id: 'before', header: d.markBefore, kind: 'num', className: 'sis-decision-mark-col', cell: (row) => <span dir="ltr" className="sis-decision-mark">{row.mark_before ?? '—'}</span>, text: (row) => row.mark_before ?? '', sort: (row) => Number(row.mark_before ?? -1) },
+        {
+            id: 'after',
+            header: d.markAfter,
+            kind: 'plain',
+            className: 'sis-decision-mark-col',
+            cell: (row) => {
+                if (row.mark_excluded) {
+                    return <span className="sis-decision-mark sis-decision-mark--excluded">{d.excluded}</span>;
+                }
+                if (row.mark_after === null) {
+                    return <span className="sis-decision-mark">—</span>;
+                }
+                const delta = row.mark_before === null ? 0 : Number(row.mark_after) - Number(row.mark_before);
+
+                return (
+                    <span className={`sis-decision-after${row.mark_expected ? ' is-expected' : ''}`} title={row.mark_expected ? d.expectedHelp : undefined}>
+                        <span dir="ltr" className="sis-decision-mark">{row.mark_after}</span>
+                        {delta !== 0 ? (
+                            <span dir="ltr" className={`sis-decision-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>
+                                {delta > 0 ? '+' : '−'}
+                                {Math.abs(delta).toFixed(2)}
+                            </span>
+                        ) : null}
+                        {row.mark_expected ? <span className="sis-decision-expected">{d.expected}</span> : null}
+                    </span>
+                );
+            },
+            text: (row) => (row.mark_excluded ? d.excluded : (row.mark_after ?? '')),
+            sort: (row) => Number(row.mark_after ?? -1),
+        },
         { id: 'reason', header: g.common.reason, kind: 'text', cell: (row) => row.reason },
         { id: 'reference', header: g.common.reference, kind: 'text', cell: (row) => row.reference ?? '—' },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => DECISION_TONE[row.status] ?? 0, cell: (row) => g.decisionStatus[row.status] },
@@ -185,7 +223,18 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     ];
     return (
         <GradingPage title={title} current={kind} panel={panel}>
-            <AttendanceTable caption={title} storageKey={`grading-${kind}`} rows={rows} rowKey={(row) => row.id} columns={columns} emptyText={d.empty} selection={selection} onOpen={(row) => viewer.open([row])} />
+            <AttendanceTable
+                caption={title}
+                storageKey={`grading-${kind}`}
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={columns}
+                emptyText={d.empty}
+                selection={selection}
+                onOpen={(row) => viewer.open([row])}
+                // A soft tint per state: مقترح amber, معتمد green, مرفوض rose, ملغى grey.
+                rowClassName={(row) => `sis-decision-row sis-decision-row--${row.status}`}
+            />
             {viewer.element}
 
             {form !== null ? (

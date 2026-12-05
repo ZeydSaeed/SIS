@@ -22880,3 +22880,20 @@ td.sis-grading-decision-col { text-align: center; }
 .sis-grading-panel__group[data-group='scheme'] .sis-grading-panel__chips { grid-template-columns: minmax(0, 1fr); }
 /* «الفترة»: one period per line under its heading bar (الفصل الاول → الشهر الاول، الشهر الثاني …). */
 .sis-grading-panel__group[data-group='period'] .sis-grading-panel__chips { grid-template-columns: minmax(0, 1fr); }
+
+/* «القرارات والإضافات» (owner's request, 2026-12-05): a soft tint per state, the mark before / after with the change. */
+.sis-attendance-table tr.sis-decision-row--1 > td { background: #fff8e8; }
+.sis-attendance-table tr.sis-decision-row--2 > td { background: #eef7f0; }
+.sis-attendance-table tr.sis-decision-row--3 > td { background: #fcefef; }
+.sis-attendance-table tr.sis-decision-row--4 > td { background: #f2f3f5; color: color-mix(in srgb, var(--sis-oxford) 70%, #ffffff); }
+.sis-attendance-table tr.sis-decision-row:hover > td { background: color-mix(in srgb, var(--sis-mist) 22%, #ffffff); }
+.sis-attendance-table tr.sis-decision-row.sis-admission-periods-table__row--selected > td { background: var(--sis-hover); }
+.sis-attendance-table tr.sis-decision-row > td.sis-decision-mark-col { background-image: linear-gradient(color-mix(in srgb, var(--sis-steel) 7%, transparent), color-mix(in srgb, var(--sis-steel) 7%, transparent)); }
+.sis-decision-mark { font-weight: 700; color: var(--sis-night); }
+.sis-decision-mark--excluded { font-weight: 700; color: #45366e; }
+.sis-decision-after { display: inline-flex; align-items: center; gap: 0.35rem; }
+.sis-decision-after.is-expected .sis-decision-mark { color: var(--sis-steel); }
+.sis-decision-delta { padding: 0 0.35rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+.sis-decision-delta.is-up { background: #dcefe0; color: #1f5e2f; }
+.sis-decision-delta.is-down { background: #f8dcdc; color: #8a1f1f; }
+.sis-decision-expected { font-size: 0.7rem; color: var(--sis-steel); border: 1px dashed var(--sis-mist); border-radius: 999px; padding: 0 0.35rem; }

@@ -176,6 +176,14 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->assertSame('55.00', (string) $r[$b]->final_score);
         $this->assertSame('46.00', (string) DB::table(SchemaHelper::qualified('exams', 'student_grades'))->where('enrollment_id', $a)->where('is_current', true)->value('score'), 'the grade itself never changes');
 
+        // «القرارات والإضافات»: each decision with the mark before and after it, read from the current result.
+        $page = fn (string $kind) => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/{$kind}?academic_year_id={$p['year']}");
+        $page('adjustments')->assertOk()->assertInertia(fn ($x) => $x
+            ->where('rows', fn ($rows) => collect($rows)->every(fn ($r) => $r['mark_after'] === '51.00' && $r['mark_expected'] === false))
+            ->where('rows', fn ($rows) => collect($rows)->pluck('mark_before')->sort()->values()->all() === ['47.00', '48.00']));
+        $page('exemptions')->assertOk()->assertInertia(fn ($x) => $x
+            ->where('rows.0.mark_before', '30.00')->where('rows.0.mark_after', '55.00')->where('rows.0.mark_expected', false));
+
         // A correction after approval keeps the old row and changes the next calculation.
         $this->send($approver, $p['school'], "/exams/gradebook/sheets/{$sheet}/correct", ['enrollment_id' => $a, 'item_id' => $s['item'], 'value' => '40', 'reason' => 'خطأ نقل'], 'corr-1')
             ->assertSessionHas('success', 'grading.flash.corrected');

@@ -11,10 +11,14 @@ use App\Application\Grading\Support\GradingPlans;
 use App\Application\Grading\Support\ResultsService;
 use App\Domain\Exams\Data\PlanItemSnapshot;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
+use App\Domain\Exams\ValueObjects\PlanItemKind;
 use App\Domain\Grading\Data\StudentPlace;
 use App\Domain\Grading\Exceptions\GradingException;
+use App\Domain\Grading\Services\DecisionEffect;
 use App\Domain\Grading\Services\GradebookWorkflow;
 use App\Domain\Grading\Services\GradingCoverage;
+use App\Domain\Grading\ValueObjects\DecisionStatus;
+use App\Domain\Grading\ValueObjects\ExemptionMethod;
 use App\Domain\Grading\ValueObjects\GradebookSheetStatus;
 use App\Domain\Grading\ValueObjects\GradingAbility;
 use App\Domain\Grading\ValueObjects\SheetAction;
@@ -363,7 +367,7 @@ final class GradingQueries
         };
         $periodOf = static function (int $id) use ($byId): ?int {
             for ($x = $byId[$id] ?? null; $x !== null; $x = $x->parentId === null ? null : ($byId[$x->parentId] ?? null)) {
-                if ($x->kind === \App\Domain\Exams\ValueObjects\PlanItemKind::Exam) {
+                if ($x->kind === PlanItemKind::Exam) {
                     return $x->id;
                 }
             }
@@ -377,6 +381,27 @@ final class GradingQueries
         ));
 
         return [$tree, $columns];
+    }
+
+    /**
+     * «القرارات والإضافات»: each decision with the subject mark before it and after it (owner's request, 2026-12-05).
+     *
+     * @param  array<string, mixed>  $place
+     * @return list<array<string, mixed>>
+     */
+    public function decisions(string $table, int $schoolId, int $academicYearId, int|array|null $status, array $place = []): array
+    {
+        $num = static fn (mixed $v): ?string => $v === null ? null : (string) $v;
+
+        return array_map(static function (array $r) use ($table, $num): array {
+            $status = DecisionStatus::from($r['status']);
+            $effect = $table === 'exemptions'
+                ? DecisionEffect::exemption($num($r['result_raw']), $num($r['result_final']), $num($r['result_max']), ExemptionMethod::from((int) $r['method']), $num($r['score']), $status, $r['applied'])
+                : DecisionEffect::adjustment($num($r['result_final']), $num($r['result_max']), (string) $r['amount'], $status, $r['applied']);
+            unset($r['result_raw'], $r['result_final']);
+
+            return [...$r, 'mark_before' => $effect['before'], 'mark_after' => $effect['after'], 'mark_expected' => $effect['expected'], 'mark_excluded' => $effect['excluded'], 'mark_max' => $num($r['result_max'])];
+        }, $this->reads->decisions($table, $schoolId, $academicYearId, $status, $place));
     }
 
     public function reads(): GradingReadPort

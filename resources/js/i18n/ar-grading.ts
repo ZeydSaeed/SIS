@@ -340,6 +340,11 @@ export const arGrading = {
         yearDone: 'آخر احتساب كامل: :done شعبة احتُسبت، :skipped تُخطّيت (كشوف غير معتمدة)، :written نتيجة جديدة.',
     },
     decisions: {
+        markBefore: 'الدرجة قبل القرار',
+        markAfter: 'الدرجة بعد القرار',
+        expected: 'متوقعة',
+        expectedHelp: 'لم تُحتسب بعد: الدرجة الحالية مع هذا القرار (تُحتسب عند تطبيق القرارات).',
+        excluded: 'مستبعدة من النتيجة',
         adjustmentsTitle: 'القرارات والإضافات',
         exemptionsTitle: 'الإعفاءات',
         propose: 'اقتراح',

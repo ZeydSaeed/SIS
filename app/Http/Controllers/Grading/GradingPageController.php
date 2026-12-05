@@ -143,7 +143,7 @@ final class GradingPageController extends GradingController
             'yearId' => $yearId,
             'kind' => $table,
             'filters' => self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id']),
-            'rows' => $this->queries->reads()->decisions($table, $this->schoolId(), $yearId, self::idList($request, 'status'), self::lists($request, ['section_id', 'subject_id', 'plan_id'])),
+            'rows' => $this->queries->decisions($table, $this->schoolId(), $yearId, self::idList($request, 'status'), self::lists($request, ['section_id', 'subject_id', 'plan_id'])),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
             'students' => $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
         ]);
