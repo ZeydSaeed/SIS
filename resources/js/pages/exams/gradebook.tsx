@@ -60,8 +60,8 @@ type Picker = {
 /** «سجل الدرجات» preview: the scheme's items (to choose its parts) and the chosen columns per student. */
 type Register = {
     tree: Array<{ id: number; parent_id: number | null; depth: number; title: string; abbreviation: string | null; kind: number; heading: boolean; max: string | null }>;
-    columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null }>;
-    rows: Array<{ enrollment_id: number; name: string; code: string | null; section: string; cells: Record<string, string> }>;
+    columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null; leaf: boolean; period_id: number | null }>;
+    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; cells: Record<string, string> }>;
     decimals: number;
 };
 type Props = {
@@ -370,10 +370,87 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     const stepIcons: Record<string, PageRibbonCommand['icon']> = { submit: Send, take: ClipboardCheck, approve: CheckCheck, return: Undo2, lock: Lock, reopen: LockOpen };
     const stepTones: Record<string, PageRibbonCommand['iconTone']> = { submit: 'education', take: 'amber', approve: 'ok', return: 'warning', lock: 'steel', reopen: 'rose' };
+    // «سجل الدرجات» entry on the preview (owner's request, 2026-12-05): the marks are typed in the table once entry is
+    // opened («فتح الإدخال»), each saved on its own sheet (section × entry period) with the sheet's rules — a sheet
+    // already sent or approved refuses it. Who may open entry is decided later; for now whoever may enter marks.
+    const ENTRY_KEY = 'sis.grading.register.entry';
+    const [entryOpen, setEntryOpen] = useState(() => {
+        try {
+            return window.localStorage.getItem(ENTRY_KEY) === '1';
+        } catch {
+            return false;
+        }
+    });
+    const setEntry = (open: boolean) => {
+        setEntryOpen(open);
+        try {
+            window.localStorage.setItem(ENTRY_KEY, open ? '1' : '0');
+        } catch {
+            // Storage may be unavailable.
+        }
+    };
+    const [regDraft, setRegDraft] = useState<Record<string, string>>({});
+    const regChanged = useMemo(() => {
+        if (register === null) {
+            return [];
+        }
+        const out: Array<{ row: Register['rows'][number]; col: Register['columns'][number]; value: string }> = [];
+        for (const row of register.rows) {
+            for (const col of register.columns) {
+                const v = regDraft[key(row.enrollment_id, col.id)];
+                if (col.leaf && v !== undefined && v.trim() !== (row.cells[String(col.id)] ?? '')) {
+                    out.push({ row, col, value: v.trim() });
+                }
+            }
+        }
+
+        return out;
+    }, [regDraft, register]);
+    const saveRegister = () => {
+        if (regChanged.length === 0 || filters.subject_id === null) {
+            showInfo(t().results.editing.nothingChanged);
+
+            return;
+        }
+        const bad = regChanged.filter((c) => cellProblem(c.value, c.col.max ?? '100') !== null);
+        if (bad.length > 0) {
+            showError(gb.invalidCells.replace(':count', String(bad.length)));
+
+            return;
+        }
+        const groups = new Map<string, { section: number; period: number; rows: Array<{ enrollment_id: number; item_id: number; value: string }> }>();
+        for (const c of regChanged) {
+            if (c.col.period_id === null) {
+                continue;
+            }
+            const k = `${c.row.section_id}:${c.col.period_id}`;
+            const g0 = groups.get(k) ?? { section: c.row.section_id, period: c.col.period_id, rows: [] };
+            g0.rows.push({ enrollment_id: c.row.enrollment_id, item_id: c.col.id, value: c.value });
+            groups.set(k, g0);
+        }
+        const list = [...groups.values()];
+        const next = (i: number) =>
+            i < list.length
+                ? gradingPost('/exams/gradebook/save', { academic_year_id: yearId, section_id: list[i].section, subject_id: filters.subject_id, item_id: list[i].period, rows: list[i].rows, lock_version: null }, { onSuccess: () => next(i + 1) })
+                : setRegDraft({});
+        next(0);
+    };
     const edit = useMemo(
         (): PageRibbonGroup[] =>
             sheet === null
-                ? []
+                ? register === null
+                    ? []
+                    : [
+                          {
+                              id: 'grading-register-entry',
+                              label: gb.entryGroup,
+                              commands: [
+                                  { id: 'gb-entry-toggle', label: entryOpen ? gb.lockEntry : gb.openEntry, icon: entryOpen ? Lock : LockOpen, iconTone: entryOpen ? 'warning' : 'ok', pressed: entryOpen, title: entryOpen ? gb.lockEntryTitle : gb.openEntryTitle, onSelect: () => setEntry(!entryOpen) },
+                                  { id: 'gb-entry-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: regChanged.length || undefined, disabled: regChanged.length === 0, onSelect: saveRegister },
+                                  { id: 'gb-entry-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: regChanged.length === 0, onSelect: () => setRegDraft({}) },
+                              ],
+                          },
+                      ]
                 : [
                       {
                           id: 'grading-gradebook-actions',
@@ -401,7 +478,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                       },
                   ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [sheet, changed.length, status, focusCol, draft],
+        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length],
     );
     useGradingRibbon('gradebook', {
         edit,
@@ -465,9 +542,13 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         icon: ListTree,
         tone: 'gold',
         onClear: chosen.length === 0 ? undefined : () => pickItems([]),
+        // Laid out as the scheme: each heading a full-width bar, its items under it, their parts indented under those.
         items: register.tree.map((x) => ({
             key: `scheme-${x.id}`,
-            label: `${'\u00a0'.repeat(x.depth * 2)}${x.abbreviation ? `${x.abbreviation} · ` : ''}${x.title}`,
+            label: x.heading ? x.title : (x.abbreviation ?? x.title),
+            hint: x.abbreviation ? `${x.abbreviation} — ${x.title}` : x.title,
+            heading: x.heading,
+            level: x.heading ? 0 : Math.max(0, x.depth - (register.tree.find((p0) => p0.id === x.parent_id)?.heading ? 1 : 0)),
             active: chosen.includes(x.id),
             onSelect: () => pickItems(chosen.includes(x.id) ? chosen.filter((c) => c !== x.id) : [...chosen, x.id]),
         })),
@@ -480,8 +561,32 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
             id: `item-${c.id}`,
             header: c.abbreviation ?? c.title,
-            kind: 'num',
-            cell: (row) => <span dir="ltr" title={c.title} className={format.className(row.cells[String(c.id)], c.max ?? '100')}>{row.cells[String(c.id)] || '—'}</span>,
+            kind: entryOpen && c.leaf ? 'plain' : 'num',
+            cell: (row) => {
+                const k = key(row.enrollment_id, c.id);
+                const value = regDraft[k] ?? row.cells[String(c.id)] ?? '';
+                if (entryOpen && c.leaf) {
+                    const problem = regDraft[k] !== undefined ? cellProblem(value, c.max ?? '100') : null;
+
+                    return (
+                        <input
+                            className={`sis-att-cell-input sis-grading-register-input ${format.className(value, c.max ?? '100')}`}
+                            dir="ltr"
+                            inputMode="decimal"
+                            data-dirty={regDraft[k] !== undefined && regDraft[k] !== (row.cells[String(c.id)] ?? '') ? 'true' : undefined}
+                            aria-invalid={problem !== null ? true : undefined}
+                            aria-label={`${row.name} — ${c.title}`}
+                            title={problem ?? `${c.title}: 0 – ${c.max ?? '100'}`}
+                            value={value}
+                            onChange={(event) => setRegDraft((now) => ({ ...now, [k]: event.target.value }))}
+                            onClick={(event) => event.stopPropagation()}
+                            onDoubleClick={(event) => event.stopPropagation()}
+                        />
+                    );
+                }
+
+                return <span dir="ltr" title={c.title} className={format.className(value, c.max ?? '100')}>{value || '—'}</span>;
+            },
             text: (row) => row.cells[String(c.id)] ?? '',
             sort: (row) => Number(row.cells[String(c.id)] || -1),
         })),
@@ -498,8 +603,6 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     columns={previewColumns}
                     emptyText={g.common.noData}
                     selection={previewSelection}
-                    fit={false}
-                    pageSize={200}
                 />
             ) : null}
             {sheet !== null ? (

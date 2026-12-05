@@ -261,7 +261,7 @@ final class GradingQueries
                             default => $node['score'] === null ? '' : number_format((float) $node['score'], $decimals, '.', ''),
                         };
                 }
-                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells];
+                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells];
             }
         }
 
@@ -301,8 +301,23 @@ final class GradingQueries
                 $wanted[$x] = true;
             }
         }
+        // An entered mark (a leaf that is not a calculated item) is typed on its entry period's sheet.
+        $byId = [];
+        foreach ($items as $i) {
+            $byId[$i->id] = $i;
+        }
+        $periodOf = static function (int $id) use ($byId): ?int {
+            for ($x = $byId[$id] ?? null; $x !== null; $x = $x->parentId === null ? null : ($byId[$x->parentId] ?? null)) {
+                if ($x->kind === \App\Domain\Exams\ValueObjects\PlanItemKind::Exam) {
+                    return $x->id;
+                }
+            }
+
+            return null;
+        };
         $columns = array_values(array_map(
-            static fn (array $t): array => ['id' => $t['id'], 'title' => $t['title'], 'abbreviation' => $t['abbreviation'], 'kind' => $t['kind'], 'max' => $t['max']],
+            static fn (array $t): array => ['id' => $t['id'], 'title' => $t['title'], 'abbreviation' => $t['abbreviation'], 'kind' => $t['kind'], 'max' => $t['max'],
+                'leaf' => $t['kind'] !== 1 && ($children[$t['id']] ?? []) === [], 'period_id' => $periodOf($t['id'])],
             array_filter($tree, static fn (array $t): bool => isset($wanted[$t['id']]) && ! $t['heading']),
         ));
 

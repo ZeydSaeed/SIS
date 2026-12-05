@@ -481,7 +481,8 @@ function formatPreview(format: GradeFormat, pct: number): string {
 
 // ── The side panel (owner's request, 2026-12-04): filter buttons in place of the calendar ─────────────────────
 
-export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number };
+/** A filter button; `heading` / `level` lay a tree out (a scheme: its headings, their items, the items under those). */
+export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number; heading?: boolean; level?: number; hint?: string };
 export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void };
 
 /**
@@ -615,7 +616,16 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
                             </header>
                             <div className="sis-grading-panel__chips">
                                 {g.items.map((item) => (
-                                    <button key={item.key} type="button" className="sis-grading-chip" aria-pressed={item.active} title={item.label} onClick={item.onSelect}>
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        className={`sis-grading-chip${item.heading ? ' sis-grading-chip--heading' : ''}${(item.level ?? 0) > 0 ? ' sis-grading-chip--sub' : ''}`}
+                                        style={(item.level ?? 0) > 0 ? { marginInlineStart: `${Math.min(3, item.level ?? 0) * 0.75}rem` } : undefined}
+                                        aria-pressed={item.active}
+                                        title={item.hint ?? item.label}
+                                        onClick={item.onSelect}
+                                    >
+                                        {(item.level ?? 0) > 0 ? <span className="sis-grading-chip__branch" aria-hidden /> : null}
                                         <span className="sis-grading-chip__label">{item.label}</span>
                                         {item.count !== undefined ? <span className="sis-grading-chip__count" dir="ltr">{item.count}</span> : null}
                                     </button>

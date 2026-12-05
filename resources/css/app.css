@@ -22577,3 +22577,84 @@ tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background:
 .sis-att-tone--gold { color: #b8860b; }
 .sis-grading-panel__group[data-tone='coral'] { --chip: #d1603d; }
 .sis-att-tone--coral { color: #d1603d; }
+
+/* «التصفية» (owner's request, 2026-12-05): each group its own coloured card — a filled header and a soft tint. */
+.sis-grading-panel { gap: 0.5rem; padding: 0.375rem; }
+.sis-grading-panel__group {
+    padding: 0 0 0.5rem;
+    border: 1px solid color-mix(in srgb, var(--chip) 45%, transparent);
+    border-radius: var(--sis-surface-radius);
+    background: color-mix(in srgb, var(--chip) 6%, #ffffff);
+    overflow: hidden;
+}
+.sis-grading-panel__head {
+    padding: 0.3125rem 0.5rem;
+    border-block-end: 0;
+    background: var(--chip);
+    color: #ffffff;
+}
+.sis-grading-panel__head .sis-att-tone { color: #ffffff !important; }
+.sis-grading-panel__clear { border-color: #ffffff; color: var(--chip); background: #ffffff; font-weight: 700; }
+.sis-grading-panel__chips { padding-inline: 0.5rem; }
+
+/* «المخطط» in the panel: a heading is a full-width bar; its items under it; their parts indented with a branch mark. */
+.sis-grading-chip--heading {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    border-radius: 0.375rem;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--chip) 18%, #ffffff);
+    margin-block-start: 0.25rem;
+}
+.sis-grading-chip--sub { font-size: 0.75rem; padding-block: 0.1875rem; }
+.sis-grading-chip__branch {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.45rem;
+    margin-block-start: -0.25rem;
+    border-inline-start: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    opacity: 0.6;
+}
+
+/* «التصفية» (owner's request, 2026-12-05): each group its own coloured card — a filled header and a soft tint. */
+.sis-grading-panel { gap: 0.5rem; padding: 0.375rem; }
+.sis-grading-panel__group {
+    padding: 0 0 0.5rem;
+    border: 1px solid color-mix(in srgb, var(--chip) 45%, transparent);
+    border-radius: var(--sis-surface-radius);
+    background: color-mix(in srgb, var(--chip) 6%, #ffffff);
+    overflow: hidden;
+}
+.sis-grading-panel__head {
+    padding: 0.3125rem 0.5rem;
+    border-block-end: 0;
+    background: var(--chip);
+    color: #ffffff;
+}
+.sis-grading-panel__head .sis-att-tone { color: #ffffff !important; }
+.sis-grading-panel__clear { border-color: #ffffff; color: var(--chip); background: #ffffff; font-weight: 700; }
+.sis-grading-panel__chips { padding-inline: 0.5rem; }
+
+/* «المخطط» in the panel: a heading is a full-width bar; its items under it; their parts indented with a branch mark. */
+.sis-grading-chip--heading {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    border-radius: 0.375rem;
+    font-weight: 700;
+    background: color-mix(in srgb, var(--chip) 18%, #ffffff);
+    margin-block-start: 0.25rem;
+}
+.sis-grading-chip--sub { font-size: 0.75rem; padding-block: 0.1875rem; }
+.sis-grading-chip__branch {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.45rem;
+    margin-block-start: -0.25rem;
+    border-inline-start: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    opacity: 0.6;
+}
+.sis-grading-panel__group { flex: none; }
+/* «سجل الدرجات» preview: a mark field keeps a fixed width so the student's name keeps its room. */
+.sis-grading-register-input { width: 3.75rem !important; min-width: 0; text-align: center; }
