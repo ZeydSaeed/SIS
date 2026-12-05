@@ -75,12 +75,12 @@ final class SchemeController extends GradingController
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $status = self::optionalInt($request, 'status');
+        $status = null;
 
         return Inertia::render('exams/schemes', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['status' => $status, 'branch_id' => self::optionalInt($request, 'branch_id'), 'department_id' => self::optionalInt($request, 'department_id'), 'class_id' => self::optionalInt($request, 'class_id'), 'section_id' => self::optionalInt($request, 'section_id'), 'subject_id' => self::optionalInt($request, 'subject_id'), 'whole_school' => $request->boolean('whole_school')],
+            'filters' => ['status' => self::idList($request, 'status'), 'branch_id' => self::idList($request, 'branch_id'), 'department_id' => self::idList($request, 'department_id'), 'class_id' => self::idList($request, 'class_id'), 'section_id' => self::idList($request, 'section_id'), 'subject_id' => self::idList($request, 'subject_id'), 'plan_id' => self::idList($request, 'plan_id'), 'period_id' => self::idList($request, 'period_id'), 'whole_school' => $request->boolean('whole_school')],
             'list' => $handler->handle(new ListAssessmentPlansQuery(
                 $this->schoolId(), $yearId, $status,
                 // The side panel's filters (owner's request, 2026-12-04): schemes that apply to the chosen place.
@@ -91,6 +91,10 @@ final class SchemeController extends GradingController
                     'section' => self::ids($request, 'section_id'),
                     'subject' => self::ids($request, 'subject_id'),
                     'school' => $request->boolean('whole_school'),
+                    // Each filter one value or several; «المخطط» and «الفترة» too (owner's request, 2026-12-05).
+                    'status' => self::ids($request, 'status'),
+                    'plan' => self::ids($request, 'plan_id'),
+                    'period' => self::ids($request, 'period_id'),
                 ],
                 max(1, (int) $request->query('page', 1)), 100,
             )),
@@ -116,12 +120,10 @@ final class SchemeController extends GradingController
         ]);
     }
 
-    /** @return list<int> one id from the query (the side panel picks one at a time), or none */
+    /** @return list<int> the ids chosen in the side panel (one or several), or none */
     private static function ids(Request $request, string $key): array
     {
-        $id = self::optionalInt($request, $key);
-
-        return $id === null ? [] : [$id];
+        return self::idList($request, $key) ?? [];
     }
 
     /** The former builder page: the scheme now opens in its window on the schemes page. */

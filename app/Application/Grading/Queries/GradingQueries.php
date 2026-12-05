@@ -226,9 +226,16 @@ final class GradingQueries
             $perClass[$s['class_id']] = ($perClass[$s['class_id']] ?? 0) + 1;
         }
         $sectionLabel = static fn (array $s): string => ($perClass[$s['class_id']] ?? 0) > 1 ? $s['class_name'].' — '.$s['name'] : $s['class_name'];
-        $sections = array_values(array_filter($allowed, static fn (array $s): bool => ($place['section_id'] ?? null) !== null
-            ? $s['id'] === $place['section_id']
-            : (($place['class_id'] ?? null) === null || $s['class_id'] === $place['class_id'])));
+        // Each place one or several (owner's request, 2026-12-05).
+        $only = static fn (mixed $v): array => $v === null ? [] : array_map('intval', (array) $v);
+        $sectionIds = $only($place['section_id'] ?? null);
+        $classIds = $only($place['class_id'] ?? null);
+        $branchIds = $only($place['branch_id'] ?? null);
+        $departmentIds = $only($place['department_id'] ?? null);
+        $planIds = $only($place['plan_id'] ?? null);
+        $sections = array_values(array_filter($allowed, static fn (array $s): bool => $sectionIds !== []
+            ? in_array($s['id'], $sectionIds, true)
+            : ($classIds === [] || in_array($s['class_id'], $classIds, true))));
 
         $tree = [];
         $columns = [];
@@ -241,6 +248,10 @@ final class GradingQueries
             } catch (GradingException) {
                 continue;
             }
+            // «المخطط»: only the sections whose scheme is one of the chosen.
+            if ($planIds !== [] && array_intersect($out['plans'], $planIds) === []) {
+                continue;
+            }
             if ($planItems === null && $out['plans'] !== []) {
                 $plan = $this->plans->plan($out['plans'][0], $schoolId);
                 $decimals = $plan?->decimals ?? 2;
@@ -249,8 +260,8 @@ final class GradingQueries
             }
             foreach ($out['rows'] as $r) {
                 $student = $r['student'];
-                if ((($place['branch_id'] ?? null) !== null && $student->branchId !== $place['branch_id'])
-                    || (($place['department_id'] ?? null) !== null && $student->departmentId !== $place['department_id'])) {
+                if (($branchIds !== [] && ! in_array($student->branchId, $branchIds, true))
+                    || ($departmentIds !== [] && ! in_array($student->departmentId, $departmentIds, true))) {
                     continue;
                 }
                 $nodes = [];
@@ -275,29 +286,22 @@ final class GradingQueries
         }
 
         // The heading above the table (owner's request, 2026-12-05): school, place, subject, its teachers and the year.
-        $nameOf = static function (array $list, ?int $id): ?string {
-            foreach ($id === null ? [] : $list as $x) {
-                if ($x['id'] === $id) {
-                    return $x['name'];
-                }
-            }
+        // The names of the chosen places (several joined with «، »; none = all).
+        $namesOf = static function (array $list, array $ids): ?string {
+            $names = array_values(array_map(static fn (array $x): string => $x['name'], array_filter($list, static fn (array $x): bool => in_array($x['id'], $ids, true))));
 
-            return null;
+            return $names === [] ? null : implode('، ', $names);
         };
-        $chosenSection = null;
-        foreach (($place['section_id'] ?? null) === null ? [] : $lookups['sections'] as $s) {
-            if ($s['id'] === $place['section_id']) {
-                $chosenSection = $s;
-            }
-        }
-        $classId = $place['class_id'] ?? $chosenSection['class_id'] ?? null;
+        $chosenSections = array_values(array_filter($lookups['sections'], static fn (array $s): bool => in_array($s['id'], $sectionIds, true)));
+        $headClassIds = $classIds !== [] ? $classIds : array_values(array_unique(array_map(static fn (array $s): int => $s['class_id'], $chosenSections)));
+        $singleSection = $headClassIds !== [] && array_reduce($headClassIds, static fn (bool $all, int $c): bool => $all && ($perClass[$c] ?? 0) === 1, true);
         $heading = [
-            ...$this->reads->registerHeading($schoolId, $academicYearId, [...$place, 'class_id' => $classId], $subjectId),
-            'branch' => $nameOf($lookups['branches'], $place['branch_id'] ?? null),
-            'department' => $nameOf($lookups['departments'], $place['department_id'] ?? null),
-            'class' => $nameOf($lookups['classes'], $classId),
-            'section' => $chosenSection !== null && ($perClass[$chosenSection['class_id']] ?? 0) > 1 ? $chosenSection['name'] : null,
-            'single_section' => $classId !== null && ($perClass[$classId] ?? 0) === 1,
+            ...$this->reads->registerHeading($schoolId, $academicYearId, [...$place, 'class_id' => $headClassIds === [] ? null : $headClassIds], $subjectId),
+            'branch' => $namesOf($lookups['branches'], $branchIds),
+            'department' => $namesOf($lookups['departments'], $departmentIds),
+            'class' => $namesOf($lookups['classes'], $headClassIds),
+            'section' => $chosenSections === [] || $singleSection ? null : implode('، ', array_map(static fn (array $s): string => count($headClassIds) > 1 ? $sectionLabel($s) : $s['name'], $chosenSections)),
+            'single_section' => $singleSection,
         ];
 
         // One student's mark history («تاريخ الدرجة»): only for a student listed here (same access as the table).

@@ -24,7 +24,12 @@ final class EloquentAssessmentPlanReadRepository implements AssessmentPlanReadRe
         $base = DB::table($plans.' as p')
             ->where('p.school_id', $schoolId)
             ->where('p.academic_year_id', $academicYearId)
-            ->when($status !== null, static fn (Builder $q) => $q->where('p.status', $status));
+            ->when($status !== null, static fn (Builder $q) => $q->where('p.status', $status))
+            // The side panel (owner's request, 2026-12-05): states, schemes and entry periods, each one or several.
+            ->when(($where['status'] ?? []) !== [], static fn (Builder $q) => $q->whereIn('p.status', $where['status']))
+            ->when(($where['plan'] ?? []) !== [], static fn (Builder $q) => $q->whereIn('p.id', $where['plan']))
+            ->when(($where['period'] ?? []) !== [], static fn (Builder $q) => $q->whereExists(static fn (Builder $w) => $w->from($items.' as pi')
+                ->whereColumn('pi.plan_id', 'p.id')->whereIn('pi.title', DB::table($items)->whereIn('id', $where['period'])->select('title'))));
 
         // By scope (owner's request, 2026-12-04): a scheme shows only when one of its scope rules names every chosen
         // place itself — «الفرع: التجاري» for التجاري; a whole-school scheme shows under «كل المدرسة» only.

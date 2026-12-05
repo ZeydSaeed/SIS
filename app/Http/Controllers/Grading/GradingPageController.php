@@ -28,7 +28,9 @@ final class GradingPageController extends GradingController
         $this->assertView($request);
         $yearId = $this->yearId($request);
         $userId = $this->userId($request);
-        $sectionId = self::optionalInt($request, 'section_id');
+        // The register is one subject's; the sections (and the other places) may be several.
+        $sectionIds = self::idList($request, 'section_id');
+        $sectionId = $sectionIds !== null && count($sectionIds) === 1 ? $sectionIds[0] : null;
         $subjectId = self::optionalInt($request, 'subject_id');
         $itemId = self::optionalInt($request, 'item_id');
 
@@ -45,15 +47,17 @@ final class GradingPageController extends GradingController
         // «سجل الدرجات» preview (owner's request, 2026-12-05): the chosen place and subject with the chosen parts of the
         // scheme (`items`, comma-separated; none = all) — whenever one period's sheet is not open for entry.
         $items = array_values(array_filter(array_map('intval', explode(',', (string) $request->query('items', ''))), static fn (int $i): bool => $i > 0));
-        $place = [...self::place($request), 'section_id' => $sectionId];
+        $place = [...self::place($request), 'section_id' => $sectionIds, 'plan_id' => self::idList($request, 'plan_id')];
+        // «الفترة»: the chosen entry periods are parts of the scheme like any other (each brings what is under it).
+        $periods = self::idList($request, 'period_id') ?? [];
         $register = $subjectId !== null
-            ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, $items, self::optionalInt($request, 'history'))
+            ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, array_values(array_unique([...$items, ...$periods])), self::optionalInt($request, 'history'))
             : null;
 
         return Inertia::render('exams/gradebook', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'item_id' => $itemId, 'items' => $items, ...self::place($request)],
+            'filters' => ['section_id' => $sectionIds, 'subject_id' => $subjectId, 'item_id' => $itemId, 'items' => $items, 'plan_id' => self::idList($request, 'plan_id'), 'period_id' => self::idList($request, 'period_id'), ...self::place($request)],
             'picker' => $this->queries->picker($this->schoolId(), $yearId, $userId, $sectionId, $subjectId),
             'register' => $register,
             // «ترويسة سجل الدرجات»: the school's edited heading for the year (null = the default layout).
@@ -68,18 +72,14 @@ final class GradingPageController extends GradingController
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $status = self::optionalInt($request, 'status');
+        // Each filter one value or several; «المخطط», «الفترة» and «اسم المدرس» too (owner's request, 2026-12-05).
+        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id']);
 
         return Inertia::render('exams/review', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['status' => $status, 'section_id' => self::optionalInt($request, 'section_id'), 'subject_id' => self::optionalInt($request, 'subject_id'), ...self::place($request)],
-            'sheets' => $this->queries->reads()->sheets($this->schoolId(), $yearId, [
-                'status' => $status,
-                'section_id' => self::optionalInt($request, 'section_id'),
-                'subject_id' => self::optionalInt($request, 'subject_id'),
-                ...self::place($request),
-            ]),
+            'filters' => $filters,
+            'sheets' => $this->queries->reads()->sheets($this->schoolId(), $yearId, $filters),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
         ]);
     }
@@ -88,8 +88,10 @@ final class GradingPageController extends GradingController
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $sectionId = self::optionalInt($request, 'section_id');
-        $subjectId = self::optionalInt($request, 'subject_id');
+        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id']);
+        // «معاينة الاحتساب» is one section's subject: only when exactly one of each is chosen.
+        $sectionId = $filters['section_id'] !== null && count($filters['section_id']) === 1 ? $filters['section_id'][0] : null;
+        $subjectId = $filters['subject_id'] !== null && count($filters['subject_id']) === 1 ? $filters['subject_id'][0] : null;
         $preview = null;
         $previewError = null;
         if ($sectionId !== null && $subjectId !== null && $request->boolean('preview')) {
@@ -104,13 +106,8 @@ final class GradingPageController extends GradingController
         return Inertia::render('exams/results', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'status' => self::optionalInt($request, 'status'), ...self::place($request)],
-            'results' => $this->queries->reads()->results($this->schoolId(), $yearId, [
-                'section_id' => $sectionId,
-                'subject_id' => $subjectId,
-                'status' => self::optionalInt($request, 'status'),
-                ...self::place($request),
-            ]),
+            'filters' => $filters,
+            'results' => $this->queries->reads()->results($this->schoolId(), $yearId, $filters),
             'preview' => $preview,
             'previewError' => $previewError,
             'detail' => $resultId === null ? null : $this->queries->reads()->result($this->schoolId(), $resultId),
@@ -129,8 +126,8 @@ final class GradingPageController extends GradingController
         return Inertia::render('exams/transcript', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['enrollment_id' => $enrollmentId, 'q' => $search, ...self::place($request)],
-            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200, self::place($request)),
+            'filters' => ['enrollment_id' => $enrollmentId, 'q' => $search, ...self::lists($request, ['section_id', 'plan_id'])],
+            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200, self::lists($request, ['section_id', 'plan_id'])),
             'transcript' => $enrollmentId === null ? null : $this->queries->reads()->transcript($this->schoolId(), $yearId, $enrollmentId),
         ]);
     }
@@ -145,8 +142,8 @@ final class GradingPageController extends GradingController
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'kind' => $table,
-            'filters' => ['status' => self::optionalInt($request, 'status'), ...self::place($request)],
-            'rows' => $this->queries->reads()->decisions($table, $this->schoolId(), $yearId, self::optionalInt($request, 'status'), self::place($request)),
+            'filters' => self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id']),
+            'rows' => $this->queries->reads()->decisions($table, $this->schoolId(), $yearId, self::idList($request, 'status'), self::lists($request, ['section_id', 'subject_id', 'plan_id'])),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
             'students' => $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
         ]);
@@ -171,7 +168,23 @@ final class GradingPageController extends GradingController
      */
     private static function place(Request $request): array
     {
-        return ['branch_id' => self::optionalInt($request, 'branch_id'), 'department_id' => self::optionalInt($request, 'department_id'), 'class_id' => self::optionalInt($request, 'class_id')];
+        return ['branch_id' => self::idList($request, 'branch_id'), 'department_id' => self::idList($request, 'department_id'), 'class_id' => self::idList($request, 'class_id')];
+    }
+
+    /**
+     * Every side-panel filter of a page, each one value or several (owner's request, 2026-12-05).
+     *
+     * @param  list<string>  $keys
+     * @return array<string, list<int>|null>
+     */
+    private static function lists(Request $request, array $keys): array
+    {
+        $out = self::place($request);
+        foreach ($keys as $key) {
+            $out[$key] = self::idList($request, $key);
+        }
+
+        return $out;
     }
 
     public function assignments(Request $request): Response
@@ -182,14 +195,10 @@ final class GradingPageController extends GradingController
         // A teacher sees their own assignments; whoever enters / approves school-wide sees all.
         $mineOnly = ! ($abilities['enter_any'] || $abilities['approve'] || $abilities['configure']);
 
-        $part = $request->query('part');
+        $parts = array_values(array_filter(explode(',', (string) $request->query('part', '')), static fn (string $p): bool => $p === 'whole' || ctype_digit($p)));
         $filters = [
-            ...self::place($request),
-            'section_id' => self::optionalInt($request, 'section_id'),
-            'subject_id' => self::optionalInt($request, 'subject_id'),
-            'part' => is_string($part) && ($part === 'whole' || ctype_digit($part)) ? $part : null,
-            'role' => self::optionalInt($request, 'role'),
-            'status' => self::optionalInt($request, 'status'),
+            ...self::lists($request, ['section_id', 'subject_id', 'role', 'status', 'plan_id']),
+            'part' => $parts === [] ? null : $parts,
         ];
 
         return Inertia::render('exams/assignments', [

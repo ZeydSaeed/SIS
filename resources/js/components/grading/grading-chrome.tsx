@@ -1,6 +1,10 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
     BookOpenCheck,
+    FilterX,
+    CalendarClock,
+    ClipboardList,
+    UserRound,
     ClipboardCheck,
     FileChartColumn,
     FileDown,
@@ -99,6 +103,10 @@ export type GradingShell = {
         /** Each curriculum of the year: its place and subjects (the panel offers only these). */
         curricula?: Array<{ branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_ids: number[] }>;
         sections: Array<{ id: number; name: string; class_id: number; class_name: string; branch_ids?: number[]; department_ids?: number[] }>;
+        /** The year's schemes, their entry periods and the teachers with an active assignment (side panel). */
+        plans?: Array<{ id: number; name: string; version: number; status: number }>;
+        periods?: Array<{ id: number; plan_id: number; title: string; heading: string | null }>;
+        teachers?: Array<{ id: number; name: string }>;
     };
     formatting?: { settings: Record<string, unknown>; version: number } | null;
 };
@@ -484,97 +492,242 @@ function formatPreview(format: GradeFormat, pct: number): string {
 
 /** A filter button; `heading` / `level` lay a tree out (a scheme: its headings, their items, the items under those). */
 export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number; heading?: boolean; level?: number; hint?: string };
-export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void };
+export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void; count?: number; single?: boolean };
+
+/** A filter's chosen ids: one id, several (array or «1,4»), or none. */
+export function chosenIds(value: unknown): number[] {
+    if (value === null || value === undefined || value === '') {
+        return [];
+    }
+    const list = Array.isArray(value) ? value : String(value).split(',');
+
+    return list.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+}
+
+/** A list of ids for the query string («1,4»), or null for none. */
+export const idsParam = (ids: number[]): string | null => (ids.length === 0 ? null : ids.join(','));
+
+/** Visit a page with its filters (each list sent as «1,4»; other values as they are) and the given changes. */
+export function visitFilters(path: string, yearId: number, filters: Record<string, unknown>, next: Record<string, unknown> = {}): void {
+    const all: Record<string, unknown> = { academic_year_id: yearId };
+    Object.entries({ ...filters, ...next }).forEach(([k, v]) => {
+        all[k] = Array.isArray(v) ? idsParam(chosenIds(v)) : v;
+    });
+    visitWith(path, all as never);
+}
+
+/** The query string of a page's filters (for an export link). */
+export function filtersQuery(filters: Record<string, unknown>): string {
+    return Object.entries(filters)
+        .map(([k, v]) => [k, Array.isArray(v) ? idsParam(chosenIds(v)) : v] as const)
+        .filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false)
+        .map(([k, v]) => `&${k}=${encodeURIComponent(String(v))}`)
+        .join('');
+}
+
+/** The one id of a filter when exactly one is chosen (a page step that works on one: a preview, a sheet). */
+export const oneId = (value: unknown): number | null => {
+    const ids = chosenIds(value);
+
+    return ids.length === 1 ? ids[0] : null;
+};
+
+/** Toggle one id in a chosen list. */
+export const toggleId = (ids: number[], id: number): number[] => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+
+export type PanelKey = 'branch' | 'department' | 'class' | 'section' | 'subject' | 'plan' | 'period' | 'teacher';
 
 /**
- * The page's filter buttons by place — branch, specialization, class, section, subject (each page chooses its keys),
- * every click filters the page on the server. `values` are the page's current filters.
+ * The page's filter buttons (owner's request, 2026-12-05): the places (branch, specialization, class, section, subject),
+ * the scheme, its entry periods and the teacher — each page chooses its keys; each group in its own colour; every
+ * group a multiple choice (any of the chosen matches); every click filters the page on the server.
+ * `values` are the page's current filters; `single` lists the keys a page takes one at a time (e.g. the register's subject).
  */
-export function usePlaceFilters(path: string, values: Record<string, unknown>, keys: Array<'branch' | 'department' | 'class' | 'section' | 'subject'>): PanelGroup[] {
+export function usePlaceFilters(path: string, values: Record<string, unknown>, keys: PanelKey[], single: PanelKey[] = []): PanelGroup[] {
     const lookups = useGradingShell()?.lookups;
     const years = ((usePage().props as { academicYears?: Array<{ id: number; name: string; code?: string }> }).academicYears ?? []);
     const p = t().grading.panel;
     if (!lookups) {
         return [];
     }
-    // The order of the panel (owner's request, 2026-12-04): السنة ← الفرع ← الاختصاص ← الصف ← الشعبة ← المادة.
-    // A choice clears every narrower one under it; «الكل» of a group shows everything of it again.
-    const order = ['academic_year_id', 'branch_id', 'department_id', 'class_id', 'section_id', 'subject_id'];
-    const go = (key: string, value: number | null) => {
-        const params: Record<string, unknown> = { ...values, [key]: value };
-        order.slice(order.indexOf(key) + 1).forEach((k) => {
-            if (k !== 'subject_id' || key === 'academic_year_id') {
-                params[k] = null;
+    const sel: Record<string, number[]> = {};
+    ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher'].forEach((k) => {
+        sel[k] = chosenIds(values[`${k}_id`]);
+    });
+    // Only what the curricula hold («المناهج», owner's request 2026-12-05), each level narrowed by the ones above it.
+    const curricula = lookups.curricula ?? [];
+    const allowedFor = (s: Record<string, number[]>) => {
+        const has = (list: number[], id: number | null) => list.length === 0 || (id !== null && list.includes(id));
+        const ids = (list: Array<number | null>) => new Set(list.filter((x): x is number => x !== null));
+        const inBranch = curricula.filter((c) => has(s.branch, c.branch_id));
+        const inDepartment = inBranch.filter((c) => has(s.department, c.department_id));
+        const inClass = inDepartment.filter((c) => has(s.class, c.class_id) && c.class_id !== null);
+        const sections = lookups.sections.filter(
+            (x) => s.class.includes(x.class_id) && inClass.some((c) => c.class_id === x.class_id && (c.section_id === null || c.section_id === x.id)),
+        );
+        const subjects = ids(inClass.filter((c) => s.section.length === 0 || c.section_id === null || s.section.includes(c.section_id)).flatMap((c) => c.subject_ids));
+        const periods = (lookups.periods ?? []).filter((x) => s.plan.length === 0 || s.plan.includes(x.plan_id));
+
+        return {
+            branch: ids(curricula.map((c) => c.branch_id)),
+            department: ids(inBranch.map((c) => c.department_id)),
+            class: ids(inDepartment.map((c) => c.class_id)),
+            section: new Set(sections.map((x) => x.id)),
+            subject: subjects,
+            period: new Set(periods.map((x) => x.id)),
+        };
+    };
+    const allowed = allowedFor(sel);
+    // A change keeps the narrower choices that still fit and drops the rest (the year clears them all).
+    const NARROWER: Record<string, string[]> = { branch: ['department', 'class', 'section', 'subject'], department: ['class', 'section', 'subject'], class: ['section', 'subject'], section: ['subject'], plan: ['period'] };
+    const go = (key: string, ids: number[]) => {
+        const next: Record<string, number[]> = { ...sel, [key]: ids };
+        const fit = allowedFor(next);
+        (NARROWER[key] ?? []).forEach((k) => {
+            const ok = fit[k as keyof typeof fit];
+            next[k] = next[k].filter((id) => ok.has(id));
+        });
+        const params: Record<string, unknown> = { ...values };
+        Object.entries(next).forEach(([k, list]) => {
+            if (`${k}_id` in values || list.length > 0 || k === key) {
+                params[`${k}_id`] = idsParam(list);
             }
         });
         visitWith(path, params as never);
     };
-    const current = (key: string) => (values[key] === null || values[key] === undefined || values[key] === '' ? null : Number(values[key]));
-    const group = (id: string, key: string, title: string, icon: LucideIcon, tone: string, options: Array<{ id: number; name: string }>, clearable = true): PanelGroup => ({
-        id,
-        title,
-        icon,
-        tone,
-        onClear: !clearable || current(key) === null ? undefined : () => go(key, null),
-        items: options.map((o) => ({ key: `${id}-${o.id}`, label: o.name, active: current(key) === o.id, onSelect: () => (clearable || current(key) !== o.id ? go(key, current(key) === o.id ? null : o.id) : undefined) })),
-    });
-    const branch = current('branch_id');
-    const department = current('department_id');
-    const klass = current('class_id');
-    const section = current('section_id');
-    // Only what the curricula hold («المناهج», owner's request 2026-12-05), each level narrowed by the ones above it:
-    // a branch's specializations, their classes, those classes' sections (a curriculum without a section covers
-    // every section of its class) and the subjects of the matching curricula.
-    const curricula = lookups.curricula ?? [];
-    const match = (c: (typeof curricula)[number], upTo: 'branch' | 'department' | 'class' | 'section') =>
-        (upTo === 'branch' || branch === null || c.branch_id === branch)
-        && (upTo === 'branch' || upTo === 'department' || department === null || c.department_id === department)
-        && (upTo !== 'section' || klass === null || c.class_id === klass);
-    const ids = (list: Array<number | null>) => new Set(list.filter((x): x is number => x !== null));
-    const branchIds = ids(curricula.map((c) => c.branch_id));
-    const departmentIds = ids(curricula.filter((c) => match(c, 'department')).map((c) => c.department_id));
-    const classIds = ids(curricula.filter((c) => match(c, 'class')).map((c) => c.class_id));
-    const sectionCurricula = curricula.filter((c) => match(c, 'section') && c.class_id !== null);
-    const sections = lookups.sections.filter((x) => (klass === null || x.class_id === klass) && sectionCurricula.some((c) => c.class_id === x.class_id && (c.section_id === null || c.section_id === x.id)));
-    const subjectIds = ids(curricula
-        .filter((c) => match(c, 'section') && (section === null || c.section_id === null || c.section_id === section))
-        .flatMap((c) => c.subject_ids));
-    const classes = lookups.classes.filter((x) => classIds.has(x.id));
-    const subjects = lookups.subjects.filter((x) => subjectIds.has(x.id));
+    const group = (id: PanelKey, title: string, icon: LucideIcon, tone: string, options: Array<{ id: number | number[]; name: string; hint?: string }>): PanelGroup => {
+        const chosen = sel[id];
+        const one = single.includes(id);
+
+        return {
+            id,
+            title,
+            icon,
+            tone,
+            count: chosen.length,
+            onClear: chosen.length === 0 ? undefined : () => go(id, []),
+            items: options.map((o) => {
+                // An option may stand for several ids (a period of every scheme that has it).
+                const ids = Array.isArray(o.id) ? o.id : [o.id];
+                const active = ids.some((x) => chosen.includes(x));
+
+                return {
+                    key: `${id}-${ids.join('-')}`,
+                    label: o.name,
+                    hint: o.hint,
+                    active,
+                    onSelect: () => go(id, one ? (active ? [] : ids) : active ? chosen.filter((x) => !ids.includes(x)) : [...chosen, ...ids]),
+                };
+            }),
+        };
+    };
     const out: PanelGroup[] = [];
     if (years.length > 0 && values.academic_year_id !== undefined) {
-        // The chosen year and the two before and after it, by their numbers only (the panel stays short).
-        const at = Math.max(0, years.findIndex((y) => y.id === current('academic_year_id')));
+        // The year stays one (every page is the year's): the chosen year and the two before and after it.
+        const year = Number(values.academic_year_id);
+        const at = Math.max(0, years.findIndex((y) => y.id === year));
         const near = years.slice(Math.max(0, at - 2), at + 3);
-        out.push(group('year', 'academic_year_id', p.year, CalendarRange, 'authority', near.map((y) => ({ id: y.id, name: (y.name.match(/\d{4}\s*[-–/]\s*\d{4}/)?.[0] ?? y.name).replace(/\s+/g, '') })), false));
+        out.push({
+            id: 'year',
+            title: p.year,
+            icon: CalendarRange,
+            tone: 'authority',
+            single: true,
+            items: near.map((y) => ({
+                key: `year-${y.id}`,
+                label: (y.name.match(/\d{4}\s*[-–/]\s*\d{4}/)?.[0] ?? y.name).replace(/\s+/g, ''),
+                active: y.id === year,
+                onSelect: () => (y.id === year ? undefined : visitWith(path, { academic_year_id: y.id } as never)),
+            })),
+        });
     }
+    const manyClasses = sel.class.length > 1;
     for (const k of keys) {
         if (k === 'branch') {
-            out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches.filter((b) => branchIds.has(b.id))));
+            out.push(group('branch', p.branch, GitBranch, 'education', lookups.branches.filter((b) => allowed.branch.has(b.id))));
         } else if (k === 'department') {
-            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => departmentIds.has(d.id))));
+            out.push(group('department', p.department, Shapes, 'growth', lookups.departments.filter((d) => allowed.department.has(d.id))));
         } else if (k === 'class') {
-            out.push(group('class', 'class_id', p.class, School, 'sky', classes));
+            out.push(group('class', p.class, School, 'sky', lookups.classes.filter((c) => allowed.class.has(c.id))));
         } else if (k === 'section') {
-            // A section by its letter only (A, B …), once a class is chosen (the same letter is in every class).
-            out.push(group('section', 'section_id', p.section, Rows3, 'amber', klass === null ? [] : sections.map((x) => ({ id: x.id, name: x.name }))));
+            // A section by its letter (A, B …) once a class is chosen; with several classes, the class too.
+            out.push(group('section', p.section, Rows3, 'amber', lookups.sections.filter((x) => allowed.section.has(x.id)).map((x) => ({ id: x.id, name: manyClasses ? `${x.class_name} ${x.name}` : x.name }))));
+        } else if (k === 'subject') {
+            out.push(group('subject', p.subject, BookOpen, 'rose', lookups.subjects.filter((x) => allowed.subject.has(x.id))));
+        } else if (k === 'plan') {
+            const plans = lookups.plans ?? [];
+            const twice = (name: string) => plans.filter((x) => x.name === name).length > 1;
+            out.push(group('plan', p.plan, ClipboardList, 'violet', plans.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (v${x.version})` : x.name }))));
+        } else if (k === 'period') {
+            // Laid out under the scheme's headings (owner's request, 2026-12-05): «الفصل الاول» a bar (it picks all its
+            // periods), its months under it, then «نصف السنة» … One button per title, standing for it in every scheme shown.
+            // In the scheme's order: a heading's block where its first period is, a period outside any heading in its place.
+            const blocks: Array<{ head: string; titles: Map<string, number[]> }> = [];
+            (lookups.periods ?? []).filter((x) => allowed.period.has(x.id)).forEach((x) => {
+                const head = x.heading ?? '';
+                let block = blocks.find((b) => b.head === head && (head !== '' || b.titles.has(x.title)));
+                if (!block) {
+                    block = { head, titles: new Map<string, number[]>() };
+                    blocks.push(block);
+                }
+                block.titles.set(x.title, [...(block.titles.get(x.title) ?? []), x.id]);
+            });
+            const base = group('period', p.period, CalendarClock, 'teal', []);
+            const chosen = sel.period;
+            const flip = (ids: number[], on: boolean) => go('period', on ? chosen.filter((x) => !ids.includes(x)) : [...chosen, ...ids.filter((x) => !chosen.includes(x))]);
+            base.items = blocks.flatMap(({ head, titles }) => {
+                const all = [...titles.values()].flat();
+                const rows: PanelItem[] = [...titles.entries()].map(([title, ids]) => {
+                    const on = ids.some((x) => chosen.includes(x));
+
+                    return { key: `period-${ids.join('-')}`, label: title, active: on, level: head === '' ? 0 : 1, onSelect: () => flip(ids, on) };
+                });
+                if (head === '') {
+                    return rows;
+                }
+                const allOn = all.every((x) => chosen.includes(x));
+
+                return [{ key: `period-head-${head}`, label: head, heading: true, active: allOn, hint: head, onSelect: () => flip(all, allOn) }, ...rows];
+            });
+            out.push(base);
         } else {
-            out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', subjects));
+            out.push(group('teacher', p.teacher, UserRound, 'steel', (lookups.teachers ?? []).map((x) => ({ id: x.id, name: x.name }))));
         }
     }
 
     return out.filter((g) => g.items.length > 0);
 }
 
-/** A status group of filter buttons (the page's own statuses). */
-export function statusGroup(title: string, labels: Record<number, string>, codes: number[], active: number | null, onSelect: (code: number | null) => void): PanelGroup {
+/** A status group of filter buttons (the page's own statuses): one or several. */
+export function statusGroup(title: string, labels: Record<number, string>, codes: number[], active: number[] | number | null, onSelect: (codes: number[]) => void): PanelGroup {
+    const chosen = chosenIds(active);
+
     return {
         id: 'status',
         title,
         icon: ListChecks,
         tone: 'coral',
-        onClear: active === null ? undefined : () => onSelect(null),
-        items: codes.map((c) => ({ key: `status-${c}`, label: labels[c], active: active === c, onSelect: () => onSelect(active === c ? null : c) })),
+        count: chosen.length,
+        onClear: chosen.length === 0 ? undefined : () => onSelect([]),
+        items: codes.map((c) => ({ key: `status-${c}`, label: labels[c], active: chosen.includes(c), onSelect: () => onSelect(toggleId(chosen, c)) })),
+    };
+}
+
+/** Any other group of the page's own values (a role, a part …): one or several. */
+export function choiceGroup(id: string, title: string, icon: LucideIcon, tone: string, options: Array<{ value: string; label: string }>, active: string[], onSelect: (values: string[]) => void): PanelGroup {
+    return {
+        id,
+        title,
+        icon,
+        tone,
+        count: active.length,
+        onClear: active.length === 0 ? undefined : () => onSelect([]),
+        items: options.map((o) => ({
+            key: `${id}-${o.value}`,
+            label: o.label,
+            active: active.includes(o.value),
+            onSelect: () => onSelect(active.includes(o.value) ? active.filter((x) => x !== o.value) : [...active, o.value]),
+        })),
     };
 }
 
@@ -584,8 +737,15 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
     const p = t().grading.panel;
     const shown = !panels.isHidden('calendar');
     // Order of the panel (owner's request, 2026-12-05): the year, then the state and the scope, then the places.
-    const rank = (g: PanelGroup) => (g.id === 'year' ? 0 : g.id === 'status' ? 1 : g.id === 'whole-school' ? 2 : 3);
+    // Then the places (branch → subject), the scheme, its periods and the teacher, then the page's own groups.
+    const ORDER = ['year', 'status', 'whole-school', 'branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher'];
+    const rank = (g: PanelGroup) => (ORDER.includes(g.id) ? ORDER.indexOf(g.id) : ORDER.length);
     const ordered = groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
+    const anyChosen = groups.some((g) => g.id !== 'year' && g.items.some((i) => i.active));
+    const clearAll = () => {
+        const year = new URLSearchParams(window.location.search).get('academic_year_id');
+        visitWith(window.location.pathname, (year ? { academic_year_id: year } : {}) as never);
+    };
     const list: PanelGroup[] =
         groups.length > 0
             ? ordered
@@ -604,11 +764,23 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
             <PanelHead panel="calendar" calendarTitle={p.title} />
             {shown ? (
                 <div className="sis-grading-panel">
+                    {anyChosen ? (
+                        // «إلغاء التصفية» (owner's request, 2026-12-05): every group back to «الكل» at once; the year stays.
+                        <button type="button" className="sis-grading-panel__reset" onClick={clearAll}>
+                            <FilterX className="size-4" aria-hidden />
+                            {p.clearAll}
+                        </button>
+                    ) : null}
                     {list.map((g) => (
-                        <section key={g.id} className="sis-grading-panel__group" data-tone={g.tone} aria-label={g.title}>
+                        <section key={g.id} className={`sis-grading-panel__group${g.single ? ' is-single' : ''}`} data-tone={g.tone} data-group={g.id} aria-label={g.title}>
                             <header className="sis-grading-panel__head">
                                 <g.icon className={`sis-att-tone sis-att-tone--${g.tone} size-4 shrink-0`} aria-hidden />
                                 <span className="sis-grading-panel__title">{g.title}</span>
+                                {g.count ? (
+                                    <span className="sis-grading-panel__count" dir="ltr" title={p.chosen}>
+                                        {g.count}
+                                    </span>
+                                ) : null}
                                 {g.onClear ? (
                                     <button type="button" className="sis-grading-panel__clear" onClick={g.onClear}>
                                         {p.all}
@@ -627,6 +799,7 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
                                         onClick={item.onSelect}
                                     >
                                         {(item.level ?? 0) > 0 ? <span className="sis-grading-chip__branch" aria-hidden /> : null}
+                                        {item.heading ? null : <span className="sis-grading-chip__box" aria-hidden />}
                                         <span className="sis-grading-chip__label">{item.label}</span>
                                         {item.count !== undefined ? <span className="sis-grading-chip__count" dir="ltr">{item.count}</span> : null}
                                     </button>

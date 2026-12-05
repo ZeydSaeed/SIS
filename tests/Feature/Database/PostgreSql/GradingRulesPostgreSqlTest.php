@@ -465,8 +465,8 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $page = $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
             ->get('/exams/results?academic_year_id='.$p['year'].'&branch_id=999999&class_id='.$p['class']);
         $page->assertOk()->assertInertia(fn ($a) => $a
-            ->where('filters.branch_id', 999999)
-            ->where('filters.class_id', $p['class'])
+            ->where('filters.branch_id', [999999])
+            ->where('filters.class_id', [$p['class']])
             ->where('gradingShell.formatting.settings.rules.0.color', 'red')
             ->has('gradingShell.lookups.classes'));
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])

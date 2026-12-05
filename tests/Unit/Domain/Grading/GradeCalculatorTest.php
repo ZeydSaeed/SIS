@@ -271,4 +271,29 @@ final class GradeCalculatorTest extends TestCase
         $this->expectExceptionObject(GradingException::transitionNotAllowed());
         GradebookWorkflow::next(S::Draft, A::Approved);
     }
+
+    #[Test]
+    public function a_chosen_state_takes_its_step_forward_or_back(): void
+    {
+        // Forward by the usual steps; back before approval by «إرجاع», after it by «إعادة فتح» (to draft, review or approved).
+        $this->assertSame(A::Taken, GradebookWorkflow::route(S::Submitted, S::UnderReview));
+        $this->assertSame(A::Approved, GradebookWorkflow::route(S::UnderReview, S::Approved));
+        $this->assertSame(A::Locked, GradebookWorkflow::route(S::Approved, S::Locked));
+        $this->assertSame(A::Returned, GradebookWorkflow::route(S::Submitted, S::Draft));
+        $this->assertSame(A::Reopened, GradebookWorkflow::route(S::Approved, S::UnderReview));
+        $this->assertSame(A::Reopened, GradebookWorkflow::route(S::Locked, S::Approved));
+        $this->assertSame(S::UnderReview, GradebookWorkflow::next(S::Locked, A::Reopened, S::UnderReview));
+        $this->assertSame(S::Approved, GradebookWorkflow::next(S::Locked, A::Reopened, S::Approved));
+        $this->assertSame(S::Draft, GradebookWorkflow::next(S::Approved, A::Reopened, S::Draft));
+        foreach ([[S::Draft, S::UnderReview], [S::Submitted, S::Locked], [S::Approved, S::Approved], [S::UnderReview, S::Submitted]] as [$from, $to]) {
+            try {
+                GradebookWorkflow::route($from, $to);
+                $this->fail("{$from->name} → {$to->name} must be refused");
+            } catch (GradingException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $this->expectExceptionObject(GradingException::transitionNotAllowed());
+        GradebookWorkflow::next(S::Approved, A::Reopened, S::Approved);
+    }
 }

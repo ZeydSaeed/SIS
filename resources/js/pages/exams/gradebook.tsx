@@ -34,7 +34,7 @@ import {
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
 import { RegisterHeadingSheet, type HeadingTemplate } from '@/components/grading/register-heading';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingAbility, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingAbility, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages, chosenIds, oneId, visitFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -108,7 +108,8 @@ type HistoryEntry = { id: number; item_id: number; item: string; value: string; 
 
 type Props = {
     yearId: number;
-    filters: { section_id: number | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number | null; department_id?: number | null; class_id?: number | null };
+    /** The register is one subject's; each place, the scheme and its periods one or several (null = all). */
+    filters: { section_id: number[] | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; plan_id?: number[] | null; period_id?: number[] | null };
     register?: Register | null;
     registerHeading?: HeadingTemplate | null;
     picker: Picker;
@@ -150,6 +151,8 @@ export default function Gradebook(props: Props) {
 }
 
 function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null, registerHeading = null }: Props) {
+    // A sheet (entry of one period) is one section's: only when exactly one section is chosen.
+    const oneSection = oneId(filters.section_id);
     const g = t().grading;
     const gb = g.gradebook;
     const { showInfo, showError } = usePageError();
@@ -243,7 +246,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         }
         gradingPost('/exams/gradebook/save', {
             academic_year_id: yearId,
-            section_id: filters.section_id,
+            section_id: oneSection,
             subject_id: filters.subject_id,
             item_id: filters.item_id,
             lock_version: sheet.lock_version,
@@ -651,7 +654,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         exportUrl:
             sheet === null
                 ? null
-                : `/exams/gradebook/export?academic_year_id=${yearId}&section_id=${filters.section_id}&subject_id=${filters.subject_id}&item_id=${filters.item_id}`,
+                : `/exams/gradebook/export?academic_year_id=${yearId}&section_id=${oneSection}&subject_id=${filters.subject_id}&item_id=${filters.item_id}`,
     });
 
     const go = (next: Partial<Props['filters']>) => visitWith('/exams/gradebook', { academic_year_id: yearId, ...filters, ...next });
@@ -696,11 +699,11 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     // «التصفية»: the place and the subject, then «المخطط» — all of it or chosen parts (a heading brings what is under it).
     // One entered mark of one section opens its sheet for entry; any other choice shows the preview below.
-    const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: filters.subject_id };
+    const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: filters.subject_id, plan_id: filters.plan_id ?? null, period_id: filters.period_id ?? null };
     const chosen = filters.items ?? [];
     const pickItems = (next: number[]) => {
         const one = next.length === 1 ? register?.tree.find((x) => x.id === next[0]) : undefined;
-        visitWith('/exams/gradebook', { ...placeValues, items: next.length === 0 ? null : next.join(','), item_id: one !== undefined && one.kind === 2 && filters.section_id !== null ? one.id : null });
+        visitFilters('/exams/gradebook', yearId, placeValues, { items: next.length === 0 ? null : next.join(','), item_id: one !== undefined && one.kind === 2 && oneSection !== null ? one.id : null });
     };
     const schemeGroup: PanelGroup[] = register === null || register.tree.length === 0 ? [] : [{
         id: 'scheme',
@@ -719,7 +722,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             onSelect: () => pickItems(chosen.includes(x.id) ? chosen.filter((c) => c !== x.id) : [...chosen, x.id]),
         })),
     }];
-    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject']), ...schemeGroup];
+    // The subject is one (the register is one subject's scheme); everything else one or several.
+    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period'], ['subject']), ...schemeGroup];
     // A light tint per block of columns: each heading's columns share one, each column outside a heading has its own.
     const tintOf: Record<number, string> = {};
     if (register !== null) {
@@ -740,8 +744,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'name', header: g.common.student, kind: 'name', className: 'sis-grading-tint sis-grading-tint--name sis-grading-block-start', cell: (row) => row.name },
         { id: 'code', header: gb.studentCode, kind: 'num', className: 'sis-grading-tint sis-grading-tint--code sis-grading-block-start', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
         // The section only when the heading does not already name it: the letter once the class is above, else the class too.
-        ...(filters.section_id === null && !register.heading.single_section
-            ? [{ id: 'section', header: g.common.section, kind: 'text' as const, className: 'sis-grading-tint sis-grading-tint--section', cell: (row: Register['rows'][number]) => (register.heading.class !== null ? row.section_letter : row.section) }]
+        ...(oneSection === null && !register.heading.single_section
+            ? [{ id: 'section', header: g.common.section, kind: 'text' as const, className: 'sis-grading-tint sis-grading-tint--section', cell: (row: Register['rows'][number]) => (chosenIds(filters.class_id).length === 1 ? row.section_letter : row.section) }]
             : []),
         ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
             id: `item-${c.id}`,
@@ -802,7 +806,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                 headShown || headEditing ? (
                     <RegisterHeadingSheet
                         template={registerHeading}
-                        values={headingValues(register.heading, filters.section_id !== null)}
+                        values={headingValues(register.heading, chosenIds(filters.section_id).length > 0)}
                         editing={headEditing}
                         onCancel={() => setHeadEditing(false)}
                         onSave={(template) => gradingPost('/exams/gradebook/heading', { academic_year_id: yearId, template }, { onSuccess: () => setHeadEditing(false) })}

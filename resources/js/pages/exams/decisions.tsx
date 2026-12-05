@@ -10,7 +10,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages, chosenIds, toggleId, visitFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
@@ -45,7 +45,7 @@ type Lookups = {
     departments: Array<{ id: number; name: string }>;
 };
 type Student = { enrollment_id: number; name: string; code: string | null; class_name: string; section_name: string };
-type Props = { yearId: number; kind: 'adjustments' | 'exemptions'; filters: { status: number | null }; rows: Decision[]; lookups: Lookups; students: Student[] };
+type Props = { yearId: number; kind: 'adjustments' | 'exemptions'; filters: { status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; subject_id?: number[] | null; plan_id?: number[] | null }; rows: Decision[]; lookups: Lookups; students: Student[] };
 
 const blank = { enrollment_id: '', subject_id: '', adjustment_type: '1', amount: '', reason: '', reference: '', authority: '', method: '1', score: '', department_id: '', class_id: '', section_id: '' };
 
@@ -66,6 +66,7 @@ export default function GradingDecisions(props: Props) {
 }
 
 function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Props) {
+    const statuses = chosenIds(filters.status);
     const g = t().grading;
     const d = g.decisions;
     const exemptions = kind === 'exemptions';
@@ -121,14 +122,14 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
                 id: `grading-${kind}-statuses`,
                 label: g.common.status,
                 commands: [
-                    { id: `grading-${kind}-all`, label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: filters.status === null, onSelect: () => visitWith(`/exams/${kind}`, { academic_year_id: yearId }) },
+                    { id: `grading-${kind}-all`, label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: statuses.length === 0, onSelect: () => visitFilters(`/exams/${kind}`, yearId, filters, { status: null }) },
                     ...[1, 2, 3, 4].map((s) => ({
                         id: `grading-${kind}-status-${s}`,
                         label: g.decisionStatus[s],
                         icon: LayoutGrid,
                         iconTone: (s === 2 ? 'ok' : s === 3 ? 'danger' : s === 1 ? 'amber' : 'steel') as 'ok' | 'danger' | 'amber' | 'steel',
-                        pressed: filters.status === s,
-                        onSelect: () => visitWith(`/exams/${kind}`, { academic_year_id: yearId, status: s }),
+                        pressed: statuses.includes(s),
+                        onSelect: () => visitFilters(`/exams/${kind}`, yearId, filters, { status: toggleId(statuses, s) }),
                     })),
                 ],
             },
@@ -178,7 +179,10 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     };
     const display = (options: Array<{ value: string; label: string }>, value: string) => options.find((o) => o.value === value)?.label ?? '—';
 
-    const panel = [...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class']), statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], filters.status, (v) => visitWith(`/exams/${kind}`, { academic_year_id: yearId, ...filters, status: v }))];
+    const panel = [
+        ...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => visitFilters(`/exams/${kind}`, yearId, filters, { status: v })),
+    ];
     return (
         <GradingPage title={title} current={kind} panel={panel}>
             <AttendanceTable caption={title} storageKey={`grading-${kind}`} rows={rows} rowKey={(row) => row.id} columns={columns} emptyText={d.empty} selection={selection} onOpen={(row) => viewer.open([row])} />

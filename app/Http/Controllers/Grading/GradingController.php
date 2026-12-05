@@ -57,6 +57,20 @@ abstract class GradingController extends Controller
         abort_unless($this->queries->abilities($this->userId($request), $this->schoolId())[GradingAbility::View->value] ?? false, 403);
     }
 
+    /**
+     * The side panel chooses one value or several (owner's request, 2026-12-05): `1,4,7` (or a single id).
+     *
+     * @return list<int>|null null when nothing is chosen (no filter)
+     */
+    protected static function idList(Request $request, string $key): ?array
+    {
+        $raw = $request->query($key);
+        $parts = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $ids = array_values(array_unique(array_filter(array_map(static fn ($v): int => is_numeric($v) ? (int) $v : 0, $parts), static fn (int $v): bool => $v > 0)));
+
+        return $ids === [] ? null : array_slice($ids, 0, 200);
+    }
+
     protected static function optionalInt(Request $request, string $key): ?int
     {
         $value = $request->query($key);

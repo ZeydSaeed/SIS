@@ -83,6 +83,28 @@ final class GradingActionController extends GradingController
         return back()->with('success', 'grading.flash.'.$action);
     }
 
+    /** «تطبيق الإجراء» on the review list: the step on every chosen sheet; the refused ones are counted, not hidden. */
+    public function applySheets(\App\Http\Requests\Grading\ApplySheetActionRequest $request, \App\Application\Grading\Commands\ApplySheetActionHandler $handler, SecurityAuditLoggerInterface $audit): RedirectResponse
+    {
+        $target = (int) $request->validated('target');
+        $action = 'to_'.$target;
+        $out = $handler->handle(new \App\Application\Grading\Commands\ApplySheetActionCommand(
+            schoolId: $this->schoolId(),
+            sheetIds: array_map('intval', (array) $request->validated('sheet_ids')),
+            target: $target,
+            note: $request->validated('note'),
+            actorUserId: $this->userId($request),
+            idempotencyKey: (string) $request->header('X-Idempotency-Key'),
+        ))->data;
+        $audit->record(SecurityEventType::GradeDataAccess, 'grading.web.bulk_'.$action, 'allowed', $request->user(), 'gradebook_sheets:'.count($out['done']),
+            ['done' => count($out['done']), 'refused' => count($out['refused'])]);
+        $query = 'done='.count($out['done']).'&refused='.count($out['refused']);
+
+        return $out['refused'] === []
+            ? back()->with('success', 'grading.flash.applied?'.$query)
+            : back()->with('error', 'grading.flash.applied_partly?'.$query);
+    }
+
     public function correct(CorrectMarkRequest $request, int $sheet, CorrectGradebookMarkHandler $handler, SecurityAuditLoggerInterface $audit): RedirectResponse
     {
         $out = $handler->handle(new CorrectGradebookMarkCommand(
@@ -221,11 +243,12 @@ final class GradingActionController extends GradingController
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $rows = $this->queries->reads()->results($this->schoolId(), $yearId, [
-            'section_id' => self::optionalInt($request, 'section_id'),
-            'subject_id' => self::optionalInt($request, 'subject_id'),
-            'status' => self::optionalInt($request, 'status'),
-        ]);
+        // The same filters as the page (each one value or several).
+        $filters = [];
+        foreach (['branch_id', 'department_id', 'class_id', 'section_id', 'subject_id', 'status', 'plan_id'] as $key) {
+            $filters[$key] = self::idList($request, $key);
+        }
+        $rows = $this->queries->reads()->results($this->schoolId(), $yearId, $filters);
         $status = [1 => 'ناجح', 2 => 'راسب', 3 => 'معفى', 4 => 'غير مكتمل', 5 => 'غائب'];
 
         return self::csv('results.csv', ['الطالب', 'الرقم', 'الصف', 'الشعبة', 'المادة', 'الدرجة', 'القرارات', 'النهائية', 'من', 'النجاح', 'الحالة'],

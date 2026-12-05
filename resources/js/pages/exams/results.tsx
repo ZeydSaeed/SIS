@@ -11,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -51,7 +51,8 @@ type Detail = Result & { trace: { nodes: TraceNode[] }; fingerprint: string; run
 type Lookups = { sections: Array<{ id: number; name: string; class_name: string }>; subjects: Array<{ id: number; name: string }> };
 type Props = {
     yearId: number;
-    filters: { section_id: number | null; subject_id: number | null; status: number | null };
+    /** Each side-panel filter: the chosen ids (one or several), or null for all. */
+    filters: { section_id: number[] | null; subject_id: number[] | null; status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; plan_id?: number[] | null };
     results: Result[];
     preview: { rows: PreviewRow[]; counts: Record<string, number>; not_final: number } | null;
     previewError: string | null;
@@ -76,12 +77,16 @@ export default function GradingResults(props: Props) {
     );
 }
 
-function ResultsContent({ yearId, filters, results, preview, previewError, detail, lookups, yearCalculation }: Props) {
+function ResultsContent({ yearId, filters, results, preview, previewError, detail, yearCalculation }: Props) {
     const g = t().grading;
     const r = g.results;
     const canCalculate = useGradingAbility('calculate');
-    const scoped = filters.section_id !== null && filters.subject_id !== null;
-    const go = (next: Record<string, unknown>) => visitWith('/exams/results', { academic_year_id: yearId, ...filters, ...next });
+    // A preview / commit is one section's subject: only when exactly one of each is chosen.
+    const oneSection = oneId(filters.section_id);
+    const oneSubject = oneId(filters.subject_id);
+    const scoped = oneSection !== null && oneSubject !== null;
+    const statuses = chosenIds(filters.status);
+    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, filters, next);
     const selection = useAttendanceSelection(results, (row) => row.id, 'grading-results');
 
     const columns: AttendanceColumn<Result>[] = [
@@ -161,7 +166,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
                         iconTone: 'ok',
                         disabled: !scoped || !canCalculate,
                         title: r.commitTitle,
-                        onSelect: () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: filters.section_id, subject_id: filters.subject_id }),
+                        onSelect: () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }),
                     },
                 ],
             },
@@ -169,15 +174,15 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
                 id: 'grading-results-statuses',
                 label: g.common.status,
                 commands: [
-                    { id: 'grading-results-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: filters.status === null, count: results.length, onSelect: () => go({ status: null }) },
+                    { id: 'grading-results-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: statuses.length === 0, count: results.length, onSelect: () => go({ status: null }) },
                     ...[1, 2, 3, 4, 5].map((s) => ({
                         id: `grading-results-status-${s}`,
                         label: g.resultStatus[s],
                         icon: LayoutGrid,
                         iconTone: (s === 1 ? 'ok' : s === 2 || s === 5 ? 'danger' : 'amber') as 'ok' | 'danger' | 'amber',
-                        pressed: filters.status === s,
+                        pressed: statuses.includes(s),
                         count: counts[s],
-                        onSelect: () => go({ status: s }),
+                        onSelect: () => go({ status: toggleId(statuses, s) }),
                     })),
                 ],
             },
@@ -185,32 +190,11 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [selection.targets, filters, results, canCalculate],
     );
-    const exportUrl = `/exams/results/export?academic_year_id=${yearId}${filters.section_id ? `&section_id=${filters.section_id}` : ''}${filters.subject_id ? `&subject_id=${filters.subject_id}` : ''}${filters.status ? `&status=${filters.status}` : ''}`;
+    const exportUrl = `/exams/results/export?academic_year_id=${yearId}${filtersQuery(filters)}`;
     useGradingRibbon('results', { edit, exportUrl });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/results', { academic_year_id: year }));
-    useAttendanceHomeFilters(
-        [
-            yearSpec,
-            {
-                key: 'section',
-                type: 'single',
-                label: g.common.section,
-                value: filters.section_id === null ? '' : String(filters.section_id),
-                options: lookups.sections.map((s) => ({ value: String(s.id), label: `${s.class_name} — ${s.name}` })),
-                onChange: (v: string) => go({ section_id: v === '' ? null : Number(v) }),
-            },
-            {
-                key: 'subject',
-                type: 'single',
-                label: g.common.subject,
-                value: filters.subject_id === null ? '' : String(filters.subject_id),
-                options: lookups.subjects.map((s) => ({ value: String(s.id), label: s.name })),
-                onChange: (v: string) => go({ subject_id: v === '' ? null : Number(v) }),
-            },
-        ],
-        filters.section_id !== null || filters.subject_id !== null ? () => go({ section_id: null, subject_id: null }) : null,
-        [yearId, filters, lookups, yearSpec.options.length],
-    );
+    // The place, subject and scheme are chosen in the side panel («التصفية»), several at a time.
+    useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
     const yearText = (template: string) =>
         template
             .replace(':sections', String(yearCalculation?.sections ?? 0))
@@ -232,7 +216,10 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         r.title,
     );
 
-    const panel = [...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']), statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v }))];
+    const panel = [
+        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v })),
+    ];
     return (
         <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel}>
             <AttendanceTable
@@ -255,7 +242,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
                     confirmLabel={canCalculate ? r.commit : undefined}
                     onConfirm={
                         canCalculate
-                            ? () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: filters.section_id, subject_id: filters.subject_id }, { onSuccess: () => router.visit(window.location.pathname + `?academic_year_id=${yearId}&section_id=${filters.section_id}&subject_id=${filters.subject_id}`) })
+                            ? () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }, { onSuccess: () => router.visit(window.location.pathname + `?academic_year_id=${yearId}&section_id=${oneSection}&subject_id=${oneSubject}`) })
                             : undefined
                     }
                     sections={[

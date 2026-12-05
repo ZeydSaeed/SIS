@@ -182,7 +182,7 @@ final class GradebookService
      *
      * @return array<string, mixed>
      */
-    public function transition(GradebookContext $ctx, SheetRecord $sheet, SheetAction $action, ?string $note, ?int $lockVersion, int $actorUserId): array
+    public function transition(GradebookContext $ctx, SheetRecord $sheet, SheetAction $action, ?string $note, ?int $lockVersion, int $actorUserId, ?GradebookSheetStatus $target = null): array
     {
         $note = $note === null ? null : trim($note);
         if ($action->needsNote() && ($note === null || $note === '')) {
@@ -192,7 +192,7 @@ final class GradebookService
             throw GradingException::staleSheet();
         }
         $this->assertMayTransition($ctx, $action, $actorUserId);
-        $to = GradebookWorkflow::next($sheet->status, $action);
+        $to = GradebookWorkflow::next($sheet->status, $action, $target);
 
         $affected = 0;
         if ($action === SheetAction::Submitted) {

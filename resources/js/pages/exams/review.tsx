@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { FolderOpen, LayoutGrid } from 'lucide-react';
-import { useMemo } from 'react';
+import { CheckCheck, FolderOpen, LayoutGrid, Lock, LockOpen, SearchCheck, Undo2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
     selectionGroup,
@@ -11,7 +11,9 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, STATUS_TONE, useGradingRibbon, statusGroup, usePlaceFilters } from '@/components/grading/grading-chrome';
+import { chosenIds, GradingPage, GradingWindow, gradingPost, STATUS_TONE, toggleId, useGradingRibbon, statusGroup, usePlaceFilters, visitFilters } from '@/components/grading/grading-chrome';
+import { RegistryTextField } from '@/components/organization/registry-sheet';
+import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -36,8 +38,24 @@ type SheetRow = {
     updated_at: string;
     last_note: string | null;
 };
+/**
+ * «الإجراءات» of the review (owner's request, 2026-12-05): each button sets a state on the selected sheets at once —
+ * forward (دققت ← مُرسل، معتمد ← مُرسل / قيد المراجعة، مقفل ← معتمد) or back with a reason (معتمد ← مقفل،
+ * دققت ← معتمد / مقفل، إعادة إرسال: مُرسل / قيد المراجعة ← مسودة، غير معتمد: معتمد / مقفل ← مسودة).
+ * `forward` / `back` are the states each button takes a sheet from (the server checks every sheet again).
+ */
+const REVIEW_ACTIONS = [
+    { action: 'take', target: 3, forward: [2], back: [4, 5] },
+    { action: 'approve', target: 4, forward: [2, 3], back: [5] },
+    { action: 'lock', target: 5, forward: [4], back: [] },
+    { action: 'return', target: 1, forward: [], back: [2, 3] },
+    { action: 'reopen', target: 1, forward: [], back: [4, 5] },
+] as const;
+type ReviewAction = (typeof REVIEW_ACTIONS)[number]['action'];
 type Lookups = { sections: Array<{ id: number; name: string; class_name: string }>; subjects: Array<{ id: number; name: string }> };
-type Props = { yearId: number; filters: { status: number | null; section_id: number | null; subject_id: number | null }; sheets: SheetRow[]; lookups: Lookups };
+/** Each side-panel filter: the chosen ids (one or several), or null for all. */
+type Ids = number[] | null;
+type Props = { yearId: number; filters: { status: Ids; section_id: Ids; subject_id: Ids; branch_id?: Ids; department_id?: Ids; class_id?: Ids; plan_id?: Ids; period_id?: Ids; teacher_id?: Ids }; sheets: SheetRow[]; lookups: Lookups };
 
 /** «المراجعة والاعتماد» — every gradebook sheet of the year by status; open one to review, approve or return it. */
 export default function GradingReview(props: Props) {
@@ -53,7 +71,7 @@ export default function GradingReview(props: Props) {
     );
 }
 
-function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
+function ReviewContent({ yearId, filters, sheets }: Props) {
     const g = t().grading;
     const open = (row: SheetRow) =>
         router.visit(`/exams/gradebook?academic_year_id=${row.academic_year_id}&section_id=${row.section_id}&subject_id=${row.subject_id}&item_id=${row.item_id}`);
@@ -70,6 +88,34 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
         { id: 'note', header: g.common.note, kind: 'text', cell: (row) => row.last_note ?? '—' },
     ];
     const viewer = useRowViewer(columns, (row) => `${row.subject_name} — ${row.item_title}`);
+    const { showInfo } = usePageError();
+    const rv = g.review;
+    // A click sets the state on every selected sheet it fits; going back asks for the reason first.
+    const [asking, setAsking] = useState<ReviewAction | null>(null);
+    const [note, setNote] = useState('');
+    const spec = (a: ReviewAction) => REVIEW_ACTIONS.find((x) => x.action === a)!;
+    const fits = (a: ReviewAction) => selection.targets.filter((row) => ([...spec(a).forward, ...spec(a).back] as number[]).includes(row.status));
+    const goesBack = (a: ReviewAction) => selection.targets.some((row) => (spec(a).back as readonly number[]).includes(row.status));
+    const apply = (a: ReviewAction, reason: string | null) => {
+        const ids = fits(a).map((row) => row.id);
+        if (ids.length === 0) {
+            showInfo(selection.targets.length === 0 ? rv.pickSheets : rv.noneFits);
+
+            return;
+        }
+        if (goesBack(a) && reason === null) {
+            setNote('');
+            setAsking(a);
+
+            return;
+        }
+        gradingPost('/exams/review/apply', { academic_year_id: yearId, target: spec(a).target, sheet_ids: ids, note: reason }, { onSuccess: () => {
+            setAsking(null);
+            selection.clear();
+        } });
+    };
+    const actionIcons = { take: SearchCheck, approve: CheckCheck, return: Undo2, lock: Lock, reopen: LockOpen } as const;
+    const actionTones = { take: 'amber', approve: 'ok', return: 'warning', lock: 'steel', reopen: 'rose' } as const;
     const counts = useMemo(() => {
         const out: Record<number, number> = {};
         sheets.forEach((row) => {
@@ -79,7 +125,8 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
         return out;
     }, [sheets]);
 
-    const go = (next: Partial<Props['filters']>) => visitWith('/exams/review', { academic_year_id: yearId, ...filters, ...next });
+    const go = (next: Partial<Props['filters']>) => visitFilters('/exams/review', yearId, filters, next);
+    const statuses = chosenIds(filters.status);
     const edit = useMemo(
         (): PageRibbonGroup[] => [
             selectionGroup('grading-review-selection', selection.targets, viewer.open, null, {
@@ -96,18 +143,32 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
                 ],
             }),
             {
+                id: 'grading-review-actions',
+                label: rv.actions,
+                commands: REVIEW_ACTIONS.map(({ action: a }) => ({
+                    id: `grading-review-action-${a}`,
+                    label: rv.action[a],
+                    icon: actionIcons[a],
+                    iconTone: actionTones[a],
+                    disabled: fits(a).length === 0,
+                    count: fits(a).length || undefined,
+                    title: rv.actionHelp[a],
+                    onSelect: () => apply(a, null),
+                })),
+            },
+            {
                 id: 'grading-review-statuses',
                 label: g.common.status,
                 commands: [
-                    { id: 'grading-review-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: filters.status === null, count: sheets.length, onSelect: () => go({ status: null }) },
+                    { id: 'grading-review-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: statuses.length === 0, count: sheets.length, onSelect: () => go({ status: null }) },
                     ...[1, 2, 3, 4, 5].map((s) => ({
                         id: `grading-review-status-${s}`,
                         label: g.sheetStatus[s],
                         icon: LayoutGrid,
                         iconTone: (s === 4 ? 'ok' : s === 1 ? 'amber' : s === 5 ? 'steel' : 'education') as 'ok' | 'amber' | 'steel' | 'education',
-                        pressed: filters.status === s,
+                        pressed: statuses.includes(s),
                         count: counts[s],
-                        onSelect: () => go({ status: s }),
+                        onSelect: () => go({ status: toggleId(statuses, s) }),
                     })),
                 ],
             },
@@ -117,31 +178,13 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
     );
     useGradingRibbon('review', { edit });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/review', { academic_year_id: year }));
-    useAttendanceHomeFilters(
-        [
-            yearSpec,
-            {
-                key: 'section',
-                type: 'single',
-                label: g.common.section,
-                value: filters.section_id === null ? '' : String(filters.section_id),
-                options: lookups.sections.map((s) => ({ value: String(s.id), label: `${s.class_name} — ${s.name}` })),
-                onChange: (v: string) => go({ section_id: v === '' ? null : Number(v) }),
-            },
-            {
-                key: 'subject',
-                type: 'single',
-                label: g.common.subject,
-                value: filters.subject_id === null ? '' : String(filters.subject_id),
-                options: lookups.subjects.map((s) => ({ value: String(s.id), label: s.name })),
-                onChange: (v: string) => go({ subject_id: v === '' ? null : Number(v) }),
-            },
-        ],
-        filters.section_id !== null || filters.subject_id !== null ? () => go({ section_id: null, subject_id: null }) : null,
-        [yearId, filters, lookups, yearSpec.options.length],
-    );
+    // The place, subject, scheme, period and teacher are chosen in the side panel («التصفية»), several at a time.
+    useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
 
-    const panel = [...usePlaceFilters('/exams/review', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']), statusGroup(g.common.status, g.sheetStatus, [1, 2, 3, 4, 5], filters.status, (v) => go({ status: v }))];
+    const panel = [
+        ...usePlaceFilters('/exams/review', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher']),
+        statusGroup(g.common.status, g.sheetStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v })),
+    ];
     return (
         <GradingPage title={g.review.title} current="review" panel={panel}>
             <AttendanceTable
@@ -155,6 +198,16 @@ function ReviewContent({ yearId, filters, sheets, lookups }: Props) {
                 onOpen={open}
             />
             {viewer.element}
+            {asking !== null ? (
+                <GradingWindow
+                    title={`${rv.action[asking]} — ${fits(asking).length}`}
+                    confirmLabel={rv.action[asking]}
+                    confirmDisabled={note.trim() === ''}
+                    onConfirm={() => apply(asking, note.trim())}
+                    onClose={() => setAsking(null)}
+                    sections={[{ id: 'review-apply-note', title: rv.reason, content: <RegistryTextField label={rv.reason} editing value={note} onChange={setNote} required /> }]}
+                />
+            ) : null}
         </GradingPage>
     );
 }

@@ -126,10 +126,13 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/assignments?academic_year_id='.$s['year'].$q);
 
         $get('')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1));
-        $get('&branch_id='.$s['branch'].'&subject_id='.$s['subject'].'&part=3&role=1&status=1')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1)->where('filters.part', '3'));
+        $get('&branch_id='.$s['branch'].'&subject_id='.$s['subject'].'&part=3&role=1&status=1')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1)->where('filters.part', ['3']));
         foreach (['&part=whole', '&part=1', '&role=2', '&status=2', '&class_id=999999', '&branch_id=999999'] as $q) {
             $get($q)->assertOk()->assertInertia(fn ($a) => $a->has('rows', 0));
         }
+        // Several values of one filter (owner's request, 2026-12-05): any of them matches.
+        $get('&part=whole,3&role=1,2&status=1,2&branch_id=999999,'.$s['branch'])->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1)->where('filters.role', [1, 2]));
+        $get('&part=whole,1')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 0));
     }
 
     #[Test]
@@ -165,6 +168,29 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('register.history', fn ($h) => collect($h)->contains(fn ($e) => $e['item_id'] === $s['theory'] && (float) $e['value'] === 15.0 && $e['current'] === true && $e['actor'] !== null)));
         // A student outside the listed place gets no history (same access as the table).
         $get('&section_id='.$s['section'].'&history=999999')->assertOk()->assertInertia(fn ($a) => $a->where('register.history', null));
+    }
+
+    #[Test]
+    public function review_filters_by_scheme_period_teacher_and_several_values(): void
+    {
+        $s = $this->scene();
+        $manager = $this->user('GradesManager', $s['school']);
+        $this->actingAs($manager);
+        $this->save($s, [['enrollment_id' => $s['students'][0], 'item_id' => $s['theory'], 'value' => '15']], 'rev-save')->assertSessionHas('success');
+        $teacherUser = $this->practicalTeacher($s);
+        $teacherId = (int) DB::table(SchemaHelper::qualified('teachers', 'teachers'))->where('user_id', $teacherUser->id)->value('id');
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/review?academic_year_id='.$s['year'].$q);
+
+        $get('')->assertOk()->assertInertia(fn ($a) => $a->has('sheets', 1)
+            ->where('gradingShell.lookups.plans', fn ($p) => collect($p)->contains('id', $s['plan']))
+            ->where('gradingShell.lookups.periods', fn ($p) => collect($p)->contains('id', $s['month']))
+            ->where('gradingShell.lookups.teachers', fn ($t) => collect($t)->contains('id', $teacherId)));
+        foreach (['&plan_id='.$s['plan'], '&period_id='.$s['month'], '&teacher_id='.$teacherId, '&teacher_id=999999,'.$teacherId, '&section_id=999999,'.$s['section'], '&status=1,2,3'] as $q) {
+            $get($q)->assertOk()->assertInertia(fn ($a) => $a->has('sheets', 1));
+        }
+        foreach (['&plan_id=999999', '&period_id=999999', '&teacher_id=999999', '&section_id=999999', '&status=4,5'] as $q) {
+            $get($q)->assertOk()->assertInertia(fn ($a) => $a->has('sheets', 0));
+        }
     }
 
     #[Test]
@@ -259,6 +285,54 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
                 ->where('sheet.rows.0.cells.'.$s['practical'].'.editable', true)
                 ->where('sheet.rows.0.cells.'.$s['theory'].'.editable', false)
                 ->where('sheet.stats.students', 3));
+    }
+
+    #[Test]
+    public function review_applies_one_action_to_the_chosen_sheets_and_counts_the_refused(): void
+    {
+        $s = $this->scene();
+        $teacher = $this->practicalTeacher($s);
+        $manager = $this->user('GradesManager', $s['school']);
+        $rows = [];
+        foreach ($s['students'] as $e) {
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['theory'], 'value' => '12'];
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['practical'], 'value' => '50'];
+        }
+        $this->save($s, $rows, 'bulk-save', $manager)->assertSessionHas('success');
+        $this->step($s, $teacher, 'submit', 'bulk-submit')->assertSessionHas('success', 'grading.flash.submit');
+        $sheet = $this->sheetId($s);
+        $status = fn (): int => (int) DB::table(SchemaHelper::qualified('grading', 'gradebook_sheets'))->where('id', $sheet)->value('status');
+        // The review list sets a state (owner's request, 2026-12-05): 1 مسودة، 3 قيد المراجعة، 4 معتمد، 5 مقفل.
+        $set = fn (User $as, int $target, array $ids, string $key, ?string $note = null) => $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->from('/exams/review')
+            ->post('/exams/review/apply', ['academic_year_id' => $s['year'], 'target' => $target, 'sheet_ids' => $ids, 'note' => $note], ['X-Idempotency-Key' => $key]);
+        $ok = 'grading.flash.applied?done=1&refused=0';
+        $refused = 'grading.flash.applied_partly?done=0&refused=1';
+
+        // A teacher may not approve; «مُرسل» is not a state to set; locking a sent sheet is refused.
+        $set($teacher, 4, [$sheet], 'b-t')->assertSessionHas('error', $refused);
+        $set($manager, 2, [$sheet], 'b-2')->assertSessionHasErrors('target');
+        $set($manager, 5, [$sheet], 'b-l')->assertSessionHas('error', $refused);
+        // Back to the teacher needs a reason.
+        $set($manager, 1, [$sheet], 'b-r')->assertSessionHas('error', $refused);
+        $this->assertSame(2, $status());
+        // دققت → معتمد (an unknown sheet among the chosen is counted as refused) → مقفل.
+        $set($manager, 3, [$sheet], 'b-3')->assertSessionHas('success', $ok);
+        $this->assertSame(3, $status());
+        $set($manager, 4, [$sheet, 999999], 'b-4')->assertSessionHas('error', 'grading.flash.applied_partly?done=1&refused=1');
+        $this->assertSame(4, $status());
+        $set($manager, 5, [$sheet], 'b-5')->assertSessionHas('success', $ok);
+        $this->assertSame(5, $status());
+        // Back from مقفل to معتمد, then from معتمد to قيد المراجعة, then to مسودة — each with its reason.
+        $set($manager, 4, [$sheet], 'b-54')->assertSessionHas('error', $refused);
+        $set($manager, 4, [$sheet], 'b-54r', 'فك القفل')->assertSessionHas('success', $ok);
+        $this->assertSame(4, $status());
+        $set($manager, 3, [$sheet], 'b-43', 'إعادة تدقيق')->assertSessionHas('success', $ok);
+        $this->assertSame(3, $status());
+        $set($manager, 4, [$sheet], 'b-34')->assertSessionHas('success', $ok);
+        $set($manager, 1, [$sheet], 'b-41', 'تصحيح درجة')->assertSessionHas('success', $ok);
+        $this->assertSame(1, $status());
+        // A draft goes to review only once its teacher sends it.
+        $set($manager, 3, [$sheet], 'b-again')->assertSessionHas('error', $refused);
     }
 
     #[Test]

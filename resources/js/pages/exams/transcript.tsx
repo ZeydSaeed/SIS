@@ -11,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, RESULT_TONE, useGradingRibbon, usePlaceFilters, FormattedMark, useGradingMessages } from '@/components/grading/grading-chrome';
+import { GradingPage, RESULT_TONE, useGradingRibbon, usePlaceFilters, FormattedMark, useGradingMessages, visitFilters } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -23,7 +23,7 @@ type Transcript = {
     student: { full_name: string; student_code: string | null; class_name: string; section_name: string; branch_name: string | null; department_name: string | null; year_name: string | null } | null;
     results: Result[];
 };
-type Props = { yearId: number; filters: { enrollment_id: number | null; q: string }; students: Student[]; transcript: Transcript | null };
+type Props = { yearId: number; filters: { enrollment_id: number | null; q: string; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; plan_id?: number[] | null }; students: Student[]; transcript: Transcript | null };
 
 /** «كشف الطالب» — one student's recorded subject results of the year (from grading.subject_results only). */
 export default function GradingTranscript(props: Props) {
@@ -42,7 +42,7 @@ export default function GradingTranscript(props: Props) {
 function TranscriptContent({ yearId, filters, students, transcript }: Props) {
     const g = t().grading;
     const tr = g.transcript;
-    const open = (row: Student) => visitWith('/exams/transcript', { academic_year_id: yearId, q: filters.q, enrollment_id: row.enrollment_id });
+    const open = (row: Student) => visitFilters('/exams/transcript', yearId, filters, { enrollment_id: row.enrollment_id });
     const selection = useAttendanceSelection(students, (row) => row.enrollment_id, 'grading-transcript');
     const studentColumns: AttendanceColumn<Student>[] = [
         { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
@@ -78,7 +78,7 @@ function TranscriptContent({ yearId, filters, students, transcript }: Props) {
         [selection.targets, transcript],
     );
     useGradingRibbon('transcript', { edit });
-    useAttendanceSearch(filters.q, tr.search, (q) => visitWith('/exams/transcript', { academic_year_id: yearId, q }));
+    useAttendanceSearch(filters.q, tr.search, (q) => visitFilters('/exams/transcript', yearId, filters, { q, enrollment_id: null }));
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/transcript', { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
     useGradingMessages(
@@ -95,7 +95,7 @@ function TranscriptContent({ yearId, filters, students, transcript }: Props) {
         ? `${s.full_name}${s.student_code ? ` (${s.student_code})` : ''} — ${s.class_name} ${s.section_name}${s.department_name ? ` · ${s.department_name}` : ''}${s.branch_name ? ` · ${s.branch_name}` : ''} — ${tr.passed}: ${passed} · ${tr.failed}: ${failed}${average ? ` · ${tr.average}: ${average}%` : ''}`
         : tr.title;
 
-    const panel = usePlaceFilters('/exams/transcript', { academic_year_id: yearId, ...filters, enrollment_id: null }, ['branch', 'department', 'class']);
+    const panel = usePlaceFilters('/exams/transcript', { academic_year_id: yearId, ...filters, enrollment_id: null }, ['branch', 'department', 'class', 'section', 'plan']);
     return (
         <GradingPage title={tr.title} current="transcript" panel={panel}>
             {transcript !== null ? (

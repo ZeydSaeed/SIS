@@ -476,6 +476,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/gradebook/export', [\App\Http\Controllers\Grading\GradingActionController::class, 'exportGradebook'])->name('gradebook.export');
         Route::post('/gradebook/save', [\App\Http\Controllers\Grading\GradingActionController::class, 'saveMarks'])->middleware('throttle:120,1')->name('gradebook.save');
         Route::post('/gradebook/sheets/{sheet}/transition', [\App\Http\Controllers\Grading\GradingActionController::class, 'transition'])->whereNumber('sheet')->name('gradebook.transition');
+        Route::post('/review/apply', [\App\Http\Controllers\Grading\GradingActionController::class, 'applySheets'])->middleware('throttle:30,1')->name('review.apply');
         Route::post('/gradebook/sheets/{sheet}/correct', [\App\Http\Controllers\Grading\GradingActionController::class, 'correct'])->whereNumber('sheet')->name('gradebook.correct');
         Route::get('/review', [\App\Http\Controllers\Grading\GradingPageController::class, 'review'])->name('review');
         Route::get('/results', [\App\Http\Controllers\Grading\GradingPageController::class, 'results'])->name('results');

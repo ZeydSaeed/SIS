@@ -15,5 +15,7 @@ final readonly class TransitionGradebookSheetCommand implements Command
         public ?int $lockVersion,
         public int $actorUserId,
         public string $idempotencyKey,
+        /** The state to set (the review list): the step is chosen from the sheet's state; `action` is then ignored. */
+        public ?int $target = null,
     ) {}
 }

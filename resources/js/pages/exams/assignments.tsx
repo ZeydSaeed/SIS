@@ -11,7 +11,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, statusGroup, useGradingRibbon, usePlaceFilters, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, statusGroup, useGradingRibbon, usePlaceFilters, type PanelGroup, useGradingMessages, chosenIds, choiceGroup, visitFilters } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -56,7 +56,8 @@ type TeacherRow = {
     status: number;
     assignments: Assignment[];
 };
-type Filters = { branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_id: number | null; part: string | null; role: number | null; status: number | null };
+/** Each side-panel filter: the chosen values (one or several), or null for all. */
+type Filters = { branch_id: number[] | null; department_id: number[] | null; class_id: number[] | null; section_id: number[] | null; subject_id: number[] | null; part: string[] | null; role: number[] | null; status: number[] | null; plan_id?: number[] | null };
 type Props = { yearId: number; rows: Assignment[]; mineOnly: boolean; filters?: Filters };
 
 /** «تكليفات المعلمين» — who may enter which subject, place and part (read from teachers.teaching_assignments, the one source). */
@@ -149,23 +150,20 @@ function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
     // «التصفية» (owner's request, 2026-12-05): everything at first, then by branch, specialization, class, section,
     // subject, part, role and state — each on the server.
     const f: Record<string, unknown> = { academic_year_id: yearId, ...(filters ?? {}) };
-    const go = (next: Record<string, unknown>) => visitWith('/exams/assignments', { ...f, ...next } as never);
-    const choice = (id: string, title: string, icon: PanelGroup['icon'], tone: string, key: string, options: Array<{ value: string; label: string }>): PanelGroup => {
-        const value = f[key] === null || f[key] === undefined ? null : String(f[key]);
-
-        return {
-            id,
-            title,
-            icon,
-            tone,
-            onClear: value === null ? undefined : () => go({ [key]: null }),
-            items: options.map((o) => ({ key: `${id}-${o.value}`, label: o.label, active: value === o.value, onSelect: () => go({ [key]: value === o.value ? null : o.value }) })),
-        };
+    // Each group a multiple choice (owner's request, 2026-12-05); the part's values are words («whole») or numbers.
+    const go = (next: Record<string, unknown>) => {
+        const all: Record<string, unknown> = { ...(filters ?? {}), ...next };
+        if (Array.isArray(all.part)) {
+            all.part = all.part.length === 0 ? null : all.part.join(',');
+        }
+        visitFilters('/exams/assignments', yearId, all);
     };
+    const parts = (filters?.part ?? []).map(String);
+    const roles = chosenIds(filters?.role).map(String);
     const panel: PanelGroup[] = [
-        ...usePlaceFilters('/exams/assignments', f, ['branch', 'department', 'class', 'section', 'subject']),
-        choice('part', a.part, Layers, 'violet', 'part', [{ value: 'whole', label: a.whole }, ...Object.entries(a.parts).map(([v, label]) => ({ value: v, label }))]),
-        choice('role', a.role, UsersRound, 'teal', 'role', [{ value: '1', label: a.main }, { value: '2', label: a.assistant }]),
+        ...usePlaceFilters('/exams/assignments', f, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        choiceGroup('part', a.part, Layers, 'gold', [{ value: 'whole', label: a.whole }, ...Object.entries(a.parts).map(([v, label]) => ({ value: v, label }))], parts, (v) => go({ part: v })),
+        choiceGroup('role', a.role, UsersRound, 'teal', [{ value: '1', label: a.main }, { value: '2', label: a.assistant }], roles, (v) => go({ role: v.map(Number) })),
         statusGroup(g.common.status, { 1: a.active, 2: a.ended }, [1, 2], filters?.status ?? null, (v) => go({ status: v })),
     ];
 

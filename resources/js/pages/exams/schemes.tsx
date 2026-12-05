@@ -33,7 +33,7 @@ import {
     WindowFact,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages, chosenIds, toggleId, visitFilters } from '@/components/grading/grading-chrome';
 import { evaluationValue, ItemFormWindow, ItemTypesWindow, itemBody, KIND_CHILDREN, TermsWindow, typeName, type FunctionDef, type FunctionParams, type ItemForm, type ItemType, type YearTerm } from '@/components/grading/scheme-tools';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -103,7 +103,8 @@ type Template = { id: number; name: string; description: string | null; version:
 type Term = { id: number; name: string; order: number };
 type Props = {
     yearId: number;
-    filters: { status: number | null; branch_id?: number | null; department_id?: number | null; class_id?: number | null; section_id?: number | null; subject_id?: number | null; whole_school?: boolean };
+    /** Each side-panel filter: the chosen ids (one or several), or null for all. */
+    filters: { status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; subject_id?: number[] | null; plan_id?: number[] | null; period_id?: number[] | null; whole_school?: boolean };
     list: { rows: Scheme[]; counts: Record<string, number>; copy_sources: Array<{ id: number; code: string; name: string }> };
     templates: Template[];
     detail: Detail | null;
@@ -252,6 +253,7 @@ function scopeForm(scopes: Scope[]): ScopeForm {
 }
 
 function SchemesContent({ yearId, filters, list, templates, detail, terms, lookups, itemTypes, functions, templateDetails, yearTerms, year, canEditTerms }: Props) {
+    const schemeStatuses = chosenIds(filters.status);
     const g = t().grading;
     const sc = g.schemes;
     const { showInfo } = usePageError();
@@ -274,9 +276,9 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
 
     const open = (row: { id: number }, edit = false) => {
         setEditMode(edit);
-        visitWith('/exams/schemes', { academic_year_id: yearId, status: filters.status, scheme: row.id });
+        visitFilters('/exams/schemes', yearId, filters, { scheme: row.id });
     };
-    const closeDetail = () => visitWith('/exams/schemes', { academic_year_id: yearId, status: filters.status });
+    const closeDetail = () => visitFilters('/exams/schemes', yearId, filters, { scheme: null });
 
     const startModify = (row: Scheme, scopes: Scope[] = []) => {
         if (row.status === 2) {
@@ -410,9 +412,9 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
                 id: 'grading-schemes-filter',
                 label: g.common.status,
                 commands: [
-                    { id: 'schemes-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', count: list.rows.length, pressed: filters.status === null, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId }) },
-                    { id: 'schemes-active', label: g.schemeStatus[2], icon: Power, iconTone: 'ok', count: counts.active, pressed: filters.status === 2, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, status: 2 }) },
-                    { id: 'schemes-inactive', label: g.schemeStatus[1], icon: PowerOff, iconTone: 'steel', count: counts.inactive, pressed: filters.status === 1, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, status: 1 }) },
+                    { id: 'schemes-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', count: list.rows.length, pressed: schemeStatuses.length === 0, onSelect: () => visitFilters('/exams/schemes', yearId, filters, { status: null }) },
+                    { id: 'schemes-active', label: g.schemeStatus[2], icon: Power, iconTone: 'ok', count: counts.active, pressed: schemeStatuses.includes(2), onSelect: () => visitFilters('/exams/schemes', yearId, filters, { status: toggleId(schemeStatuses, 2) }) },
+                    { id: 'schemes-inactive', label: g.schemeStatus[1], icon: PowerOff, iconTone: 'steel', count: counts.inactive, pressed: schemeStatuses.includes(1), onSelect: () => visitFilters('/exams/schemes', yearId, filters, { status: toggleId(schemeStatuses, 1) }) },
                 ],
             },
         ],
@@ -435,7 +437,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
         ],
     });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/schemes', { academic_year_id: year }));
-    const placePanel = usePlaceFilters('/exams/schemes', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']);
+    const placePanel = usePlaceFilters('/exams/schemes', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']);
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
 
     // ── «القالب» choices: three built-in, then the school's own templates ────────────────────────────────────────
@@ -522,14 +524,14 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
     // a section or a subject (a scheme for the whole school applies to every place).
     const panel = [
         ...placePanel,
-        statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], filters.status, (v) => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, status: v })),
+        statusGroup(g.common.status, { 2: g.schemeStatus[2], 1: g.schemeStatus[1] }, [2, 1], schemeStatuses, (v) => visitFilters('/exams/schemes', yearId, filters, { status: v })),
         {
             id: 'whole-school',
             title: sc.scopeKind,
             icon: Library,
             tone: 'steel',
-            onClear: filters.whole_school ? () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: null }) : undefined,
-            items: [{ key: 'whole-school', label: sc.scopeWhole, active: filters.whole_school === true, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: filters.whole_school ? null : 1 }) }],
+            onClear: filters.whole_school ? () => visitFilters('/exams/schemes', yearId, filters, { whole_school: null }) : undefined,
+            items: [{ key: 'whole-school', label: sc.scopeWhole, active: filters.whole_school === true, onSelect: () => visitFilters('/exams/schemes', yearId, filters, { whole_school: filters.whole_school ? null : 1 }) }],
         },
 
     ];
