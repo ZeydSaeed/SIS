@@ -757,8 +757,9 @@ export function TitleBarRibbon({
     const pageOwnsContentTab =
         tabGroups.length > 0 &&
         (tab === 'lists' || tab === 'tools' || tab === 'reports');
+    // «الملف» takes a page's own groups too (e.g. «نتيجة الطالب»: طباعة النتيجة، تحميل النتيجة), before the static ones.
     const pageGroups =
-        tab === 'home' || tab === 'edit' || tab === 'add' || pageOwnsContentTab
+        tab === 'home' || tab === 'edit' || tab === 'add' || tab === 'file' || pageOwnsContentTab
             ? tabGroups
             : [];
     const staticGroups = pageOwnsContentTab

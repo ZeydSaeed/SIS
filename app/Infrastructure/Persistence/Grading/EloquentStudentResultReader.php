@@ -72,7 +72,8 @@ final class EloquentStudentResultReader implements StudentResultReadPort
                 'r.max_score', 'r.pass_score', 'r.status', 'r.calculated_at',
                 DB::raw("(r.trace->'exemption'->>'id') as exemption_id"),
                 DB::raw("(r.trace->'exemption'->>'method') as exemption_method"),
-                DB::raw("(r.trace->'exemption'->>'score') as exemption_score")])
+                DB::raw("(r.trace->'exemption'->>'score') as exemption_score"),
+                DB::raw("(r.trace->'nodes') as nodes")])
             ->map(static fn (object $r): array => [
                 'subject_id' => (int) $r->subject_id,
                 'subject_name' => (string) $r->subject_name,
@@ -87,10 +88,11 @@ final class EloquentStudentResultReader implements StudentResultReadPort
                 'exemption_method' => is_numeric($r->exemption_method) ? (int) $r->exemption_method : null,
                 'exemption_score' => self::num($r->exemption_score),
                 'calculated_at' => $r->calculated_at === null ? null : (string) $r->calculated_at,
+                'nodes' => self::nodes($r->nodes),
             ])->all();
     }
 
-    public function cohort(int $schoolId, int $academicYearId, int $classId, ?int $branchId): array
+    public function cohort(int $schoolId, int $academicYearId, int $classId, ?int $branchId, bool $withNodes = false): array
     {
         return DB::table(self::t('grading', 'subject_results').' as r')
             ->join(self::t('enrollment', 'enrollments').' as e', 'e.id', '=', 'r.enrollment_id')
@@ -98,14 +100,17 @@ final class EloquentStudentResultReader implements StudentResultReadPort
             ->where('e.school_id', $schoolId)->where('e.academic_year_id', $academicYearId)->where('e.class_id', $classId)
             ->when($branchId !== null, static fn ($q) => $q->where('e.branch_id', $branchId))
             ->where('e.status', self::ACTIVE_ENROLLMENT)->whereNull('e.effective_to')
-            ->get(['r.enrollment_id', 'e.section_id', 'r.subject_id', 'r.final_score', 'r.max_score', 'r.status'])
+            ->get(['r.enrollment_id', 'e.section_id', 'r.subject_id', 'r.final_score', 'r.max_score', 'r.pass_score', 'r.status',
+                ...($withNodes ? [DB::raw("(r.trace->'nodes') as nodes")] : [])])
             ->map(static fn (object $r): array => [
                 'enrollment_id' => (int) $r->enrollment_id,
                 'section_id' => (int) $r->section_id,
                 'subject_id' => (int) $r->subject_id,
                 'final_score' => self::num($r->final_score),
                 'max_score' => (string) self::num($r->max_score),
+                'pass_score' => (string) self::num($r->pass_score),
                 'status' => (int) $r->status,
+                'nodes' => $withNodes ? self::nodes($r->nodes ?? null) : [],
             ])->all();
     }
 
@@ -158,6 +163,14 @@ final class EloquentStudentResultReader implements StudentResultReadPort
                 'reference' => $r->reference === null ? null : (string) $r->reference,
                 'decided_at' => $r->decided_at === null ? null : (string) $r->decided_at,
             ])->all();
+    }
+
+    /** @return list<array<string, mixed>> the trace's nodes (empty when there is no trace) */
+    private static function nodes(mixed $json): array
+    {
+        $nodes = is_string($json) ? json_decode($json, true) : null;
+
+        return is_array($nodes) ? array_values(array_filter($nodes, 'is_array')) : [];
     }
 
     private static function num(mixed $v): ?string

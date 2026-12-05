@@ -19,16 +19,17 @@ interface StudentResultReadPort
     /**
      * The student's current subject results, with the exemption the calculation applied (from the result's trace).
      *
-     * @return list<array{subject_id: int, subject_name: string, plan_name: ?string, raw_score: ?string, adjustment_total: ?string, final_score: ?string, max_score: string, pass_score: string, status: int, exemption_id: ?int, exemption_method: ?int, exemption_score: ?string, calculated_at: ?string}>
+     * @return list<array{subject_id: int, subject_name: string, plan_name: ?string, raw_score: ?string, adjustment_total: ?string, final_score: ?string, max_score: string, pass_score: string, status: int, exemption_id: ?int, exemption_method: ?int, exemption_score: ?string, calculated_at: ?string, nodes: list<array<string, mixed>>}>
      */
     public function results(int $schoolId, int $academicYearId, int $enrollmentId): array;
 
     /**
-     * Current results of the active enrollments of one class (within the branch when given), for ranking.
+     * Current results of the active enrollments of one class (within the branch when given), for ranking; with their
+     * trace nodes when a period is ranked.
      *
-     * @return list<array{enrollment_id: int, section_id: int, subject_id: int, final_score: ?string, max_score: string, status: int}>
+     * @return list<array{enrollment_id: int, section_id: int, subject_id: int, final_score: ?string, max_score: string, pass_score: string, status: int, nodes: list<array<string, mixed>>}>
      */
-    public function cohort(int $schoolId, int $academicYearId, int $classId, ?int $branchId): array;
+    public function cohort(int $schoolId, int $academicYearId, int $classId, ?int $branchId, bool $withNodes = false): array;
 
     /**
      * Active teaching assignments of the given subjects that cover the place (an assignment to the whole class,

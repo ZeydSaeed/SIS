@@ -60,7 +60,7 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
     }
 
     /** @param array<string, mixed> $s */
-    private function addResult(array $s, int $enrollment, int $section, int $subject, ?string $final, int $status, string $adjustment = '0.00', ?array $exemption = null): void
+    private function addResult(array $s, int $enrollment, int $section, int $subject, ?string $final, int $status, string $adjustment = '0.00', ?array $exemption = null, array $nodes = []): void
     {
         $run = (int) DB::table(SchemaHelper::qualified('grading', 'calculation_runs'))->insertGetId([
             'school_id' => $s['school'], 'academic_year_id' => $s['year'], 'plan_id' => $s['plan'], 'subject_id' => $subject, 'section_id' => $section,
@@ -72,7 +72,7 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
             'subject_id' => $subject, 'section_id' => $section, 'raw_score' => $final === null ? null : bcsub($final, $adjustment, 2),
             'adjustment_total' => $adjustment, 'final_score' => $final, 'max_score' => '100.00', 'pass_score' => '50.00', 'status' => $status,
             'is_current' => true, 'input_fingerprint' => hash('sha256', uniqid('', true)),
-            'trace' => json_encode(['nodes' => [], 'exemption' => $exemption]), 'calculated_at' => '2026-12-01 10:00:00',
+            'trace' => json_encode(['nodes' => $nodes, 'exemption' => $exemption]), 'calculated_at' => '2026-12-01 10:00:00',
         ]);
     }
 
@@ -209,6 +209,54 @@ final class StudentResultPagePostgreSqlTest extends PostgreSqlIntegrationTestCas
             ->where('result.summary.section_rank', null)
             ->where('result.student.serial', 1)
             ->where('result.student.section_size', 1));
+    }
+
+    #[Test]
+    public function a_period_shows_its_marks_totals_and_ranks_from_the_results_traces(): void
+    {
+        $s = $this->scene();
+        // A trace as the calculator writes it: the root (the final mark) holds «الفصل الأول» and its month.
+        $trace = fn (string $month, string $term, string $final): array => [
+            ['id' => 2, 'title' => 'الشهر الأول', 'score' => $month, 'max' => '100.00', 'state' => 'ok', 'pass' => null, 'children' => []],
+            ['id' => 1, 'title' => 'الفصل الأول', 'score' => $term, 'max' => '100.00', 'state' => 'ok', 'pass' => null, 'children' => [2]],
+            ['id' => 9, 'title' => 'الدرجة النهائية', 'score' => $final, 'max' => '100.00', 'state' => 'ok', 'pass' => null, 'children' => [1]],
+        ];
+        $this->addResult($s, $s['a'], $s['sectionA'], $s['math'], '70.00', 1, '0.00', null, $trace('40.00', '70.00', '70.00'));
+        $this->addResult($s, $s['a'], $s['sectionA'], $s['physics'], '80.00', 1, '0.00', null, $trace('90.00', '80.00', '80.00'));
+        $this->addResult($s, $s['b'], $s['sectionA'], $s['math'], '60.00', 1, '0.00', null, $trace('95.00', '60.00', '60.00'));
+        $this->addResult($s, $s['b'], $s['sectionA'], $s['physics'], '60.00', 1, '0.00', null, $trace('85.00', '60.00', '60.00'));
+        $viewer = $this->viewer($s['school']);
+        $url = "/exams/transcript/{$s['a']}?academic_year_id={$s['year']}";
+
+        // The root is the final result: it is not offered; the periods come in tree order with their depth.
+        $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])->get($url)->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('result.period', null)
+                ->where('result.periods', [
+                    ['key' => 'الدرجة النهائية › الفصل الأول', 'label' => 'الفصل الأول', 'path' => 'الفصل الأول', 'level' => 0],
+                    ['key' => 'الدرجة النهائية › الفصل الأول › الشهر الأول', 'label' => 'الشهر الأول', 'path' => 'الفصل الأول › الشهر الأول', 'level' => 1],
+                ])
+                ->where('result.subjects.0.mark.score', '70.00')
+                ->where('result.summary.total', '150.00')
+                ->where('result.summary.section_rank', 1));
+
+        // «الشهر الأول»: a failed 40 (pass 50 of 100) and a 90 → total 130, average 65; b (95 + 85) is now first.
+        $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
+            ->get($url.'&period='.rawurlencode('الدرجة النهائية › الفصل الأول › الشهر الأول'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('result.period', 'الدرجة النهائية › الفصل الأول › الشهر الأول')
+                ->where('result.subjects.0.mark', ['score' => '40.00', 'max' => '100.00', 'status' => 2])
+                ->where('result.subjects.0.final_score', '70.00')
+                ->where('result.summary.total', '130.00')
+                ->where('result.summary.average', '65.00')
+                ->has('result.summary.failed', 1)
+                ->where('result.summary.section_rank', 2)
+                ->where('result.summary.section_ranked', 2));
+
+        // An unknown period falls back to the final result.
+        $this->actingAs($viewer)->withSession(['current_school_id' => $s['school']])
+            ->get($url.'&period=nothing')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('result.period', null)->where('result.summary.total', '150.00'));
     }
 
     #[Test]
