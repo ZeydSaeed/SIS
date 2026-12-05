@@ -314,8 +314,9 @@ final class EloquentGradingReadRepository implements GradingReadPort
         ]))->all();
     }
 
-    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId): array
+    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId, array $filters = []): array
     {
+        $part = $filters['part'] ?? null;
         return DB::table(self::t('teachers', 'teaching_assignments').' as a')
             ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
             ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'a.subject_id')
@@ -323,18 +324,38 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->leftJoin(self::t('organization', 'departments').' as d', 'd.id', '=', 'a.department_id')
             ->leftJoin(self::t('enrollment', 'classes').' as c', 'c.id', '=', 'a.class_id')
             ->leftJoin(self::t('enrollment', 'sections').' as s', 's.id', '=', 'a.section_id')
+            // The teacher's own details, as on «المعلمون» (owner's request, 2026-12-05).
+            ->leftJoin(self::t('teachers', 'teacher_schools').' as ts', static fn ($j) => $j->on('ts.teacher_id', '=', 'a.teacher_id')->on('ts.school_id', '=', 'a.school_id')->on('ts.academic_year_id', '=', 'a.academic_year_id'))
+            ->leftJoin(self::t('teachers', 'academic_titles').' as at', 'at.id', '=', 't.academic_title_id')
             ->where('a.school_id', $schoolId)->where('a.academic_year_id', $academicYearId)
             ->when($teacherUserId !== null, static fn ($q) => $q->where('t.user_id', $teacherUserId))
+            // The side panel (owner's request, 2026-12-05): each place, subject, part, role and state, strictly.
+            ->when(($filters['branch_id'] ?? null) !== null, static fn ($q) => $q->where('a.branch_id', $filters['branch_id']))
+            ->when(($filters['department_id'] ?? null) !== null, static fn ($q) => $q->where('a.department_id', $filters['department_id']))
+            ->when(($filters['class_id'] ?? null) !== null, static fn ($q) => $q->where('a.class_id', $filters['class_id']))
+            ->when(($filters['section_id'] ?? null) !== null, static fn ($q) => $q->where('a.section_id', $filters['section_id']))
+            ->when(($filters['subject_id'] ?? null) !== null, static fn ($q) => $q->where('a.subject_id', $filters['subject_id']))
+            ->when($part === 'whole', static fn ($q) => $q->whereNull('a.subject_type'))
+            ->when($part !== null && $part !== 'whole', static fn ($q) => $q->where('a.subject_type', (int) $part))
+            ->when(($filters['role'] ?? null) !== null, static fn ($q) => $q->where('a.role', $filters['role']))
+            ->when(($filters['status'] ?? null) !== null, static fn ($q) => $q->where('a.status', $filters['status']))
             ->orderBy('t.full_name')->orderBy('su.name')
             ->limit(3000)
             ->get(['a.id', 'a.status', 'a.role', 'a.subject_type', 'a.effective_from', 'a.effective_to', 't.full_name as teacher_name',
-                'su.name as subject_name', 'b.name as branch_name', 'd.name as department_name', 'c.name as class_name', 's.name as section_name'])
+                'su.name as subject_name', 'b.name as branch_name', 'd.name as department_name', 'c.name as class_name', 's.name as section_name',
+                'a.teacher_id', 't.employee_code', 't.degree', 't.specialization_field', 't.status as teacher_status', 'at.name as title_name', 'ts.employment_type',
+                DB::raw('(SELECT CASE WHEN a.subject_type IS NULL THEN SUM(st.hours) ELSE SUM(st.hours) FILTER (WHERE st.subject_type = a.subject_type) END FROM '.self::t('curriculum', 'subject_types').' st WHERE st.subject_id = a.subject_id) as hours')])
             ->map(static fn (object $r): array => array_merge((array) $r, [
                 'id' => (int) $r->id,
                 'status' => (int) $r->status,
                 'role' => (int) $r->role,
                 'subject_type' => $r->subject_type === null ? null : (int) $r->subject_type,
                 'active' => (int) $r->status === TeachingAssignmentStatus::Active,
+                'teacher_id' => (int) $r->teacher_id,
+                'degree' => $r->degree === null ? null : (int) $r->degree,
+                'teacher_status' => (int) $r->teacher_status,
+                'employment_type' => $r->employment_type === null ? null : (int) $r->employment_type,
+                'hours' => $r->hours === null ? null : (int) $r->hours,
             ]))->all();
     }
 

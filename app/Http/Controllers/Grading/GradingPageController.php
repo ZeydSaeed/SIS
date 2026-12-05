@@ -171,10 +171,21 @@ final class GradingPageController extends GradingController
         // A teacher sees their own assignments; whoever enters / approves school-wide sees all.
         $mineOnly = ! ($abilities['enter_any'] || $abilities['approve'] || $abilities['configure']);
 
+        $part = $request->query('part');
+        $filters = [
+            ...self::place($request),
+            'section_id' => self::optionalInt($request, 'section_id'),
+            'subject_id' => self::optionalInt($request, 'subject_id'),
+            'part' => is_string($part) && ($part === 'whole' || ctype_digit($part)) ? $part : null,
+            'role' => self::optionalInt($request, 'role'),
+            'status' => self::optionalInt($request, 'status'),
+        ];
+
         return Inertia::render('exams/assignments', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'rows' => $this->queries->reads()->assignments($this->schoolId(), $yearId, $mineOnly ? $this->userId($request) : null),
+            'filters' => $filters,
+            'rows' => $this->queries->reads()->assignments($this->schoolId(), $yearId, $mineOnly ? $this->userId($request) : null, $filters),
             'mineOnly' => $mineOnly,
         ]);
     }

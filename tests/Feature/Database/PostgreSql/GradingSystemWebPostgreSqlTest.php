@@ -118,6 +118,21 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function assignments_filter_by_place_subject_part_role_and_state(): void
+    {
+        $s = $this->scene();
+        $this->practicalTeacher($s);
+        $manager = $this->user('GradesManager', $s['school']);
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/assignments?academic_year_id='.$s['year'].$q);
+
+        $get('')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1));
+        $get('&branch_id='.$s['branch'].'&subject_id='.$s['subject'].'&part=3&role=1&status=1')->assertOk()->assertInertia(fn ($a) => $a->has('rows', 1)->where('filters.part', '3'));
+        foreach (['&part=whole', '&part=1', '&role=2', '&status=2', '&class_id=999999', '&branch_id=999999'] as $q) {
+            $get($q)->assertOk()->assertInertia(fn ($a) => $a->has('rows', 0));
+        }
+    }
+
+    #[Test]
     public function manual_marks_go_to_the_official_source_without_any_exam_record(): void
     {
         $s = $this->scene();

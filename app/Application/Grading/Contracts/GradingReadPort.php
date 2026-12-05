@@ -49,7 +49,11 @@ interface GradingReadPort
     public function decisions(string $table, int $schoolId, int $academicYearId, ?int $status, array $place = []): array;
 
     /** @return list<array<string, mixed>> */
-    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId): array;
+    /**
+     * @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int, section_id?: ?int, subject_id?: ?int, part?: ?string, role?: ?int, status?: ?int}  $filters
+     *   strict: a place matches only an assignment that names it; `part` = 'whole' or a part code
+     */
+    public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId, array $filters = []): array;
 
     /** @return array<string, list<array<string, mixed>>> */
     public function reports(int $schoolId, int $academicYearId): array;

@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { PenLine, UserCheck } from 'lucide-react';
-import { useMemo } from 'react';
+import { Layers, PenLine, UserCheck, UsersRound } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
     selectionGroup,
@@ -12,7 +12,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, useGradingRibbon } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, statusGroup, useGradingRibbon, usePlaceFilters, type PanelGroup } from '@/components/grading/grading-chrome';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -32,8 +32,33 @@ type Assignment = {
     class_name: string | null;
     section_name: string | null;
     active: boolean;
+    teacher_id: number;
+    employee_code: string;
+    degree: number | null;
+    specialization_field: string | null;
+    title_name: string | null;
+    employment_type: number | null;
+    teacher_status: number;
+    hours: number | null;
 };
-type Props = { yearId: number; rows: Assignment[]; mineOnly: boolean };
+/** One teacher with the assignments shown (the «المعلمون» table, owner's request 2026-12-05). */
+type TeacherRow = {
+    id: number;
+    name: string;
+    code: string;
+    degree: number | null;
+    specialization: string | null;
+    title: string | null;
+    employment: number | null;
+    classes: string;
+    sections: string;
+    subjects: string[];
+    hours: number | null;
+    status: number;
+    assignments: Assignment[];
+};
+type Filters = { branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_id: number | null; part: string | null; role: number | null; status: number | null };
+type Props = { yearId: number; rows: Assignment[]; mineOnly: boolean; filters?: Filters };
 
 /** «تكليفات المعلمين» — who may enter which subject, place and part (read from teachers.teaching_assignments, the one source). */
 export default function GradingAssignments(props: Props) {
@@ -49,22 +74,60 @@ export default function GradingAssignments(props: Props) {
     );
 }
 
-function AssignmentsContent({ yearId, rows, mineOnly }: Props) {
+function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
     const g = t().grading;
     const a = g.assignments;
-    const selection = useAttendanceSelection(rows, (row) => row.id, 'grading-assignments');
-    const columns: AttendanceColumn<Assignment>[] = [
-        { id: 'teacher', header: a.teacher, kind: 'name', cell: (row) => row.teacher_name },
-        { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
+    const tc = t().teachers;
+    const partName = (row: Assignment) => (row.subject_type === null ? '' : ` (${a.parts[row.subject_type]})`);
+    // One row per teacher, as on «المعلمون»: the assignments shown give its classes, sections, subjects and hours.
+    const teachers: TeacherRow[] = useMemo(() => {
+        const by = new Map<number, TeacherRow>();
+        for (const row of rows) {
+            const t0 = by.get(row.teacher_id) ?? {
+                id: row.teacher_id, name: row.teacher_name, code: row.employee_code, degree: row.degree, specialization: row.specialization_field, title: row.title_name,
+                employment: row.employment_type, classes: '', sections: '', subjects: [], hours: null, status: row.teacher_status, assignments: [],
+            };
+            t0.assignments.push(row);
+            by.set(row.teacher_id, t0);
+        }
+        const uniq = (list: Array<string | null>) => [...new Set(list.filter((x): x is string => x !== null && x !== ''))];
+        return [...by.values()].map((x) => ({
+            ...x,
+            classes: uniq(x.assignments.map((r) => r.class_name ?? g.common.all)).join('، '),
+            sections: uniq(x.assignments.map((r) => r.section_name ?? g.common.all)).join('، '),
+            subjects: uniq(x.assignments.map((r) => `${r.subject_name}${partName(r)}`)),
+            hours: x.assignments.some((r) => r.hours !== null) ? x.assignments.reduce((sum, r) => sum + (r.active ? (r.hours ?? 0) : 0), 0) : null,
+        }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [rows]);
+    const selection = useAttendanceSelection(teachers, (row) => row.id, 'grading-assignments-teachers');
+    const [opened, setOpened] = useState<TeacherRow | null>(null);
+    const columns: AttendanceColumn<TeacherRow>[] = [
+        { id: 'name', header: tc.tripleName, kind: 'name', cell: (row) => row.name },
+        { id: 'code', header: tc.employeeCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code}</span>, text: (row) => row.code },
+        { id: 'degree', header: tc.degree, kind: 'text', cell: (row) => (row.degree === null ? '—' : (tc.degrees as Record<number, string>)[row.degree] ?? '—') },
+        { id: 'specialization', header: tc.certificateSpecialization, kind: 'text', cell: (row) => row.specialization ?? '—' },
+        { id: 'title', header: tc.academicTitle, kind: 'text', cell: (row) => row.title ?? '—' },
+        { id: 'employment', header: tc.employmentType, kind: 'text', cell: (row) => (row.employment === null ? '—' : (tc.employmentTypes as Record<number, string>)[row.employment] ?? '—') },
+        { id: 'class', header: tc.classColumn, kind: 'text', cell: (row) => row.classes || '—' },
+        { id: 'section', header: tc.section, kind: 'text', cell: (row) => row.sections || '—' },
+        { id: 'count', header: tc.subjectsCountColumn, kind: 'num', cell: (row) => <span dir="ltr">{row.subjects.length}</span>, sort: (row) => row.subjects.length },
+        { id: 'subjects', header: tc.subjectsColumn, kind: 'text', cell: (row) => row.subjects.join('، ') || '—', text: (row) => row.subjects.join('، ') },
+        { id: 'hours', header: tc.totalHours, kind: 'num', cell: (row) => <span dir="ltr">{row.hours ?? '—'}</span>, sort: (row) => row.hours ?? -1 },
+        { id: 'status', header: tc.statusColumn, kind: 'status', tone: (row) => (row.status === 1 ? 1 : 4), cell: (row) => (row.status === 1 ? tc.statusActive : tc.statusInactive) },
+    ];
+    // A teacher's assignments (double click): subject, part, place, role and state of each.
+    const assignmentColumns: AttendanceColumn<Assignment>[] = [
+        { id: 'subject', header: g.common.subject, kind: 'name', cell: (row) => row.subject_name },
         { id: 'part', header: a.part, kind: 'text', cell: (row) => (row.subject_type === null ? a.whole : a.parts[row.subject_type]) },
         { id: 'branch', header: g.common.branch, kind: 'text', cell: (row) => row.branch_name },
         { id: 'department', header: g.common.specialization, kind: 'text', cell: (row) => row.department_name ?? g.common.all },
         { id: 'class', header: g.common.className, kind: 'text', cell: (row) => row.class_name ?? g.common.all },
-        { id: 'section', header: g.common.sectionName, kind: 'num', cell: (row) => <span dir="ltr">{row.section_name ?? g.common.all}</span>, text: (row) => row.section_name ?? '' },
+        { id: 'section', header: g.common.sectionName, kind: 'text', cell: (row) => row.section_name ?? g.common.all },
         { id: 'role', header: a.role, kind: 'text', cell: (row) => (row.role === 1 ? a.main : a.assistant) },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => (row.active ? 1 : 4), cell: (row) => (row.active ? a.active : a.ended) },
     ];
-    const viewer = useRowViewer(columns, (row) => `${row.teacher_name} — ${row.subject_name}`);
+    const viewer = useRowViewer(columns, (row) => row.name);
     const edit = useMemo(
         (): PageRibbonGroup[] => [
             selectionGroup('grading-assignments-selection', selection.targets, viewer.open, null, {
@@ -84,10 +147,41 @@ function AssignmentsContent({ yearId, rows, mineOnly }: Props) {
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
     useAttendanceMessages([{ key: 'grading-assignments-source', text: a.source, tone: 'info' }], a.title);
 
+    // «التصفية» (owner's request, 2026-12-05): everything at first, then by branch, specialization, class, section,
+    // subject, part, role and state — each on the server.
+    const f: Record<string, unknown> = { academic_year_id: yearId, ...(filters ?? {}) };
+    const go = (next: Record<string, unknown>) => visitWith('/exams/assignments', { ...f, ...next } as never);
+    const choice = (id: string, title: string, icon: PanelGroup['icon'], tone: string, key: string, options: Array<{ value: string; label: string }>): PanelGroup => {
+        const value = f[key] === null || f[key] === undefined ? null : String(f[key]);
+
+        return {
+            id,
+            title,
+            icon,
+            tone,
+            onClear: value === null ? undefined : () => go({ [key]: null }),
+            items: options.map((o) => ({ key: `${id}-${o.value}`, label: o.label, active: value === o.value, onSelect: () => go({ [key]: value === o.value ? null : o.value }) })),
+        };
+    };
+    const panel: PanelGroup[] = [
+        ...usePlaceFilters('/exams/assignments', f, ['branch', 'department', 'class', 'section', 'subject']),
+        choice('part', a.part, Layers, 'amber', 'part', [{ value: 'whole', label: a.whole }, ...Object.entries(a.parts).map(([v, label]) => ({ value: v, label }))]),
+        choice('role', a.role, UsersRound, 'sky', 'role', [{ value: '1', label: a.main }, { value: '2', label: a.assistant }]),
+        statusGroup(g.common.status, { 1: a.active, 2: a.ended }, [1, 2], filters?.status ?? null, (v) => go({ status: v })),
+    ];
+
     return (
-        <GradingPage title={mineOnly ? `${a.title} — ${g.common.mineOnly}` : a.title} current="assignments">
-            <AttendanceTable caption={a.title} storageKey="grading-assignments" rows={rows} rowKey={(row) => row.id} columns={columns} emptyText={g.common.noData} selection={selection} onOpen={(row) => viewer.open([row])} />
+        <GradingPage title={mineOnly ? `${a.title} — ${g.common.mineOnly}` : a.title} current="assignments" panel={panel}>
+            <AttendanceTable caption={a.title} storageKey="grading-assignments-teachers" rows={teachers} rowKey={(row) => row.id} columns={columns} emptyText={g.common.noData} selection={selection} onOpen={(row) => setOpened(row)} />
             {viewer.element}
+            {opened !== null ? (
+                <GradingWindow
+                    title={`${a.title} — ${opened.name}`}
+                    wide
+                    onClose={() => setOpened(null)}
+                    sections={[{ id: 'grading-teacher-assignments', title: a.title, plain: true, content: <AttendanceTable caption={a.title} storageKey="grading-teacher-assignments" rows={opened.assignments} rowKey={(row) => row.id} columns={assignmentColumns} emptyText={g.common.noData} fit={false} pageSize={100} /> }]}
+                />
+            ) : null}
         </GradingPage>
     );
 }
