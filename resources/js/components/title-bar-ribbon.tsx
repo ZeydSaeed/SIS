@@ -765,7 +765,10 @@ export function TitleBarRibbon({
     const staticGroups = pageOwnsContentTab
         ? []
         : tab === 'file'
-          ? FILE_RIBBON_GROUPS
+          ? // A page with its own «الملف» commands prints its own way (e.g. «طباعة النتيجة»): no generic «طباعة» box.
+            pageGroups.length > 0
+              ? FILE_RIBBON_GROUPS.filter((group) => group.id !== 'print')
+              : FILE_RIBBON_GROUPS
           : tab === 'edit'
             ? EDIT_RIBBON_GROUPS
             : tab === 'add'

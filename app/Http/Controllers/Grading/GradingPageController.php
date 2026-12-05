@@ -18,11 +18,16 @@ final class GradingPageController extends GradingController
         $this->assertView($request);
         $yearId = $this->yearId($request);
 
+        // «لوحة الدرجات» with the side panel of the other pages (owner's request, 2026-12-05): the counts and the
+        // progress at the chosen places, subjects, schemes, periods, teachers and result states.
+        $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
+
         return Inertia::render('exams/index', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'dashboard' => $this->queries->reads()->dashboard($this->schoolId(), $yearId),
-            'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId),
+            'filters' => $filters,
+            'dashboard' => $this->queries->reads()->dashboard($this->schoolId(), $yearId, $filters),
+            'reports' => ['progress' => $this->queries->reads()->progress($this->schoolId(), $yearId, $filters)],
         ]);
     }
 

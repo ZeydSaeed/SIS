@@ -429,6 +429,44 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function the_dashboard_follows_the_side_panel_filters(): void
+    {
+        $s = $this->scene();
+        $teacher = $this->practicalTeacher($s);
+        $manager = $this->user('GradesManager', $s['school']);
+        $resultsManager = $this->user('ResultsManager', $s['school']);
+        $rows = [];
+        foreach ([[$s['students'][0], '15', '60'], [$s['students'][1], '5', '50'], [$s['students'][2], 'م', '20']] as [$e, $t, $p]) {
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['theory'], 'value' => $t];
+            $rows[] = ['enrollment_id' => $e, 'item_id' => $s['practical'], 'value' => $p];
+        }
+        $this->save($s, $rows, 'dash-1', $manager)->assertSessionHas('success');
+        $this->step($s, $teacher, 'submit', 'dash-submit')->assertSessionHas('success');
+        $this->step($s, $manager, 'approve', 'dash-approve')->assertSessionHas('success');
+        $this->actingAs($resultsManager)->withSession(['current_school_id' => $s['school']])->from('/exams/results')
+            ->post('/exams/results/commit', ['academic_year_id' => $s['year'], 'section_id' => $s['section'], 'subject_id' => $s['subject']], ['X-Idempotency-Key' => 'dash-commit'])
+            ->assertSessionHas('success');
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams?academic_year_id='.$s['year'].$q);
+
+        // The whole year: one approved sheet, two passed and one failed, the subject's progress row.
+        $get('')->assertOk()->assertInertia(fn (Assert $a) => $a->component('exams/index')
+            ->where('dashboard.sheets.approved', 1)->where('dashboard.results.passed', 2)->where('dashboard.results.failed', 1)
+            ->where('dashboard.students', 3)->where('dashboard.marks', 6)
+            ->has('reports.progress', 1)->where('reports.progress.0.approved', 1)->missing('reports.subjects'));
+        // The panel's places, subject, scheme and period keep them; «الحالة» narrows the results only.
+        foreach (['&section_id='.$s['section'], '&branch_id='.$s['branch'], '&subject_id=999999,'.$s['subject'], '&plan_id='.$s['plan'], '&period_id='.$s['month']] as $q) {
+            $get($q)->assertOk()->assertInertia(fn (Assert $a) => $a->where('dashboard.sheets.approved', 1)->where('dashboard.results.passed', 2)->has('reports.progress', 1));
+        }
+        $get('&status=2')->assertOk()->assertInertia(fn (Assert $a) => $a->where('filters.status', [2])
+            ->where('dashboard.results.passed', 0)->where('dashboard.results.failed', 1)->where('dashboard.sheets.approved', 1));
+        // Nothing at a place, subject or scheme that has none.
+        foreach (['&section_id=999999', '&subject_id=999999', '&plan_id=999999'] as $q) {
+            $get($q)->assertOk()->assertInertia(fn (Assert $a) => $a->where('dashboard.sheets.approved', 0)->where('dashboard.results.passed', 0)
+                ->where('dashboard.results.failed', 0)->has('reports.progress', 0));
+        }
+    }
+
+    #[Test]
     public function another_schools_user_and_a_viewer_cannot_write(): void
     {
         $s = $this->scene();

@@ -23028,7 +23028,8 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-student-re
     min-width: max-content;
     border-collapse: collapse;
     background: #ffffff;
-    font-size: 0.95rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
 }
 
 .sis-student-result__table--narrow {
@@ -23036,10 +23037,12 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-student-re
     min-width: min(100%, 30rem);
 }
 
+/* Rows as in the system's list tables («المعلمون»): 2.35rem high, 14px text, the same cell padding (owner's request). */
 .sis-student-result__table th,
 .sis-student-result__table td {
     border: 1px solid var(--sis-mist);
-    padding: 0.55rem 1rem;
+    height: 2.35rem;
+    padding: 0.2rem 0.6rem 0.32rem;
     text-align: center;
     white-space: nowrap;
     background: #ffffff;
@@ -23167,7 +23170,80 @@ html body table tr td > .sis-grade-fmt:only-child {
     height: 0 !important;
 }
 
+/* «لوحة الدرجات» (owner's request, 2026-12-05): the second table under the first with a space between them, each at its
+   full height; the page column scrolls (no bar) and the wheel glides very smoothly (useSmoothWindowScroll). */
+.sis-att-shell__main:has(> .sis-grading-dashboard) {
+    overflow-y: auto !important;
+    min-height: 0;
+    max-height: 100%;
+    overscroll-behavior: contain;
+    scrollbar-width: none !important;
+    scroll-behavior: auto !important;
+}
+
+.sis-att-shell__main:has(> .sis-grading-dashboard)::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+
+.sis-grading-dashboard {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    padding-block-end: 1.5rem;
+}
+
+.sis-grading-dashboard > section {
+    flex: none !important;
+    min-height: auto !important;
+}
+
+.sis-grading-dashboard .sis-attendance-table,
+.sis-grading-dashboard .sis-admission-drafts-table__scroller {
+    height: auto !important;
+    max-height: none !important;
+    flex: none !important;
+    overflow-y: visible !important;
+}
+
 /* Several periods on one result: each view's title heads its own columns (merged header). */
 .sis-student-result__table th.sis-student-result__view {
     background: var(--sis-oxford);
+}
+
+/* The printed result (owner's request, 2026-12-05): the tables always show whole on the paper, whatever parts or periods
+   are chosen — no sideways scroll, the column widths chosen on screen give way to the page width, text may wrap. */
+body.sis-student-result-print .sis-student-result__scroll {
+    overflow: visible !important;
+}
+
+body.sis-student-result-print .sis-student-result__table {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: auto !important;
+    font-size: 0.82rem;
+}
+
+body.sis-student-result-print .sis-student-result__table--narrow {
+    width: auto !important;
+    min-width: 50% !important;
+}
+
+body.sis-student-result-print .sis-student-result__table col {
+    width: auto !important;
+}
+
+body.sis-student-result-print .sis-student-result__table th,
+body.sis-student-result-print .sis-student-result__table td {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    white-space: normal !important;
+    padding: 0.3rem 0.45rem;
+}
+
+body.sis-student-result-print .sis-student-result__table tr {
+    break-inside: avoid;
 }

@@ -8,8 +8,21 @@ interface GradingReadPort
     /** Whether the grading migration (2026_12_01_200000) is applied on this database. */
     public function ready(): bool;
 
-    /** @return array<string, mixed> counts for the dashboard and the side panel */
-    public function dashboard(int $schoolId, int $academicYearId): array;
+    /**
+     * Counts for the dashboard and the side panel, at the side panel's filters (each one id or several; none = the year).
+     *
+     * @param  array<string, list<int>|null>  $filters
+     * @return array<string, mixed>
+     */
+    public function dashboard(int $schoolId, int $academicYearId, array $filters = []): array;
+
+    /**
+     * «تقدّم إدخال الدرجات» alone (the dashboard's table): each subject's sheets by state, at the side panel's filters.
+     *
+     * @param  array<string, list<int>|null>  $filters
+     * @return list<array<string, mixed>>
+     */
+    public function progress(int $schoolId, int $academicYearId, array $filters = []): array;
 
     /** @return array{sections: list<array<string, mixed>>, subjects: list<array<string, mixed>>, classes: list<array<string, mixed>>, departments: list<array<string, mixed>>, branches: list<array<string, mixed>>} */
     public function lookups(int $schoolId, int $academicYearId): array;

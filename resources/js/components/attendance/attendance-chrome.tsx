@@ -41,6 +41,39 @@ import type { AttendanceAbilities } from '@/components/attendance/attendance-ui'
  * proportion to each column's content.
  */
 export const TableSizingContext = createContext<'fill' | 'content'>('fill');
+
+/**
+ * Show / hide columns from a side panel (owner's request, 2026-12-05: «نظام الدرجات», every page): a page frame provides
+ * it; each table under it registers its columns (by `storageKey`) and leaves out the ones the frame keeps hidden.
+ * No provider (every other page) = every column shown, nothing registered.
+ */
+export type TableColumnsApi = {
+    register: (key: string, caption: string, columns: Array<{ id: string; label: string }>, print: () => TablePrintSource) => () => void;
+    hidden: Record<string, string[]>;
+};
+
+/** What a table prints (owner's request, 2026-12-05): its caption, the shown columns and every row in the shown order. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type TablePrintSource = { caption: string; columns: AttendanceColumn<any>[]; rows: unknown[] };
+export const TableColumnsContext = createContext<TableColumnsApi | null>(null);
+
+/** The plain text of a column header (a string, or the text inside an element). */
+export function headerText(node: ReactNode): string {
+    if (node === null || node === undefined || typeof node === 'boolean') {
+        return '';
+    }
+    if (typeof node === 'string' || typeof node === 'number') {
+        return String(node);
+    }
+    if (Array.isArray(node)) {
+        return node.map(headerText).join('');
+    }
+    if (typeof node === 'object' && 'props' in node) {
+        return headerText((node.props as { children?: ReactNode }).children);
+    }
+
+    return '';
+}
 import {
     AttendanceRail,
     DaySidePanel,
@@ -871,7 +904,7 @@ export function AttendanceTable<T>({
     storageKey,
     rows,
     rowKey,
-    columns,
+    columns: allColumns,
     emptyText,
     selection,
     canSelect,
@@ -888,6 +921,7 @@ export function AttendanceTable<T>({
     fit = true,
     pageSize = 10,
     emptyAsDialog = false,
+    columnsPanel = true,
 }: {
     caption: string;
     /** Saved column widths / row height key. */
@@ -919,7 +953,32 @@ export function AttendanceTable<T>({
     fit?: boolean;
     pageSize?: number;
     emptyAsDialog?: boolean;
+    /** Listed in the frame's «الأعمدة» panel (default); false = the page shows / hides its columns itself. */
+    columnsPanel?: boolean;
 }) {
+    const columnsApi = useContext(TableColumnsContext);
+    const columnsShared = columnsPanel ? columnsApi : null;
+    const columnsSig = allColumns.map((c) => `${c.id}${headerText(c.header)}`).join('');
+    const registerColumns = columnsShared?.register;
+    // The latest print source (set once the rows are filtered and sorted, below): read when «طباعة البيانات» runs.
+    const printSourceRef = useRef<TablePrintSource>({ caption, columns: allColumns, rows });
+    useEffect(
+        () =>
+            registerColumns
+                ? registerColumns(
+                      storageKey,
+                      caption,
+                      allColumns.map((c) => ({ id: c.id, label: headerText(c.header) || c.id })),
+                      () => printSourceRef.current,
+                  )
+                : undefined,
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [registerColumns, storageKey, caption, columnsSig],
+    );
+    const hiddenIds = columnsShared?.hidden[storageKey];
+    // At least one column always stays.
+    const shownColumns = hiddenIds && hiddenIds.length > 0 ? allColumns.filter((c) => !hiddenIds.includes(c.id)) : allColumns;
+    const columns = shownColumns.length > 0 ? shownColumns : allColumns.slice(0, 1);
     const i18n = t();
     const zoom = useAttendanceZoom();
     const menu = useContextMenu<T>();
@@ -989,6 +1048,8 @@ export function AttendanceTable<T>({
                   column.text ? column.text(row) : column.cell(row, 0),
               );
     });
+
+    printSourceRef.current = { caption, columns, rows: sortedRows };
 
     const fitSize = useFitTablePageSize(scrollerRef, {
         fallbackRows: server?.perPage ?? pageSize,

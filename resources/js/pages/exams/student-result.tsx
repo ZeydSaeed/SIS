@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import AppLogo from '@/components/app-logo';
 import { FormattedMark, GradingPage, useGradingRibbon, type PanelGroup } from '@/components/grading/grading-chrome';
 import { useRegisterPageRibbon, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useResizableTableColumns } from '@/hooks/use-resizable-table-columns';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import type { BreadcrumbItem } from '@/types';
@@ -86,7 +87,7 @@ function hiddenFromUrl(): Part[] {
 }
 
 /** Prints the result sheet alone (not the page around it), with the page's own styles, from a hidden frame. */
-function printSheet(sheet: HTMLElement | null, title: string): void {
+function printSheet(sheet: HTMLElement | null, title: string, landscape = false): void {
     if (sheet === null) {
         return;
     }
@@ -105,7 +106,9 @@ function printSheet(sheet: HTMLElement | null, title: string): void {
         .map((node) => node.outerHTML)
         .join('');
     doc.open();
-    doc.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">${styles}</head><body class="sis-student-result-print">${sheet.outerHTML}</body></html>`);
+    // Several periods make a wide table: the page turns to landscape. The table always fits the paper (app.css).
+    const page = landscape ? '<style>@page { size: A4 landscape; margin: 10mm; }</style>' : '';
+    doc.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">${styles}${page}</head><body class="sis-student-result-print">${sheet.outerHTML}</body></html>`);
     doc.close();
     doc.title = title;
     let done = false;
@@ -120,6 +123,21 @@ function printSheet(sheet: HTMLElement | null, title: string): void {
     };
     frame.addEventListener('load', go);
     window.setTimeout(go, 900);
+}
+
+/**
+ * A result table whose columns are resized as in the system's tables (drag a header's edge, double-click to fit);
+ * the widths are kept per table and per set of columns. Printing always fits the paper (app.css).
+ */
+function SheetTable({ id, signature, narrow = false, children }: { id: string; signature: string; narrow?: boolean; children: ReactNode }) {
+    const ref = useRef<HTMLTableElement | null>(null);
+    useResizableTableColumns(ref, { storageKey: `student-result.${id}`, columnSignature: signature });
+
+    return (
+        <table ref={ref} className={`sis-student-result__table${narrow ? ' sis-student-result__table--narrow' : ''}`}>
+            {children}
+        </table>
+    );
 }
 
 /**
@@ -267,7 +285,7 @@ function StudentResultContent({ yearId, result }: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [hiddenKey],
     );
-    useGradingRibbon('transcript', { edit });
+    useGradingRibbon('transcript', { edit, ownFile: true });
 
     // «الملف»: print the result alone, download it.
     const file = useMemo(
@@ -276,7 +294,7 @@ function StudentResultContent({ yearId, result }: Props) {
                 id: 'student-result-file',
                 label: sr.title,
                 commands: [
-                    { id: 'student-result-print', label: sr.print, icon: Printer, iconTone: 'steel', onSelect: () => printSheet(sheetRef.current, title) },
+                    { id: 'student-result-print', label: sr.print, icon: Printer, iconTone: 'steel', onSelect: () => printSheet(sheetRef.current, title, views.length > 1) },
                     {
                         id: 'student-result-download',
                         label: sr.download,
@@ -288,7 +306,7 @@ function StudentResultContent({ yearId, result }: Props) {
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [title, student.enrollment_id, yearId],
+        [title, student.enrollment_id, yearId, views.length],
     );
     useRegisterPageRibbon('file', file);
 
@@ -396,7 +414,7 @@ function StudentResultContent({ yearId, result }: Props) {
                     ) : null}
 
                     <div className="sis-student-result__scroll">
-                        <table className="sis-student-result__table">
+                        <SheetTable id="marks" signature={`${views.length}:${perView}:${shown('col-teacher') ? 't' : ''}`}>
                             <thead>
                                 {many && perView > 0 ? (
                                     // Several views: each view's title over its mark and status (a merged header).
@@ -455,7 +473,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                     ))
                                 )}
                             </tbody>
-                        </table>
+                        </SheetTable>
                     </div>
 
                     {shown('notes') ? (
@@ -469,19 +487,17 @@ function StudentResultContent({ yearId, result }: Props) {
                         <section className="sis-student-result__part">
                             <h2>{sr.summary.caption}</h2>
                             <div className="sis-student-result__scroll">
-                                <table className="sis-student-result__table sis-student-result__table--narrow">
-                                    {many ? (
-                                        <thead>
-                                            <tr>
-                                                <th className="is-text">{sr.parts.item}</th>
-                                                {views.map((v) => (
-                                                    <th key={v.key} className="sis-student-result__view">
-                                                        {viewTitle(v)}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                    ) : null}
+                                <SheetTable id="stats" signature={`${views.length}`} narrow>
+                                    <thead>
+                                        <tr>
+                                            <th className="is-text">{sr.parts.item}</th>
+                                            {views.map((v) => (
+                                                <th key={v.key} className={many ? 'sis-student-result__view' : undefined}>
+                                                    {many ? viewTitle(v) : sr.parts.value}
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
                                     <tbody>
                                         {stats.map((part) => (
                                             <tr key={part}>
@@ -494,7 +510,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                             </tr>
                                         ))}
                                     </tbody>
-                                </table>
+                                </SheetTable>
                             </div>
                         </section>
                     ) : null}
@@ -506,7 +522,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                 <p className="sis-student-result__empty">{sr.decisions.none}</p>
                             ) : (
                                 <div className="sis-student-result__scroll">
-                                    <table className="sis-student-result__table">
+                                    <SheetTable id="decisions" signature="5">
                                         <thead>
                                             <tr>
                                                 <th className="is-text">{sr.subjects.subject}</th>
@@ -533,7 +549,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                                 </tr>
                                             ))}
                                         </tbody>
-                                    </table>
+                                    </SheetTable>
                                 </div>
                             )}
                         </section>
@@ -546,7 +562,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                 <p className="sis-student-result__empty">{sr.exemptions.none}</p>
                             ) : (
                                 <div className="sis-student-result__scroll">
-                                    <table className="sis-student-result__table">
+                                    <SheetTable id="exemptions" signature="7">
                                         <thead>
                                             <tr>
                                                 <th className="is-text">{sr.subjects.subject}</th>
@@ -577,7 +593,7 @@ function StudentResultContent({ yearId, result }: Props) {
                                                 );
                                             })}
                                         </tbody>
-                                    </table>
+                                    </SheetTable>
                                 </div>
                             )}
                         </section>

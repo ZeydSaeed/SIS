@@ -1,6 +1,7 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
     BookOpenCheck,
+    Columns3,
     FilterX,
     CalendarClock,
     ClipboardList,
@@ -43,6 +44,9 @@ import {
     visitWith,
     zoomGroup,
     type IconTone,
+    TableColumnsContext,
+    type TableColumnsApi,
+    type TablePrintSource,
 } from '@/components/attendance/attendance-chrome';
 import { Button } from '@/components/ui/button';
 import { type DayTotalRow } from '@/components/attendance/day-board';
@@ -186,6 +190,8 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
     useRegisterPageTitlebarHome(useMemo(() => ({ href: '/exams', ariaLabel: t().overview.back }), []));
     useSmoothWindowScroll();
     const [formatOpen, setFormatOpen] = useState(false);
+    const columns = useGradingColumns();
+    const printing = usePrintData(title, panel, columns.sources);
     const pageYear = Number(usePage<{ yearId?: number }>().props.yearId ?? 0);
     useEffect(() => {
         const open = () => setFormatOpen(true);
@@ -197,6 +203,7 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
     return (
         // Every table of «نظام الدرجات» (pages and windows): columns as wide as their content, sideways scrolling.
         <TableSizingContext.Provider value="content">
+        <TableColumnsContext.Provider value={columns.api}>
         <WindowTrailProvider>
             <Head title={title} />
             <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar">
@@ -209,7 +216,7 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
                                 {hideSide ? (
                                     <SideStrip />
                                 ) : (
-                                    <GradingSidePanel groups={panel} current={current} />
+                                    <GradingSidePanel groups={[...panel, ...columns.groups]} current={current} />
                                 )}
                             </aside>
                             <div className="sis-att-shell__main">{children}</div>
@@ -221,8 +228,250 @@ export function GradingPage({ title, current, children, panel = [] }: { title: s
                 </div>
             </div>
             {formatOpen && shell ? <FormatWindow yearId={pageYear} onClose={() => setFormatOpen(false)} /> : null}
+            {printing}
         </WindowTrailProvider>
+        </TableColumnsContext.Provider>
         </TableSizingContext.Provider>
+    );
+}
+
+// ── «الأعمدة» (owner's request, 2026-12-05) ───────────────────────────────────────────────────────────────────────
+
+const COLUMNS_KEY = 'grading-columns.hidden';
+const COLUMN_GROUP = 'columns:';
+
+function readHidden(): Record<string, string[]> {
+    try {
+        const value = JSON.parse(window.localStorage.getItem(COLUMNS_KEY) ?? '{}') as unknown;
+
+        return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, string[]>) : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * Show / hide the columns of every table on a «نظام الدرجات» page from the side panel: one group per table (its
+ * caption), a chip per column (lit = shown), «الكل» shows them all again. Kept in the browser per table, so a filter,
+ * a reload or another visit keeps the choice.
+ */
+function useGradingColumns(): { api: TableColumnsApi; groups: PanelGroup[]; sources: () => TablePrintSource[] } {
+    type Table = { caption: string; columns: Array<{ id: string; label: string }> };
+    const [tables, setTables] = useState<Array<[string, Table]>>([]);
+    const printers = useRef(new Map<string, () => TablePrintSource>());
+    const [hidden, setHiddenState] = useState<Record<string, string[]>>(() => (typeof window === 'undefined' ? {} : readHidden()));
+    const register = useCallback((key: string, caption: string, columns: Table['columns'], print: () => TablePrintSource) => {
+        printers.current.set(key, print);
+        const sig = JSON.stringify([caption, columns]);
+        setTables((list) => {
+            const at = list.findIndex(([k]) => k === key);
+            if (at >= 0 && JSON.stringify([list[at][1].caption, list[at][1].columns]) === sig) {
+                return list;
+            }
+            const next = [...list];
+            if (at >= 0) {
+                next[at] = [key, { caption, columns }];
+            } else {
+                next.push([key, { caption, columns }]);
+            }
+
+            return next;
+        });
+
+        return () => {
+            printers.current.delete(key);
+            setTables((list) => list.filter(([k]) => k !== key));
+        };
+    }, []);
+    // The page's tables in their order on the page (the registration order).
+    const sources = useCallback(() => [...printers.current.values()].map((get) => get()), []);
+    const setHidden = useCallback((key: string, ids: string[]) => {
+        setHiddenState((all) => {
+            const next = { ...all, [key]: ids };
+            if (ids.length === 0) {
+                delete next[key];
+            }
+            window.localStorage.setItem(COLUMNS_KEY, JSON.stringify(next));
+
+            return next;
+        });
+    }, []);
+    const api = useMemo((): TableColumnsApi => ({ register, hidden }), [register, hidden]);
+    const p = t().grading.panel;
+    const groups = useMemo(
+        (): PanelGroup[] =>
+            tables
+                .filter(([, table]) => table.columns.length > 1)
+                .map(([key, table]) => {
+                    const off = (hidden[key] ?? []).filter((id) => table.columns.some((c) => c.id === id));
+
+                    return {
+                        id: `${COLUMN_GROUP}${key}`,
+                        title: tables.length > 1 ? `${p.columns} — ${table.caption}` : p.columns,
+                        icon: Columns3,
+                        tone: 'steel',
+                        count: off.length,
+                        onClear: off.length === 0 ? undefined : () => setHidden(key, []),
+                        items: table.columns.map((c) => {
+                            const shown = !off.includes(c.id);
+
+                            return {
+                                key: `${key}-col-${c.id}`,
+                                label: c.label,
+                                active: shown,
+                                // The last shown column stays.
+                                onSelect: () => (shown ? off.length < table.columns.length - 1 && setHidden(key, [...off, c.id]) : setHidden(key, off.filter((x) => x !== c.id))),
+                            };
+                        }),
+                    };
+                }),
+        [tables, hidden, p.columns, setHidden],
+    );
+
+    return { api, groups, sources };
+}
+
+// ── «طباعة البيانات» (owner's request, 2026-12-05) ───────────────────────────────────────────────────────────────
+
+const PRINT_EVENT = 'sis-grading-print-data';
+
+/** More commands than this in a page's «تحرير» group → the group is folded into one button. */
+const FOLD_AFTER = 5;
+
+/** «ملف» / «أدوات» › «طباعة»: the page's data, not the page (the frame prints it). */
+export function printGradingData(): void {
+    window.dispatchEvent(new Event(PRINT_EVENT));
+}
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
+
+/**
+ * Prints the page's data as the page shows it: every table under the page title and the chosen filters, only the shown
+ * columns, every row in the shown order (search and sort kept, not just the screen's page), the cells as drawn (mark
+ * colours kept) — inputs become their values. The tables are drawn hidden in the page (its contexts kept), copied into
+ * a hidden frame with the page's styles, and printed there.
+ */
+function usePrintData(title: string, panel: PanelGroup[], sources: () => TablePrintSource[]): ReactNode {
+    const [tables, setTables] = useState<TablePrintSource[] | null>(null);
+    const box = useRef<HTMLDivElement | null>(null);
+    const latest = useRef({ title, panel });
+    latest.current = { title, panel };
+    useEffect(() => {
+        const go = () => setTables(sources().filter((x) => x.columns.length > 0));
+        window.addEventListener(PRINT_EVENT, go);
+
+        return () => window.removeEventListener(PRINT_EVENT, go);
+    }, [sources]);
+    useEffect(() => {
+        if (tables === null || box.current === null) {
+            return;
+        }
+        const clone = box.current.cloneNode(true) as HTMLElement;
+        // An input, a list or a button prints as its text; icons are left out.
+        const live = box.current.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
+        clone.querySelectorAll<HTMLElement>('input, select, textarea').forEach((el, i) => {
+            const src = live[i];
+            const span = document.createElement('span');
+            span.textContent =
+                src instanceof HTMLInputElement && (src.type === 'checkbox' || src.type === 'radio')
+                    ? src.checked ? '✓' : ''
+                    : src instanceof HTMLSelectElement
+                      ? (src.selectedOptions[0]?.textContent ?? '')
+                      : (src?.value ?? '');
+            el.replaceWith(span);
+        });
+        clone.querySelectorAll('svg').forEach((el) => el.remove());
+        clone.querySelectorAll('button').forEach((el) => el.replaceWith(document.createTextNode(el.textContent ?? '')));
+        const rp = t().grading.reports;
+        const lines = latest.current.panel
+            .filter((g) => !g.id.startsWith(COLUMN_GROUP) && g.items.some((i) => i.active && !i.heading))
+            .map((g) => `${g.title}: ${g.items.filter((i) => i.active && !i.heading).map((i) => i.label).join('، ')}`);
+        lines.push(`${rp.printedAt}: ${new Date().toLocaleString('ar-IQ')}`);
+        const wide = tables.some((x) => x.columns.length > 8);
+        const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((el) => el.outerHTML).join('');
+        const css = `
+            @page { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: 10mm; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
+            html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+            body { margin: 0; padding: 12px; font-family: 'Segoe UI', Tahoma, Calibri, Aptos, sans-serif; color: #1b263b; direction: rtl; }
+            h1 { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: #0d1b2a; }
+            h2 { margin: 14px 0 6px; font-size: 14px; font-weight: 700; color: #1b263b; }
+            .meta { margin: 0 0 10px; font-size: 11.5px; color: #415a77; line-height: 1.6; }
+            table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: auto; }
+            th, td { border: 1px solid #778da9; padding: 4px 6px; text-align: start; vertical-align: top; }
+            th { background: #e0e1dd; color: #0d1b2a; font-weight: 700; }
+            thead { display: table-header-group; }
+            tr { break-inside: avoid; }
+            td.n { text-align: center; white-space: nowrap; }
+            section { break-inside: auto; }`;
+        const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(latest.current.title)}</title>${styles}<style>${css}</style></head><body><h1>${escapeHtml(latest.current.title)}</h1><p class="meta">${lines.map(escapeHtml).join('<br>')}</p>${clone.innerHTML}</body></html>`;
+        setTables(null);
+
+        const frame = document.createElement('iframe');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+        document.body.appendChild(frame);
+        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        if (doc === null || win === null) {
+            frame.remove();
+
+            return;
+        }
+        doc.open();
+        doc.write(html);
+        doc.close();
+        let done = false;
+        const print = () => {
+            if (done) {
+                return;
+            }
+            done = true;
+            win.focus();
+            win.print();
+            window.setTimeout(() => frame.remove(), 1500);
+        };
+        frame.addEventListener('load', print);
+        // The page's styles are already cached; print even if «load» does not come.
+        window.setTimeout(print, 800);
+    }, [tables]);
+
+    if (tables === null) {
+        return null;
+    }
+    const rp = t().grading.reports;
+
+    return (
+        <div ref={box} hidden aria-hidden>
+            {tables.map((table, n) => (
+                <section key={n}>
+                    {tables.length > 1 ? <h2>{table.caption}</h2> : null}
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                {table.columns.map((c) => (
+                                    <th key={c.id}>{c.header}</th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {table.rows.map((row, i) => (
+                                <tr key={i}>
+                                    <td className="n">{i + 1}</td>
+                                    {table.columns.map((c) => (
+                                        <td key={c.id} className={c.kind === 'num' || c.kind === 'status' ? 'n' : undefined}>
+                                            {c.cell(row, i)}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <p className="meta">{`${rp.rowCount}: ${table.rows.length}`}</p>
+                </section>
+            ))}
+        </div>
     );
 }
 
@@ -275,7 +524,12 @@ export function GradingWindow({ reopen, className, ...props }: ComponentProps<ty
     const register = trail?.register;
     useEffect(() => (register ? register(id) : undefined), [register, id]);
 
-    return <AttendanceWindow {...props} className={[className ?? '', windowClass(id)].filter(Boolean).join(' ')} />;
+    // A window's tables stay out of the side panel's «الأعمدة» (the panel is behind the window).
+    return (
+        <TableColumnsContext.Provider value={null}>
+            <AttendanceWindow {...props} className={[className ?? '', windowClass(id)].filter(Boolean).join(' ')} />
+        </TableColumnsContext.Provider>
+    );
 }
 
 /**
@@ -803,13 +1057,16 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
     const ORDER = ['year', 'status', 'whole-school', 'branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher'];
     const rank = (g: PanelGroup) => (ORDER.includes(g.id) ? ORDER.indexOf(g.id) : ORDER.length);
     const ordered = groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
-    const anyChosen = groups.some((g) => g.id !== 'year' && g.items.some((i) => i.active));
+    const anyChosen = groups.some((g) => g.id !== 'year' && !g.id.startsWith(COLUMN_GROUP) && g.items.some((i) => i.active));
     const clearAll = () => {
         const year = new URLSearchParams(window.location.search).get('academic_year_id');
         visitWith(window.location.pathname, (year ? { academic_year_id: year } : {}) as never);
     };
+    // A page without filters still lists its sections, then the columns of its tables.
+    const filterGroups = ordered.filter((g) => !g.id.startsWith(COLUMN_GROUP));
+    const columnGroups = ordered.filter((g) => g.id.startsWith(COLUMN_GROUP));
     const list: PanelGroup[] =
-        groups.length > 0
+        filterGroups.length > 0
             ? ordered
             : [
                   {
@@ -819,6 +1076,7 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
                       tone: 'authority',
                       items: SECTIONS.map((s) => ({ key: s.key, label: sectionLabel(s.key), active: s.key === current, onSelect: () => s.key !== current && router.visit(s.href) })),
                   },
+              ...columnGroups,
               ];
 
     return (
@@ -920,8 +1178,10 @@ export function useGradingRibbon(
         tools?: PageRibbonCommand[];
         reports?: PageRibbonCommand[];
         exportUrl?: string | null;
-        /** The page's own printing (e.g. «التقارير» prints its data, not the screen); default: the browser's print. */
+        /** The page's own printing (e.g. «التقارير» prints its data, not the screen); default: the page's data as shown. */
         print?: () => void;
+        /** The page registers its own «ملف» commands (e.g. «نتيجة الطالب» prints its sheet). */
+        ownFile?: boolean;
     },
 ): void {
     const zoom = useAttendanceZoom();
@@ -944,7 +1204,9 @@ export function useGradingRibbon(
     const edit = useMemo(
         (): PageRibbonGroup[] => [
             // Each group stays its own box on the ribbon (owner's request, 2026-12-03: groups separated, not merged).
-            ...page.edit,
+            // A group with more icons than its box holds becomes one folded button opening them under it — as
+            // «نظام الدرجات» (owner's request, 2026-12-05).
+            ...page.edit.map((group) => (group.commands.length > FOLD_AFTER && !group.custom ? { ...group, folded: true } : group)),
             zoomGroup(zoom),
             // «نظام الدرجات»: one folded box (icon, title, arrow) opening the sections under it — as «محرك الجدول» on
             // «الجدول الدراسي» (owner's request, 2026-12-04).
@@ -995,7 +1257,7 @@ export function useGradingRibbon(
                 commands: [
                     { id: 'grading-tool-format', label: g.format.title, icon: Palette, iconTone: 'rose', title: g.format.help, onSelect: () => window.dispatchEvent(new Event(FORMAT_EVENT)) },
                     { id: 'grading-tool-refresh', label: g.common.refresh, icon: RefreshCw, iconTone: 'sky', onSelect: () => router.reload() },
-                    { id: 'grading-tool-print', label: g.common.print, icon: Printer, iconTone: 'steel', onSelect: () => (latest.current.print ?? (() => window.print()))() },
+                    { id: 'grading-tool-print', label: g.common.printData, icon: Printer, iconTone: 'steel', onSelect: () => (latest.current.print ?? printGradingData)() },
                     {
                         id: 'grading-tool-help',
                         label: g.common.help,
@@ -1010,6 +1272,25 @@ export function useGradingRibbon(
         [toolsSig],
     );
     useRegisterPageRibbon('tools', tools);
+
+    // «ملف» › «طباعة البيانات» (owner's request, 2026-12-05): the page's data as shown, not the page — unless the page
+    // prints its own way (it registers its own «ملف» commands then).
+    const ownFile = page.ownFile === true || page.print !== undefined;
+    const file = useMemo(
+        (): PageRibbonGroup[] =>
+            ownFile
+                ? []
+                : [
+                      {
+                          id: 'grading-file-print',
+                          label: g.common.print,
+                          commands: [{ id: 'grading-file-print-data', label: g.common.printData, icon: Printer, iconTone: 'steel', title: g.common.printDataHelp, onSelect: printGradingData }],
+                      },
+                  ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [ownFile],
+    );
+    useRegisterPageRibbon('file', file);
 
     const reports = useMemo(
         (): PageRibbonGroup[] => [

@@ -19,6 +19,7 @@ export const arStudentResult = {
         sections: 'أقسام النتيجة',
         notes: 'الملاحظات',
         item: 'البيان',
+        value: 'القيمة',
         all: 'العرض',
         showAll: 'إظهار الكل',
     },

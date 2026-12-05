@@ -511,6 +511,7 @@ function ReportsContent({ yearId, filters, reports }: Props) {
                 columns={shownColumns.map(toColumn)}
                 emptyText={shownColumns.length === 0 ? rp.noColumns : report.empty}
                 onOpen={report.open}
+                columnsPanel={false}
             />
         </GradingPage>
     );
