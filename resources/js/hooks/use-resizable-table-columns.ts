@@ -66,15 +66,47 @@ function writeStored(
     }
 }
 
-function headerCells(table: HTMLTableElement): HTMLTableCellElement[] {
-    // The last header row holds one cell per column (a group row may sit above it).
-    const row = table.tHead?.rows[table.tHead.rows.length - 1];
+/**
+ * One header cell per column, in column order: the lowest header cell over each column. A plain header is its one
+ * row; with a group row on top, a column under a group takes its cell in the row below and a column merged over both
+ * rows (rowSpan) takes that merged cell.
+ */
+export function columnHeaderCells(table: HTMLTableElement): HTMLTableCellElement[] {
+    const rows = table.tHead ? Array.from(table.tHead.rows) : [];
 
-    if (!row) {
+    if (rows.length === 0) {
         return [];
     }
 
-    return Array.from(row.cells);
+    if (rows.length === 1) {
+        return Array.from(rows[0].cells);
+    }
+
+    // The header grid: grid[r][c] = the cell covering row r, column c.
+    const grid: HTMLTableCellElement[][] = rows.map(() => []);
+    rows.forEach((row, r) => {
+        let c = 0;
+        Array.from(row.cells).forEach((cell) => {
+            while (grid[r][c] !== undefined) {
+                c += 1;
+            }
+            for (let dr = 0; dr < Math.max(1, cell.rowSpan); dr += 1) {
+                for (let dc = 0; dc < Math.max(1, cell.colSpan); dc += 1) {
+                    if (grid[r + dr]) {
+                        grid[r + dr][c + dc] = cell;
+                    }
+                }
+            }
+            c += Math.max(1, cell.colSpan);
+        });
+    });
+    const last = grid[grid.length - 1];
+
+    return Array.from({ length: last.length }, (_, c) => last[c]).filter((cell): cell is HTMLTableCellElement => cell !== undefined && cell.colSpan === 1);
+}
+
+function headerCells(table: HTMLTableElement): HTMLTableCellElement[] {
+    return columnHeaderCells(table);
 }
 
 function measureWidths(cells: HTMLTableCellElement[]): number[] {

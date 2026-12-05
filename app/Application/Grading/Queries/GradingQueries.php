@@ -216,9 +216,16 @@ final class GradingQueries
      * @param  list<int>  $itemIds  chosen items (a heading brings the items under it); empty = the whole scheme
      * @return array{tree: list<array<string, mixed>>, columns: list<array<string, mixed>>, rows: list<array<string, mixed>>, decimals: int}
      */
-    public function register(int $schoolId, int $academicYearId, int $userId, array $place, int $subjectId, array $itemIds): array
+    public function register(int $schoolId, int $academicYearId, int $userId, array $place, int $subjectId, array $itemIds, ?int $historyOf = null): array
     {
         $allowed = $this->picker($schoolId, $academicYearId, $userId, null, null)['sections'];
+        $lookups = $this->reads->lookups($schoolId, $academicYearId);
+        // A class with a single section is named by the class alone («الاول», not «الاول — A»).
+        $perClass = [];
+        foreach ($lookups['sections'] as $s) {
+            $perClass[$s['class_id']] = ($perClass[$s['class_id']] ?? 0) + 1;
+        }
+        $sectionLabel = static fn (array $s): string => ($perClass[$s['class_id']] ?? 0) > 1 ? $s['class_name'].' — '.$s['name'] : $s['class_name'];
         $sections = array_values(array_filter($allowed, static fn (array $s): bool => ($place['section_id'] ?? null) !== null
             ? $s['id'] === $place['section_id']
             : (($place['class_id'] ?? null) === null || $s['class_id'] === $place['class_id'])));
@@ -261,13 +268,45 @@ final class GradingQueries
                             default => $node['score'] === null ? '' : number_format((float) $node['score'], $decimals, '.', ''),
                         };
                 }
-                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells,
+                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $sectionLabel($section), 'section_letter' => $section['name'], 'cells' => $cells,
                     // «القرار»: the subject's result with the decision marks applied (passed / failed / incomplete …).
                     'status' => $r['calc']->status->value, 'final' => $r['calc']->finalScore === null ? null : number_format((float) $r['calc']->finalScore, $decimals, '.', '')];
             }
         }
 
-        return ['tree' => $tree, 'columns' => $columns, 'rows' => $rows, 'decimals' => $decimals];
+        // The heading above the table (owner's request, 2026-12-05): school, place, subject, its teachers and the year.
+        $nameOf = static function (array $list, ?int $id): ?string {
+            foreach ($id === null ? [] : $list as $x) {
+                if ($x['id'] === $id) {
+                    return $x['name'];
+                }
+            }
+
+            return null;
+        };
+        $chosenSection = null;
+        foreach (($place['section_id'] ?? null) === null ? [] : $lookups['sections'] as $s) {
+            if ($s['id'] === $place['section_id']) {
+                $chosenSection = $s;
+            }
+        }
+        $classId = $place['class_id'] ?? $chosenSection['class_id'] ?? null;
+        $heading = [
+            ...$this->reads->registerHeading($schoolId, $academicYearId, [...$place, 'class_id' => $classId], $subjectId),
+            'branch' => $nameOf($lookups['branches'], $place['branch_id'] ?? null),
+            'department' => $nameOf($lookups['departments'], $place['department_id'] ?? null),
+            'class' => $nameOf($lookups['classes'], $classId),
+            'section' => $chosenSection !== null && ($perClass[$chosenSection['class_id']] ?? 0) > 1 ? $chosenSection['name'] : null,
+            'single_section' => $classId !== null && ($perClass[$classId] ?? 0) === 1,
+        ];
+
+        // One student's mark history («تاريخ الدرجة»): only for a student listed here (same access as the table).
+        $history = null;
+        if ($historyOf !== null && in_array($historyOf, array_column($rows, 'enrollment_id'), true)) {
+            $history = $this->reads->gradeHistory($schoolId, $academicYearId, $historyOf, $subjectId);
+        }
+
+        return ['tree' => $tree, 'columns' => $columns, 'rows' => $rows, 'decimals' => $decimals, 'heading' => $heading, 'history' => $history, 'history_of' => $history === null ? null : $historyOf];
     }
 
     /**

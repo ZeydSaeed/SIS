@@ -215,6 +215,55 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ])->all();
     }
 
+    public function registerHeading(int $schoolId, int $academicYearId, array $place, int $subjectId): array
+    {
+        $school = DB::table(self::t('organization', 'schools'))->where('id', $schoolId)->value('name');
+        $year = DB::table(self::t('academic', 'academic_years'))->where('id', $academicYearId)->value('name');
+        $sectionId = $place['section_id'] ?? null;
+        $classId = $place['class_id'] ?? null;
+        // The active assignments of the subject at the place: one for the whole class (no section) covers each section.
+        $rows = DB::table(self::t('teachers', 'teaching_assignments').' as a')
+            ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
+            ->where('a.school_id', $schoolId)->where('a.academic_year_id', $academicYearId)
+            ->where('a.subject_id', $subjectId)->where('a.status', 1)
+            ->when(($place['branch_id'] ?? null) !== null, static fn ($q) => $q->where('a.branch_id', $place['branch_id']))
+            ->when(($place['department_id'] ?? null) !== null, static fn ($q) => $q->where(static fn ($w) => $w->where('a.department_id', $place['department_id'])->orWhereNull('a.department_id')))
+            ->when($classId !== null, static fn ($q) => $q->where(static fn ($w) => $w->where('a.class_id', $classId)->orWhereNull('a.class_id')))
+            ->when($sectionId !== null, static fn ($q) => $q->where(static fn ($w) => $w->where('a.section_id', $sectionId)->orWhereNull('a.section_id')))
+            ->orderBy('t.full_name')
+            ->get(['a.role', 't.full_name']);
+        $names = static fn (int $role): array => array_values(array_unique($rows->filter(static fn (object $r): bool => (int) $r->role === $role)->map(static fn (object $r): string => (string) $r->full_name)->all()));
+
+        $subject = DB::table(self::t('curriculum', 'subjects'))->where('id', $subjectId)->value('name');
+
+        return ['school' => $school === null ? null : (string) $school, 'year' => $year === null ? null : (string) $year, 'subject' => $subject === null ? null : (string) $subject, 'main' => $names(1), 'assistant' => $names(2)];
+    }
+
+    public function gradeHistory(int $schoolId, int $academicYearId, int $enrollmentId, int $subjectId): array
+    {
+        return DB::table(self::t('exams', 'student_grades').' as g')
+            ->join(self::t('exams', 'assessment_plan_items').' as i', 'i.id', '=', 'g.assessment_item_id')
+            ->leftJoin('users as u', 'u.id', '=', 'g.entered_by')
+            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)
+            ->where('g.enrollment_id', $enrollmentId)->where('g.subject_id', $subjectId)
+            ->whereNotNull('g.assessment_item_id')
+            ->orderByDesc('g.entered_at')->orderByDesc('g.id')
+            ->limit(500)
+            ->get(['g.id', 'g.assessment_item_id', 'i.title', 'i.abbreviation', 'g.score', 'g.max_score', 'g.is_absent', 'g.is_excused', 'g.is_current', 'g.status', 'g.entry_note', 'g.entered_at', 'u.name as actor'])
+            ->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'item_id' => (int) $r->assessment_item_id,
+                'item' => $r->abbreviation !== null && $r->abbreviation !== '' ? $r->abbreviation.' — '.$r->title : (string) $r->title,
+                'value' => $r->is_absent ? ($r->is_excused ? 'م' : 'غ') : ($r->score === null ? '' : (string) $r->score),
+                'max' => (string) $r->max_score,
+                'current' => (bool) $r->is_current,
+                'status' => (int) $r->status,
+                'note' => $r->entry_note,
+                'at' => (string) $r->entered_at,
+                'actor' => $r->actor,
+            ])->all();
+    }
+
     public function results(int $schoolId, int $academicYearId, array $filters): array
     {
         return $this->resultQuery($schoolId)

@@ -29,6 +29,21 @@ interface GradingReadPort
     public function sheetEvents(int $schoolId, int $sheetId): array;
 
     /**
+     * «سجل الدرجات» heading: the school and year names and the teachers (main / assistant) of the subject at the place.
+     *
+     * @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int, section_id?: ?int}  $place
+     * @return array{school: ?string, year: ?string, subject: ?string, main: list<string>, assistant: list<string>}
+     */
+    public function registerHeading(int $schoolId, int $academicYearId, array $place, int $subjectId): array;
+
+    /**
+     * Every mark ever stored for one student in one subject (a change voids the old row and adds a new one), newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function gradeHistory(int $schoolId, int $academicYearId, int $enrollmentId, int $subjectId): array;
+
+    /**
      * @param  array{section_id?: ?int, subject_id?: ?int, status?: ?int}  $filters
      * @return list<array<string, mixed>>
      */

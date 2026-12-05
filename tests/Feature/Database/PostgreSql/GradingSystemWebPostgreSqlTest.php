@@ -156,6 +156,15 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('register.columns', fn ($cols) => collect($cols)->every(fn ($c) => array_key_exists('group', $c) && array_key_exists('leaf', $c))));
         // One chosen part → only it (and what is under it); the whole class when no section is chosen.
         $get('&class_id='.$s['class'].'&items='.$s['theory'])->assertOk()->assertInertia(fn ($a) => $a->has('register.columns', 1)->has('register.rows', count($s['students'])));
+
+        // The heading names the place and subject; one student's mark history lists the stored mark and who entered it.
+        $get('&section_id='.$s['section'].'&history='.$s['students'][0])->assertOk()->assertInertia(fn ($a) => $a
+            ->where('register.heading.subject', fn ($v) => is_string($v) && $v !== '')
+            ->where('register.heading.class', fn ($v) => is_string($v) && $v !== '')
+            ->where('register.history_of', $s['students'][0])
+            ->where('register.history', fn ($h) => collect($h)->contains(fn ($e) => $e['item_id'] === $s['theory'] && (float) $e['value'] === 15.0 && $e['current'] === true && $e['actor'] !== null)));
+        // A student outside the listed place gets no history (same access as the table).
+        $get('&section_id='.$s['section'].'&history=999999')->assertOk()->assertInertia(fn ($a) => $a->where('register.history', null));
     }
 
     #[Test]

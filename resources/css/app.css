@@ -22658,13 +22658,75 @@ tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background:
 .sis-grading-panel__group { flex: none; }
 /* «سجل الدرجات» preview: a mark field keeps a fixed width so the student's name keeps its room. */
 .sis-grading-register-input { width: 3.75rem !important; min-width: 0; text-align: center; }
+/* A typed mark stands out from its cell: dark bold figures on white, a clear frame. */
+.sis-att-cell-input.sis-grading-register-input {
+    background: #ffffff;
+    color: var(--sis-night);
+    font-weight: 700;
+    font-size: 0.9rem;
+    border: 1.5px solid var(--sis-steel);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--sis-night) 18%, transparent);
+}
+.sis-att-cell-input.sis-grading-register-input[data-dirty='true'] { background: #fff8db; border-color: #c89b3c; color: var(--sis-night); }
+.sis-att-cell-input.sis-grading-register-input:focus { outline: 2px solid var(--sis-steel); outline-offset: 0; }
 
 /* A group row above a table's columns (the register: each heading of the scheme over its items). */
-.sis-attendance-table__groups > th { height: auto; padding-block: 0.25rem; background: var(--sis-pearl); border-block-end: 0; }
-.sis-attendance-table__groups > th.sis-attendance-table__group {
-    background: var(--sis-steel);
-    color: #ffffff;
+/* The group cell («الفصل الاول») in a colour of its own, apart from the column headers (the student, the code …). */
+.sis-admission-periods-table.sis-attendance-table.sis-admission-drafts-table thead tr.sis-attendance-table__groups > th.sis-attendance-table__group {
+    background: var(--sis-steel) !important;
+    color: #ffffff !important;
     font-weight: 700;
     text-align: center;
+    letter-spacing: 0.01em;
     border-inline: 2px solid #ffffff;
+    border-block-end: 3px solid var(--tint-edge, var(--sis-mist));
 }
+.sis-admission-periods-table.sis-attendance-table.sis-admission-drafts-table thead th[rowspan='2'] { vertical-align: middle; }
+
+/* «سجل الدرجات»: a light tint per block of columns (each heading's columns share one); the decision in its colours. */
+.sis-grading-tint--1 { --tint: #eaf1f9; --tint-edge: #6f93bd; }
+.sis-grading-tint--2 { --tint: #edf6ee; --tint-edge: #5f9e6e; }
+.sis-grading-tint--3 { --tint: #fbf4e4; --tint-edge: #c89b3c; }
+.sis-grading-tint--4 { --tint: #f2eef9; --tint-edge: #8a72b8; }
+.sis-grading-tint--5 { --tint: #e9f5f5; --tint-edge: #4e9a9a; }
+.sis-grading-tint--6 { --tint: #f9edef; --tint-edge: #b8707c; }
+.sis-attendance-table tbody td.sis-grading-tint { background-color: var(--tint); }
+.sis-attendance-table tbody tr:hover td.sis-grading-tint { background-color: color-mix(in srgb, var(--tint) 70%, var(--sis-mist)); }
+.sis-admission-periods-table.sis-attendance-table.sis-admission-drafts-table thead th.sis-grading-tint:not(.sis-attendance-table__group) {
+    box-shadow: inset 0 -3px 0 var(--tint-edge) !important;
+}
+
+.sis-grading-decision { display: inline-block; min-width: 5.5rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-weight: 700; font-size: 0.8rem; text-align: center; border: 1px solid transparent; }
+.sis-grading-decision--pending { background: #fff4d6; color: #7a5300; border-color: #e5c069; }
+.sis-grading-decision--done { background: #e3f1e6; color: #1f5e2f; border-color: #8cc49a; }
+.sis-grading-decision--done.sis-grading-decision--r2 { background: #fbe4e4; color: #8a1f1f; border-color: #e09a9a; }
+.sis-grading-decision--done.sis-grading-decision--r3 { background: #e2f1f3; color: #1d5a62; border-color: #8cc2c9; }
+.sis-grading-decision--done.sis-grading-decision--r5 { background: #ece9f5; color: #45366e; border-color: #ad9fd2; }
+td.sis-grading-decision-col { text-align: center; }
+
+/* The heading above the register: the school, the place, the subject, its teachers and the year — an official sheet. */
+.sis-grading-register-head {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0;
+    margin: 0 0 0.6rem;
+    border: 1px solid color-mix(in srgb, var(--sis-oxford) 25%, transparent);
+    border-inline-start: 4px solid var(--sis-night);
+    border-radius: 0.5rem;
+    background: #ffffff;
+    overflow: hidden;
+    font-family: 'Segoe UI', Tahoma, Calibri, Aptos, sans-serif;
+}
+.sis-grading-register-head__field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.4rem 0.75rem;
+    border-block-end: 1px solid color-mix(in srgb, var(--sis-pearl) 80%, var(--sis-mist));
+    border-inline-end: 1px solid color-mix(in srgb, var(--sis-pearl) 80%, var(--sis-mist));
+}
+.sis-grading-register-head__field--wide { grid-column: span 2; }
+.sis-grading-register-head dt { font-size: 0.72rem; font-weight: 600; color: var(--sis-mist); }
+.sis-grading-register-head dd { margin: 0; font-size: 0.9rem; font-weight: 700; color: var(--sis-night); overflow-wrap: anywhere; }
+
+.sis-grading-history-value { font-weight: 700; color: var(--sis-night); }

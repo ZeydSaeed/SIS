@@ -47,7 +47,7 @@ final class GradingPageController extends GradingController
         $items = array_values(array_filter(array_map('intval', explode(',', (string) $request->query('items', ''))), static fn (int $i): bool => $i > 0));
         $place = [...self::place($request), 'section_id' => $sectionId];
         $register = $subjectId !== null
-            ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, $items)
+            ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, $items, self::optionalInt($request, 'history'))
             : null;
 
         return Inertia::render('exams/gradebook', [

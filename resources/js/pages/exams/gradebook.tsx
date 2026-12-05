@@ -25,7 +25,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages, RESULT_TONE } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -60,9 +60,53 @@ type Picker = {
 type Register = {
     tree: Array<{ id: number; parent_id: number | null; depth: number; title: string; abbreviation: string | null; kind: number; heading: boolean; max: string | null }>;
     columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null; leaf: boolean; period_id: number | null; group: string | null }>;
-    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; cells: Record<string, string>; status: number; final: string | null }>;
+    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; section_letter: string; cells: Record<string, string>; status: number; final: string | null }>;
     decimals: number;
+    heading: {
+        school: string | null;
+        year: string | null;
+        branch: string | null;
+        department: string | null;
+        class: string | null;
+        section: string | null;
+        single_section: boolean;
+        subject: string | null;
+        main: string[];
+        assistant: string[];
+    };
+    history: HistoryEntry[] | null;
+    history_of: number | null;
 };
+type HistoryEntry = { id: number; item_id: number; item: string; value: string; max: string; current: boolean; status: number; note: string | null; at: string; actor: string | null };
+
+/** The register's heading: who and what the marks below belong to, laid out as an official sheet. */
+function RegisterHeading({ heading, sectionChosen }: { heading: Register['heading']; sectionChosen: boolean }) {
+    const h = t().grading.gradebook.heading;
+    const all = h.all;
+    const fields: Array<{ label: string; value: string; wide?: boolean }> = [
+        { label: h.school, value: heading.school ?? '—', wide: true },
+        { label: h.year, value: (heading.year ?? '—').replace(/^السنة الدراسية\s*/, '') },
+        { label: h.branch, value: heading.branch ?? all },
+        { label: h.department, value: heading.department ?? all },
+        { label: h.class, value: heading.class ?? all },
+        // A class of one section is named by the class alone.
+        ...(heading.single_section ? [] : [{ label: h.section, value: heading.section ?? (sectionChosen ? '—' : all) }]),
+        { label: h.subject, value: heading.subject ?? '—', wide: true },
+        { label: h.mainTeacher, value: heading.main.length > 0 ? heading.main.join('، ') : h.none },
+        { label: h.assistantTeacher, value: heading.assistant.length > 0 ? heading.assistant.join('، ') : h.none },
+    ];
+
+    return (
+        <dl className="sis-grading-register-head">
+            {fields.map((f) => (
+                <div key={f.label} className={`sis-grading-register-head__field${f.wide ? ' sis-grading-register-head__field--wide' : ''}`}>
+                    <dt>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
 type Props = {
     yearId: number;
     filters: { section_id: number | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number | null; department_id?: number | null; class_id?: number | null };
@@ -389,6 +433,11 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         }
     };
     const [regDraft, setRegDraft] = useState<Record<string, string>>({});
+    // «تاريخ الدرجة»: every stored mark of the chosen student in this subject (who entered or changed it, and when).
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const openHistory = (enrollmentId: number) => {
+        router.reload({ data: { history: enrollmentId }, only: ['register'], onSuccess: () => setHistoryOpen(true) });
+    };
     const regChanged = useMemo(() => {
         if (register === null) {
             return [];
@@ -434,6 +483,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                 : setRegDraft({});
         next(0);
     };
+    const previewSelection = useAttendanceSelection(register?.rows ?? [], (row) => row.enrollment_id, 'grading-register-preview');
+    const historyTarget = previewSelection.targets.length === 1 ? previewSelection.targets[0].enrollment_id : null;
     const edit = useMemo(
         (): PageRibbonGroup[] =>
             sheet === null
@@ -447,6 +498,15 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                                   { id: 'gb-entry-toggle', label: entryOpen ? gb.lockEntry : gb.openEntry, icon: entryOpen ? Lock : LockOpen, iconTone: entryOpen ? 'warning' : 'ok', pressed: entryOpen, title: entryOpen ? gb.lockEntryTitle : gb.openEntryTitle, onSelect: () => setEntry(!entryOpen) },
                                   { id: 'gb-entry-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: regChanged.length || undefined, disabled: regChanged.length === 0, onSelect: saveRegister },
                                   { id: 'gb-entry-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: regChanged.length === 0, onSelect: () => setRegDraft({}) },
+                                  {
+                                      id: 'gb-entry-history',
+                                      label: gb.history,
+                                      icon: History,
+                                      iconTone: 'steel',
+                                      title: gb.historyHelp,
+                                      disabled: historyTarget === null,
+                                      onSelect: () => (historyTarget === null ? showInfo(gb.historyHelp) : openHistory(historyTarget)),
+                                  },
                               ],
                           },
                       ]
@@ -477,7 +537,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                       },
                   ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length],
+        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length, historyTarget],
     );
     useGradingRibbon('gradebook', {
         edit,
@@ -527,6 +587,15 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'note', header: g.common.note, kind: 'text', cell: (e) => e.note ?? '—' },
     ];
 
+    const historyColumns: AttendanceColumn<HistoryEntry>[] = [
+        { id: 'item', header: gb.historyItem, kind: 'text', cell: (e) => e.item },
+        { id: 'value', header: gb.historyValue, kind: 'num', cell: (e) => <span dir="ltr" className="sis-grading-history-value">{e.value === '' ? '—' : `${e.value} / ${e.max}`}</span>, text: (e) => e.value },
+        { id: 'state', header: gb.historyState, kind: 'status', tone: (e) => (e.current ? 3 : 0), cell: (e) => (e.current ? gb.historyCurrent : gb.historyReplaced) },
+        { id: 'actor', header: gb.historyBy, kind: 'text', cell: (e) => e.actor ?? '—' },
+        { id: 'at', header: gb.historyAt, kind: 'text', cell: (e) => <span dir="ltr">{e.at.slice(0, 19)}</span>, text: (e) => e.at },
+        { id: 'note', header: gb.historyNote, kind: 'text', cell: (e) => e.note ?? '—' },
+    ];
+
     // «التصفية»: the place and the subject, then «المخطط» — all of it or chosen parts (a heading brings what is under it).
     // One entered mark of one section opens its sheet for entry; any other choice shows the preview below.
     const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: filters.subject_id };
@@ -553,13 +622,31 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         })),
     }];
     const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject']), ...schemeGroup];
+    // A light tint per block of columns: each heading's columns share one, each column outside a heading has its own.
+    const tintOf: Record<number, string> = {};
+    if (register !== null) {
+        let n = 0;
+        let last: string | null = null;
+        register.columns.forEach((c) => {
+            const block = c.group ?? `item-${c.id}`;
+            if (block !== last) {
+                n = (n % 6) + 1;
+                last = block;
+            }
+            tintOf[c.id] = `sis-grading-tint sis-grading-tint--${n}`;
+        });
+    }
     const previewColumns: AttendanceColumn<Register['rows'][number]>[] = register === null ? [] : [
         { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
         { id: 'code', header: gb.studentCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
-        ...(filters.section_id === null ? [{ id: 'section', header: g.common.section, kind: 'text' as const, cell: (row: Register['rows'][number]) => row.section }] : []),
+        // The section only when the heading does not already name it: the letter once the class is above, else the class too.
+        ...(filters.section_id === null && !register.heading.single_section
+            ? [{ id: 'section', header: g.common.section, kind: 'text' as const, cell: (row: Register['rows'][number]) => (register.heading.class !== null ? row.section_letter : row.section) }]
+            : []),
         ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
             id: `item-${c.id}`,
             header: c.abbreviation ?? c.title,
+            className: tintOf[c.id],
             kind: entryOpen && c.leaf ? 'plain' : 'num',
             cell: (row) => {
                 const k = key(row.enrollment_id, c.id);
@@ -590,13 +677,29 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             sort: (row) => Number(row.cells[String(c.id)] || -1),
         })),
         // «القرار»: the subject's result once the decision marks are applied.
-        { id: 'decision', header: gb.decision, kind: 'status', tone: (row) => RESULT_TONE[row.status] ?? 0, cell: (row) => g.resultStatus[row.status] ?? '—' },
+        // Decided (passed, failed, exempt, absent) in the result's colour; not decided yet in a colour of its own.
+        {
+            id: 'decision',
+            header: gb.decision,
+            kind: 'plain',
+            className: 'sis-grading-decision-col',
+            cell: (row) =>
+                row.status === 4 ? (
+                    <span className="sis-grading-decision sis-grading-decision--pending">{gb.decisionPending}</span>
+                ) : (
+                    <span className={`sis-grading-decision sis-grading-decision--done sis-grading-decision--r${row.status}`}>{g.resultStatus[row.status] ?? '—'}</span>
+                ),
+            text: (row) => (row.status === 4 ? gb.decisionPending : (g.resultStatus[row.status] ?? '')),
+            sort: (row) => row.status,
+        },
     ];
     // The group row: each column under the heading it belongs to (الفصل الأول over its months and average …).
     const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
-    const previewSelection = useAttendanceSelection(register?.rows ?? [], (row) => row.enrollment_id, 'grading-register-preview');
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
+            {sheet === null && register !== null && register.columns.length > 0 ? (
+                <RegisterHeading heading={register.heading} sectionChosen={filters.section_id !== null} />
+            ) : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 <AttendanceTable
                     caption={`${gb.preview} · ${gb.students}: ${register.rows.length}`}
@@ -607,6 +710,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     emptyText={g.common.noData}
                     selection={previewSelection}
                     columnGroups={previewGroups}
+                    onOpen={(row) => openHistory(row.enrollment_id)}
                 />
             ) : null}
             {sheet !== null ? (
@@ -630,6 +734,33 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     onConfirm={() => runStep(step, stepNote.trim())}
                     onClose={() => setStep(null)}
                     sections={[{ id: 'gb-step-note', title: gb.stepNote, content: <RegistryTextField label={gb.stepNote} editing value={stepNote} onChange={setStepNote} required /> }]}
+                />
+            ) : null}
+
+            {historyOpen && register !== null && register.history !== null ? (
+                <GradingWindow
+                    title={`${gb.historyTitle} — ${register.rows.find((r) => r.enrollment_id === register.history_of)?.name ?? ''}`}
+                    wide
+                    onClose={() => setHistoryOpen(false)}
+                    sections={[
+                        {
+                            id: 'gb-history',
+                            title: gb.historyTitle,
+                            plain: true,
+                            content: (
+                                <AttendanceTable
+                                    caption={gb.historyTitle}
+                                    storageKey="grading-register-history"
+                                    rows={register.history}
+                                    rowKey={(e) => e.id}
+                                    columns={historyColumns}
+                                    emptyText={g.common.noData}
+                                    fit={false}
+                                    pageSize={50}
+                                />
+                            ),
+                        },
+                    ]}
                 />
             ) : null}
 

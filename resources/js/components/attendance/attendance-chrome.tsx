@@ -75,7 +75,7 @@ import {
 } from '@/components/sis/table-row-selection';
 import { Button } from '@/components/ui/button';
 import { useFitTablePageSize } from '@/hooks/use-fit-table-page-size';
-import { useResizableTableColumns } from '@/hooks/use-resizable-table-columns';
+import { columnHeaderCells, useResizableTableColumns } from '@/hooks/use-resizable-table-columns';
 import { useResizableTableRows } from '@/hooks/use-resizable-table-rows';
 import { useSmoothVerticalScroll } from '@/hooks/use-smooth-vertical-scroll';
 import { t } from '@/i18n';
@@ -830,6 +830,8 @@ export type AttendanceColumn<T> = {
     text?: (row: T) => ReactNode;
     /** Header-click sort value (defaults to the cell's text); `false` = not sortable (default for kind=plain). */
     sort?: ((row: T) => SortValue) | false;
+    /** Extra class on the column's header and body cells (e.g. a light tint for a block of columns). */
+    className?: string;
 };
 
 /** Server-side paging: the page size follows the visible height and is sent back as `per_page`. */
@@ -1159,7 +1161,7 @@ export function AttendanceTable<T>({
     // A column squeezed below its text gets a smaller font so the text stays whole; back to full size when it is wide enough.
     const applyFitScale = () => {
         const table = tableRef.current;
-        const head = table?.tHead?.rows[table.tHead.rows.length - 1]?.cells;
+        const head = table ? columnHeaderCells(table) : undefined;
         if (!fit || table === null || !head) {
             return;
         }
@@ -1237,7 +1239,7 @@ export function AttendanceTable<T>({
     // header. Works on the intended widths (style), not offsetWidth (cell borders would inflate it on every pass).
     useLayoutEffect(() => {
         const table = tableRef.current;
-        const cells = Array.from(table?.tHead?.rows[(table?.tHead?.rows.length ?? 1) - 1]?.cells ?? []);
+        const cells = table ? columnHeaderCells(table) : [];
         if (
             table === null ||
             cells.length === 0 ||
@@ -1351,83 +1353,101 @@ export function AttendanceTable<T>({
                             </colgroup>
                         ) : null}
                         <thead>
-                            {columnGroups ? (
-                                <tr className="sis-attendance-table__groups">
-                                    {selection ? <th aria-hidden /> : null}
-                                    <th aria-hidden />
-                                    {columns
-                                        .map((c) => ({ id: c.id, label: columnGroups[c.id] ?? null }))
-                                        .reduce<Array<{ key: string; label: string | null; span: number }>>((runs, c) => {
-                                            const last = runs[runs.length - 1];
-                                            if (last && last.label !== null && last.label === c.label) {
-                                                last.span += 1;
-                                            } else {
-                                                runs.push({ key: c.id, label: c.label, span: 1 });
-                                            }
-
-                                            return runs;
-                                        }, [])
-                                        .map((run) => (
-                                            <th key={`g-${run.key}`} colSpan={run.span} className={run.label ? 'sis-attendance-table__group' : undefined} scope="colgroup">
-                                                {run.label ?? ''}
-                                            </th>
-                                        ))}
-                                </tr>
-                            ) : null}
-                            <tr>
-                                {selection ? (
-                                    <th className="sis-admission-drafts-table__select">
+                            {(() => {
+                                // With `columnGroups`: a column under no group spans both header rows (merged with the
+                                // empty cell above it); grouped columns sit under their group's cell.
+                                const span = columnGroups ? 2 : undefined;
+                                const selectHead = selection ? (
+                                    <th className="sis-admission-drafts-table__select" rowSpan={span}>
                                         <input
                                             ref={selectAllRef}
                                             type="checkbox"
                                             checked={allChecked}
-                                            disabled={
-                                                selectableIds.length === 0
-                                            }
-                                            aria-label={
-                                                t().attendanceSystem.review
-                                                    .selectAll
-                                            }
-                                            onChange={() =>
-                                                selection.toggleAll(
-                                                    selectableIds,
-                                                )
-                                            }
+                                            disabled={selectableIds.length === 0}
+                                            aria-label={t().attendanceSystem.review.selectAll}
+                                            onChange={() => selection.toggleAll(selectableIds)}
                                         />
                                     </th>
-                                ) : null}
-                                <th className="sis-admission-drafts-table__num">
-                                    #
-                                </th>
-                                {columns.map((c) => (
+                                ) : null;
+                                const numHead = (
+                                    <th className="sis-admission-drafts-table__num" rowSpan={span}>
+                                        #
+                                    </th>
+                                );
+                                const colHead = (c: AttendanceColumn<T>, rowSpan?: number) => (
                                     <th
                                         key={c.id}
+                                        rowSpan={rowSpan}
                                         className={
-                                            c.kind === 'num'
-                                                ? 'sis-admission-drafts-table__num'
-                                                : c.kind === 'name'
-                                                  ? 'sis-admission-drafts-table__name-head'
-                                                  : undefined
+                                            [
+                                                c.kind === 'num'
+                                                    ? 'sis-admission-drafts-table__num'
+                                                    : c.kind === 'name'
+                                                      ? 'sis-admission-drafts-table__name-head'
+                                                      : '',
+                                                c.className ?? '',
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ') || undefined
                                         }
-                                        aria-sort={
-                                            sortable(c)
-                                                ? ariaSort(sort, c.id)
-                                                : undefined
-                                        }
+                                        aria-sort={sortable(c) ? ariaSort(sort, c.id) : undefined}
                                     >
                                         {sortable(c) ? (
-                                            <SortButton
-                                                sort={sort}
-                                                column={c.id}
-                                            >
+                                            <SortButton sort={sort} column={c.id}>
                                                 {c.header}
                                             </SortButton>
                                         ) : (
                                             c.header
                                         )}
                                     </th>
-                                ))}
-                            </tr>
+                                );
+                                if (!columnGroups) {
+                                    return (
+                                        <tr>
+                                            {selectHead}
+                                            {numHead}
+                                            {columns.map((c) => colHead(c))}
+                                        </tr>
+                                    );
+                                }
+                                const runs = columns.reduce<Array<{ label: string | null; cols: AttendanceColumn<T>[] }>>((out, c) => {
+                                    const label = columnGroups[c.id] ?? null;
+                                    const last = out[out.length - 1];
+                                    if (label !== null && last && last.label === label) {
+                                        last.cols.push(c);
+                                    } else {
+                                        out.push({ label, cols: [c] });
+                                    }
+
+                                    return out;
+                                }, []);
+
+                                return (
+                                    <>
+                                        <tr className="sis-attendance-table__groups">
+                                            {selectHead}
+                                            {numHead}
+                                            {runs.map((run) =>
+                                                run.label === null ? (
+                                                    colHead(run.cols[0], 2)
+                                                ) : (
+                                                    <th
+                                                        key={`g-${run.cols[0].id}`}
+                                                        colSpan={run.cols.length}
+                                                        className={['sis-attendance-table__group', run.cols[0].className ?? ''].filter(Boolean).join(' ')}
+                                                        scope="colgroup"
+                                                    >
+                                                        {run.label}
+                                                    </th>
+                                                ),
+                                            )}
+                                        </tr>
+                                        <tr className="sis-attendance-table__subheads">
+                                            {runs.flatMap((run) => (run.label === null ? [] : run.cols.map((c) => colHead(c))))}
+                                        </tr>
+                                    </>
+                                );
+                            })()}
                         </thead>
                         <tbody>
                             {rows.length === 0 && !emptyAsDialog ? (
@@ -1512,10 +1532,10 @@ export function AttendanceTable<T>({
                                             c.kind === 'status' ? (
                                                 <td
                                                     key={c.id}
-                                                    className={tableStatusCellClass(
+                                                    className={`${tableStatusCellClass(
                                                         STATUS_TONES[c.tone?.(row) ?? 0] ??
                                                             'withdrawn',
-                                                    )}
+                                                    )}${c.className ? ` ${c.className}` : ''}`}
                                                 >
                                                     <div className="sis-students-table__cell-scroll">
                                                         {c.cell(row, index)}
@@ -1524,9 +1544,11 @@ export function AttendanceTable<T>({
                                             ) : (
                                                 <td
                                                     key={c.id}
-                                                    className={cellClass(
-                                                        c.kind,
-                                                    )}
+                                                    className={
+                                                        [cellClass(c.kind), c.className]
+                                                            .filter(Boolean)
+                                                            .join(' ') || undefined
+                                                    }
                                                 >
                                                     {c.kind === 'plain' ||
                                                     c.kind === 'num' ? (
