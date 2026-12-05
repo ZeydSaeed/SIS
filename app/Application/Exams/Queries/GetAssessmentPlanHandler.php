@@ -100,6 +100,7 @@ final class GetAssessmentPlanHandler
             'function_params' => $item->functionParams,
             'sources' => $item->sources ?? [],
             'is_final' => $item->isFinal,
+            'abbreviation' => $item->abbreviation,
         ];
     }
 }

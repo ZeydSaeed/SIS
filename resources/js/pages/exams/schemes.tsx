@@ -89,6 +89,7 @@ type Item = {
     function_params: FunctionParams | null;
     sources: number[];
     is_final: boolean;
+    abbreviation: string | null;
 };
 type Scope = { branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_id: number | null };
 type Detail = {
@@ -117,7 +118,7 @@ type Props = {
     canEditTerms: boolean;
 };
 /** A template node as stored (terms by order). */
-type TemplateNode = { kind: number; title: string; title_en?: string; aggregation?: number; delivery_mode?: number; max?: string; weight?: string; pass?: string; required?: boolean; component_type?: number; function?: string; function_arg?: string; evaluation_type?: number; function_params?: FunctionParams; term_order?: number; ref?: string | number; sources?: Array<string | number>; final?: boolean; children?: TemplateNode[] };
+type TemplateNode = { kind: number; title: string; title_en?: string; abbreviation?: string; aggregation?: number; delivery_mode?: number; max?: string; weight?: string; pass?: string; required?: boolean; component_type?: number; function?: string; function_arg?: string; evaluation_type?: number; function_params?: FunctionParams; term_order?: number; ref?: string | number; sources?: Array<string | number>; final?: boolean; children?: TemplateNode[] };
 type TemplateSettings = { pass_score?: string | null; decimals?: number; max_failed_subjects?: number | null; decision_cap?: string | null; scheme_type?: string | null };
 type TemplateDetail = { id: number; name: string; description: string | null; tree: TemplateNode[]; settings: TemplateSettings; version: number };
 /** «النطاق» (owner's request, 2026-12-04): the whole school, or any branches × specializations × classes × sections × subjects (empty = all). */
@@ -527,7 +528,7 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
             id: 'whole-school',
             title: sc.scopeKind,
             icon: Library,
-            tone: 'authority',
+            tone: 'steel',
             onClear: filters.whole_school ? () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: null }) : undefined,
             items: [{ key: 'whole-school', label: sc.scopeWhole, active: filters.whole_school === true, onSelect: () => visitWith('/exams/schemes', { academic_year_id: yearId, ...filters, whole_school: filters.whole_school ? null : 1 }) }],
         },
@@ -878,6 +879,7 @@ function SchemeWindow({
     const role = (i: Item) => (isHeading(i) ? sc.heading : i.kind === 1 ? `${sc.computed} — ${aggregationText(i)}${(i.sources ?? []).length > 0 ? ` ← ${sourceNames(i)}` : ''}${i.is_final ? ` · ★ ${sc.finalBadge}` : ''}` : i.is_final ? `${g.itemKind[i.kind]} · ★ ${sc.finalBadge}` : `${i.kind === 2 ? `${g.itemKind[2]} · ${typeName(itemTypes, 2, i.evaluation_type ?? i.delivery_mode)}` : g.itemKind[i.kind]}${i.children === 0 ? ` · ${sc.entered}` : ''}`);
     const blockColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => row.title, sort: false },
+        { id: 'abbr', header: sc.abbreviation, kind: 'text', cell: (row) => row.abbreviation ?? '—', sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: role, sort: false },
         { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{fmt(row.max_score)}</span>, sort: false },
         { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{fmt(row.weight)}</span>, sort: false },
@@ -919,6 +921,7 @@ function SchemeWindow({
             kind: String(item?.kind ?? kinds[0] ?? 2),
             title: item?.title ?? '',
             title_en: item?.title_en ?? '',
+            abbreviation: item?.abbreviation ?? '',
             max: item?.max_score ?? '',
             weight: item?.weight ?? '',
             pass: item?.pass_score ?? '',
@@ -1050,6 +1053,7 @@ function SchemeWindow({
         );
     const treeColumns: AttendanceColumn<Item>[] = [
         { id: 'title', header: sc.itemTitle, kind: 'name', cell: (row) => cellInput(row, 'title', sc.itemTitle, row.title), text: (row) => row.title, sort: false },
+        { id: 'abbr', header: sc.abbreviation, kind: 'text', cell: (row) => row.abbreviation ?? '—', sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: role, sort: false },
         { id: 'max', header: sc.maxScore, kind: 'plain', cell: (row) => cellInput(row, 'max', sc.maxScore, row.max_score), sort: false },
         { id: 'weight', header: sc.weightLabel, kind: 'plain', cell: (row) => cellInput(row, 'weight', sc.weightLabel, row.weight), sort: false },
@@ -1337,6 +1341,7 @@ function TemplateTree({
             text: (row) => row.node.title,
             sort: false,
         },
+        { id: 'abbr', header: sc.abbreviation, kind: 'text', cell: (row) => row.node.abbreviation ?? '—', sort: false },
         { id: 'role', header: sc.kind, kind: 'text', cell: (row) => role(row.node), sort: false },
         { id: 'max', header: sc.maxScore, kind: 'num', cell: (row) => <span dir="ltr">{row.node.max ?? '—'}</span>, sort: false },
         { id: 'weight', header: sc.weightLabel, kind: 'num', cell: (row) => <span dir="ltr">{row.node.weight ?? '—'}</span>, sort: false },
@@ -1383,7 +1388,7 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
             mode, id: null, parent_id: parentKey === '' ? null : Number(parentKey), target: node, parent: parentKey,
             sources: (node?.sources ?? []).map((ref) => String(rows.find((r) => String(r.node.ref) === String(ref))?.key ?? '')).filter((x) => x !== ''),
             isFinal: node?.final === true,
-            kind: String(node?.kind ?? kinds[0] ?? 2), title: node?.title ?? '', title_en: node?.title_en ?? '', max: node?.max ?? '', weight: node?.weight ?? '', pass: node?.pass ?? '',
+            kind: String(node?.kind ?? kinds[0] ?? 2), title: node?.title ?? '', title_en: node?.title_en ?? '', abbreviation: node?.abbreviation ?? '', max: node?.max ?? '', weight: node?.weight ?? '', pass: node?.pass ?? '',
             aggregation: node === null ? '1' : node.kind === 1 && (node.aggregation === undefined || node.aggregation === null) ? '' : String(node.aggregation ?? 1), evaluation: evaluationValue(node?.delivery_mode ?? 1, node?.evaluation_type ?? null),
             component: node?.component_type ? String(node.component_type) : '', term: node?.term_order ? String(node.term_order) : '', required: node?.required ?? true,
             fn: node?.function ?? '', fnArg: node?.function_arg ?? '', fnParams: node?.function_params ?? null,
@@ -1408,7 +1413,7 @@ function TemplateEditor({ template, terms, itemTypes, functions, typeNames, onCl
             rows.forEach((r) => { r.node.final = undefined; });
         }
         const next: TemplateNode = {
-            kind: b.kind, title: b.title, title_en: b.title_en ?? undefined, aggregation: b.aggregation ?? undefined, delivery_mode: b.delivery_mode ?? undefined, max: b.max ?? undefined,
+            kind: b.kind, title: b.title, title_en: b.title_en ?? undefined, abbreviation: b.abbreviation ?? undefined, aggregation: b.aggregation ?? undefined, delivery_mode: b.delivery_mode ?? undefined, max: b.max ?? undefined,
             weight: b.weight ?? undefined, pass: b.pass ?? undefined, required: b.is_required, component_type: b.component_type ?? undefined, function: b.function_code ?? undefined,
             function_arg: b.function_arg ?? undefined, evaluation_type: b.evaluation_type ?? undefined, function_params: b.function_params ?? undefined,
             term_order: !inherited && b.kind <= 2 && form.term !== '' ? Number(form.term) : undefined,

@@ -165,8 +165,8 @@ function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
     };
     const panel: PanelGroup[] = [
         ...usePlaceFilters('/exams/assignments', f, ['branch', 'department', 'class', 'section', 'subject']),
-        choice('part', a.part, Layers, 'amber', 'part', [{ value: 'whole', label: a.whole }, ...Object.entries(a.parts).map(([v, label]) => ({ value: v, label }))]),
-        choice('role', a.role, UsersRound, 'sky', 'role', [{ value: '1', label: a.main }, { value: '2', label: a.assistant }]),
+        choice('part', a.part, Layers, 'violet', 'part', [{ value: 'whole', label: a.whole }, ...Object.entries(a.parts).map(([v, label]) => ({ value: v, label }))]),
+        choice('role', a.role, UsersRound, 'teal', 'role', [{ value: '1', label: a.main }, { value: '2', label: a.assistant }]),
         statusGroup(g.common.status, { 1: a.active, 2: a.ended }, [1, 2], filters?.status ?? null, (v) => go({ status: v })),
     ];
 

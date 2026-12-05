@@ -256,6 +256,7 @@ final class SchemeController extends GradingController
             functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
             sources: isset($v['sources']) ? array_map('intval', (array) $v['sources']) : null,
             isFinal: (bool) ($v['is_final'] ?? false),
+            abbreviation: isset($v['abbreviation']) ? (string) $v['abbreviation'] : null,
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');
@@ -288,6 +289,7 @@ final class SchemeController extends GradingController
             functionParams: isset($v['function_params']) ? (array) $v['function_params'] : null,
             sources: isset($v['sources']) ? array_map('intval', (array) $v['sources']) : null,
             isFinal: (bool) ($v['is_final'] ?? false),
+            abbreviation: isset($v['abbreviation']) ? (string) $v['abbreviation'] : null,
         ));
 
         return back()->with('success', 'grading.flash.scheme_saved');

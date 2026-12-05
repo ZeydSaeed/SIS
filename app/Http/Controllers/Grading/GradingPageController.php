@@ -42,11 +42,20 @@ final class GradingPageController extends GradingController
             }
         }
 
+        // «سجل الدرجات» preview (owner's request, 2026-12-05): the chosen place and subject with the chosen parts of the
+        // scheme (`items`, comma-separated; none = all) — whenever one period's sheet is not open for entry.
+        $items = array_values(array_filter(array_map('intval', explode(',', (string) $request->query('items', ''))), static fn (int $i): bool => $i > 0));
+        $place = [...self::place($request), 'section_id' => $sectionId];
+        $register = $subjectId !== null
+            ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, $items)
+            : null;
+
         return Inertia::render('exams/gradebook', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
-            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'item_id' => $itemId],
+            'filters' => ['section_id' => $sectionId, 'subject_id' => $subjectId, 'item_id' => $itemId, 'items' => $items, ...self::place($request)],
             'picker' => $this->queries->picker($this->schoolId(), $yearId, $userId, $sectionId, $subjectId),
+            'register' => $register,
             'sheet' => $sheet,
             'sheetError' => $sheetError,
             'rowErrors' => $request->session()->get('grading_errors', []),

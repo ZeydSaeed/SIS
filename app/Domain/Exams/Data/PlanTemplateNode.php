@@ -29,5 +29,6 @@ final readonly class PlanTemplateNode
         /** «يُحسب من»: refs of the nodes this computed node combines. @var list<string> */
         public array $sources = [],
         public bool $isFinal = false,
+        public ?string $abbreviation = null,
     ) {}
 }

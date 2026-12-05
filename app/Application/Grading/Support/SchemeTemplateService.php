@@ -136,6 +136,7 @@ final class SchemeTemplateService
                 isset($node['function_params']) && is_array($node['function_params']) ? $node['function_params'] : null,
                 null,
                 (bool) ($node['final'] ?? false),
+                isset($node['abbreviation']) ? (string) $node['abbreviation'] : null,
             );
             $computed = $kind === 1 && $f->aggregation !== null;
             $termOrder = isset($node['term_order']) && $kind <= 2 ? (int) $node['term_order'] : null;
@@ -158,6 +159,7 @@ final class SchemeTemplateService
                 'evaluation_type' => $f->evaluationType,
                 'function_params' => $f->functionParams,
                 'ref' => isset($node['ref']) ? (string) $node['ref'] : null,
+                'abbreviation' => $f->abbreviation,
                 'sources' => $computed && is_array($node['sources'] ?? null) && $node['sources'] !== [] ? array_values(array_map('strval', $node['sources'])) : null,
                 'final' => $f->isFinal ? true : null,
                 'term_order' => $termOrder,
@@ -276,6 +278,7 @@ final class SchemeTemplateService
                     functionArg: $node['function_arg'] ?? null,
                     evaluationType: isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
                     functionParams: isset($node['function_params']) ? (array) $node['function_params'] : null,
+                    abbreviation: isset($node['abbreviation']) ? (string) $node['abbreviation'] : null,
                 ))->itemIds;
                 if (isset($node['ref'])) {
                     $refs[(string) $node['ref']] = $itemIds[0] ?? null;
@@ -315,6 +318,7 @@ final class SchemeTemplateService
                 functionArg: $node['function_arg'] ?? null,
                 evaluationType: isset($node['evaluation_type']) ? (int) $node['evaluation_type'] : null,
                 functionParams: isset($node['function_params']) ? (array) $node['function_params'] : null,
+                abbreviation: isset($node['abbreviation']) ? (string) $node['abbreviation'] : null,
                 sources: array_values(array_filter(array_map(static fn (mixed $ref): ?int => $refs[(string) $ref] ?? null, (array) ($node['sources'] ?? [])))) ?: null,
                 isFinal: (bool) ($node['final'] ?? false),
             ));
@@ -356,6 +360,7 @@ final class SchemeTemplateService
                     'evaluation_type' => $i->evaluationType,
                     'function_params' => $i->functionParams,
                     'ref' => $i->id,
+                    'abbreviation' => $i->abbreviation,
                     'sources' => $i->sources,
                     'final' => $i->isFinal ? true : null,
                     'term_order' => $i->termId === null ? null : ($termOrder[$i->termId] ?? null),

@@ -133,6 +133,29 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function the_register_previews_the_chosen_parts_and_items_carry_an_abbreviation(): void
+    {
+        $s = $this->scene();
+        $manager = $this->user('GradesManager', $s['school']);
+        $this->actingAs($manager);
+        $this->save($s, [['enrollment_id' => $s['students'][0], 'item_id' => $s['theory'], 'value' => '15']], 'reg-save');
+        $items = SchemaHelper::qualified('exams', 'assessment_plan_items');
+        $plans = SchemaHelper::qualified('exams', 'assessment_plans');
+        DB::table($plans)->where('id', $s['plan'])->update(['status' => 1]);
+        DB::table($items)->where('id', $s['theory'])->update(['abbreviation' => 'ن 1']);
+        DB::table($plans)->where('id', $s['plan'])->update(['status' => 2]);
+
+        $get = fn (string $q) => $this->withSession(['current_school_id' => $s['school']])->get('/exams/gradebook?academic_year_id='.$s['year'].'&subject_id='.$s['subject'].$q);
+        $get('&section_id='.$s['section'])->assertOk()->assertInertia(fn ($a) => $a
+            ->where('sheet', null)
+            ->has('register.rows', count($s['students']))
+            ->where('register.columns', fn ($cols) => collect($cols)->contains(fn ($c) => $c['id'] === $s['theory'] && $c['abbreviation'] === 'ن 1'))
+            ->where('register.rows', fn ($rows) => collect($rows)->firstWhere('enrollment_id', $s['students'][0])['cells'][(string) $s['theory']] !== ''));
+        // One chosen part → only it (and what is under it); the whole class when no section is chosen.
+        $get('&class_id='.$s['class'].'&items='.$s['theory'])->assertOk()->assertInertia(fn ($a) => $a->has('register.columns', 1)->has('register.rows', count($s['students'])));
+    }
+
+    #[Test]
     public function manual_marks_go_to_the_official_source_without_any_exam_record(): void
     {
         $s = $this->scene();

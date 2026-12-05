@@ -31,7 +31,7 @@ final class AddAssessmentPlanItemsHandler implements CommandHandler
             $command->idempotencyKey,
             $command->correlationId,
             ['plan_id' => $command->planId, 'parent_id' => $command->parentId, 'titles' => $command->titles, 'fields' => self::fieldsPayload($command)],
-            fn (): array => $this->editor->addItems($command->planId, $command->schoolId, $command->parentId, AssessmentPlanRules::fields($command->kind, $command->titles[0] ?? '', $command->termId, $command->examTypeId, $command->deliveryMode, $command->aggregation, $command->maxScore, $command->weight, $command->titleEn, $command->passScore, $command->isRequired, $command->componentType, $command->function, $command->functionArg, $command->evaluationType, $command->functionParams, $command->sources, $command->isFinal), $command->titles),
+            fn (): array => $this->editor->addItems($command->planId, $command->schoolId, $command->parentId, AssessmentPlanRules::fields($command->kind, $command->titles[0] ?? '', $command->termId, $command->examTypeId, $command->deliveryMode, $command->aggregation, $command->maxScore, $command->weight, $command->titleEn, $command->passScore, $command->isRequired, $command->componentType, $command->function, $command->functionArg, $command->evaluationType, $command->functionParams, $command->sources, $command->isFinal, $command->abbreviation), $command->titles),
         );
     }
 
@@ -56,6 +56,7 @@ final class AddAssessmentPlanItemsHandler implements CommandHandler
             'function_params' => $command->functionParams,
             'sources' => $command->sources,
             'is_final' => $command->isFinal,
+            'abbreviation' => $command->abbreviation,
         ];
     }
 }

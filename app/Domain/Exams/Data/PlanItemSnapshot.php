@@ -38,6 +38,8 @@ final readonly class PlanItemSnapshot
         public ?array $sources = null,
         /** The item whose mark is the subject's final mark («الدرجة النهائية للمادة»). */
         public bool $isFinal = false,
+        /** «رمز الاختصار»: the item's short code in the tables (e.g. «ش 1»). */
+        public ?string $abbreviation = null,
     ) {}
 
     /** «عنوان»: a calculated-kind item without aggregation only groups the items under it. */

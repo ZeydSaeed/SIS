@@ -125,7 +125,7 @@ final class AssessmentPlanEditor
                 $fields->aggregation?->value, $fields->maxScore, $fields->weight,
                 $fields->titleEn, $fields->passScore, $fields->isRequired, $fields->componentType,
                 $fields->function?->value, $fields->functionArg, $fields->evaluationType, $fields->functionParams,
-                $fields->sources, $fields->isFinal && count($titles) === 1,
+                $fields->sources, $fields->isFinal && count($titles) === 1, $fields->abbreviation,
             );
             if ($one->isFinal) {
                 $this->plans->clearFinal($planId, 0);
@@ -405,6 +405,7 @@ final class AssessmentPlanEditor
                 $node->kind->value, $node->title,
                 $node->termOrder === null ? null : ($termByOrder[$node->termOrder] ?? end($termByOrder)),
                 $typeId, $node->deliveryMode?->value, $node->aggregation?->value, $node->maxScore, $node->weight,
+                abbreviation: $node->abbreviation,
             );
             $id = $this->plans->insertItem($planId, $schoolId, $parentId, $fields, $sort);
             $ids[] = $id;
@@ -443,6 +444,7 @@ final class AssessmentPlanEditor
                     $item->aggregation, $item->maxScore, $item->weight,
                     $item->titleEn, $item->passScore, $item->isRequired, $item->componentType,
                     $item->function, $item->functionArg, $item->evaluationType, $item->functionParams,
+                    null, false, $item->abbreviation,
                 ), $item->sortOrder);
                 $map[$item->id] = $id;
                 $links[] = $item;

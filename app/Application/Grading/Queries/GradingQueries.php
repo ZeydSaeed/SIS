@@ -207,6 +207,108 @@ final class GradingQueries
         ];
     }
 
+    /**
+     * «سجل الدرجات» preview (owner's request, 2026-12-05): the students of the chosen place (a section, a class or all
+     * the user may see, narrowed by branch / specialization) in a subject, with a column per chosen part of the scheme
+     * — an entered mark as stored, a computed item as calculated. Read only: entry stays on one period's sheet.
+     *
+     * @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int, section_id?: ?int}  $place
+     * @param  list<int>  $itemIds  chosen items (a heading brings the items under it); empty = the whole scheme
+     * @return array{tree: list<array<string, mixed>>, columns: list<array<string, mixed>>, rows: list<array<string, mixed>>, decimals: int}
+     */
+    public function register(int $schoolId, int $academicYearId, int $userId, array $place, int $subjectId, array $itemIds): array
+    {
+        $allowed = $this->picker($schoolId, $academicYearId, $userId, null, null)['sections'];
+        $sections = array_values(array_filter($allowed, static fn (array $s): bool => ($place['section_id'] ?? null) !== null
+            ? $s['id'] === $place['section_id']
+            : (($place['class_id'] ?? null) === null || $s['class_id'] === $place['class_id'])));
+
+        $tree = [];
+        $columns = [];
+        $rows = [];
+        $decimals = 2;
+        $planItems = null;
+        foreach ($sections as $section) {
+            try {
+                $out = $this->results->calculate($schoolId, $academicYearId, $section['id'], $subjectId, false);
+            } catch (GradingException) {
+                continue;
+            }
+            if ($planItems === null && $out['plans'] !== []) {
+                $plan = $this->plans->plan($out['plans'][0], $schoolId);
+                $decimals = $plan?->decimals ?? 2;
+                $planItems = $this->plans->items($out['plans'][0]);
+                [$tree, $columns] = self::registerColumns($planItems, $itemIds);
+            }
+            foreach ($out['rows'] as $r) {
+                $student = $r['student'];
+                if ((($place['branch_id'] ?? null) !== null && $student->branchId !== $place['branch_id'])
+                    || (($place['department_id'] ?? null) !== null && $student->departmentId !== $place['department_id'])) {
+                    continue;
+                }
+                $nodes = [];
+                foreach ($r['calc']->trace['nodes'] ?? [] as $node) {
+                    $nodes[(int) $node['id']] = $node;
+                }
+                $cells = [];
+                foreach ($columns as $c) {
+                    $node = $nodes[$c['id']] ?? null;
+                    $cells[(string) $c['id']] = $node === null ? ''
+                        : match ($node['state']) {
+                            'absent' => 'غ',
+                            'excused' => 'م',
+                            'missing', 'heading' => '',
+                            default => $node['score'] === null ? '' : number_format((float) $node['score'], $decimals, '.', ''),
+                        };
+                }
+                $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section' => $section['class_name'].' — '.$section['name'], 'cells' => $cells];
+            }
+        }
+
+        return ['tree' => $tree, 'columns' => $columns, 'rows' => $rows, 'decimals' => $decimals];
+    }
+
+    /**
+     * The scheme as a list in tree order (for choosing its parts) and the columns of the chosen parts.
+     *
+     * @param  list<PlanItemSnapshot>  $items
+     * @param  list<int>  $chosen
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private static function registerColumns(array $items, array $chosen): array
+    {
+        $children = GradingPlans::children($items);
+        $tree = [];
+        $walk = static function (int $parent, int $depth) use (&$walk, &$tree, $children): void {
+            foreach ($children[$parent] ?? [] as $item) {
+                $tree[] = ['id' => $item->id, 'parent_id' => $item->parentId, 'depth' => $depth, 'title' => $item->title, 'abbreviation' => $item->abbreviation,
+                    'kind' => $item->kind->value, 'heading' => $item->isHeading(), 'max' => $item->maxScore];
+                $walk($item->id, $depth + 1);
+            }
+        };
+        $walk(0, 0);
+        $inside = static function (int $id) use (&$inside, $children): array {
+            $out = [$id];
+            foreach ($children[$id] ?? [] as $kid) {
+                $out = [...$out, ...$inside($kid->id)];
+            }
+
+            return $out;
+        };
+        $wanted = [];
+        foreach ($chosen === [] ? array_map(static fn (array $t): int => $t['id'], $tree) : $chosen as $id) {
+            foreach ($inside($id) as $x) {
+                $wanted[$x] = true;
+            }
+        }
+        $columns = array_values(array_map(
+            static fn (array $t): array => ['id' => $t['id'], 'title' => $t['title'], 'abbreviation' => $t['abbreviation'], 'kind' => $t['kind'], 'max' => $t['max']],
+            array_filter($tree, static fn (array $t): bool => isset($wanted[$t['id']]) && ! $t['heading']),
+        ));
+
+        return [$tree, $columns];
+    }
+
     public function reads(): GradingReadPort
     {
         return $this->reads;

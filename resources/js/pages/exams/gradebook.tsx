@@ -5,6 +5,7 @@ import {
     Eraser,
     FileUp,
     History,
+    ListTree,
     Lock,
     LockOpen,
     PencilLine,
@@ -20,11 +21,12 @@ import {
     AttendanceTable,
     useAttendanceHomeFilters,
     useAttendanceMessages,
+    useAttendanceSelection,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -55,9 +57,17 @@ type Picker = {
     subjects: Array<{ id: number; name: string; code: string }>;
     periods: Array<{ id: number; plan_id: number; plan_name: string; title: string; max: string | null; sheet_id: number | null; status: number }>;
 };
+/** «سجل الدرجات» preview: the scheme's items (to choose its parts) and the chosen columns per student. */
+type Register = {
+    tree: Array<{ id: number; parent_id: number | null; depth: number; title: string; abbreviation: string | null; kind: number; heading: boolean; max: string | null }>;
+    columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null }>;
+    rows: Array<{ enrollment_id: number; name: string; code: string | null; section: string; cells: Record<string, string> }>;
+    decimals: number;
+};
 type Props = {
     yearId: number;
-    filters: { section_id: number | null; subject_id: number | null; item_id: number | null };
+    filters: { section_id: number | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number | null; department_id?: number | null; class_id?: number | null };
+    register?: Register | null;
     picker: Picker;
     sheet: Sheet | null;
     sheetError: string | null;
@@ -96,7 +106,7 @@ export default function Gradebook(props: Props) {
     );
 }
 
-function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors }: Props) {
+function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null }: Props) {
     const g = t().grading;
     const gb = g.gradebook;
     const { showInfo, showError } = usePageError();
@@ -412,45 +422,16 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     const go = (next: Partial<Props['filters']>) => visitWith('/exams/gradebook', { academic_year_id: yearId, ...filters, ...next });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/gradebook', { academic_year_id: year }));
-    useAttendanceHomeFilters(
-        [
-            yearSpec,
-            {
-                key: 'section',
-                type: 'single',
-                label: g.common.section,
-                value: filters.section_id === null ? '' : String(filters.section_id),
-                options: picker.sections.map((s) => ({ value: String(s.id), label: `${s.class_name} — ${s.name}` })),
-                onChange: (v: string) => go({ section_id: v === '' ? null : Number(v), item_id: null }),
-            },
-            {
-                key: 'subject',
-                type: 'single',
-                label: g.common.subject,
-                value: filters.subject_id === null ? '' : String(filters.subject_id),
-                options: picker.subjects.map((s) => ({ value: String(s.id), label: s.name })),
-                onChange: (v: string) => go({ subject_id: v === '' ? null : Number(v), item_id: null }),
-            },
-            {
-                key: 'period',
-                type: 'single',
-                label: g.common.period,
-                value: filters.item_id === null ? '' : String(filters.item_id),
-                options: picker.periods.map((p) => ({ value: String(p.id), label: `${p.title} — ${g.sheetStatus[p.status]}` })),
-                onChange: (v: string) => go({ item_id: v === '' ? null : Number(v) }),
-            },
-        ],
-        null,
-        [yearId, filters, picker, yearSpec.options.length],
-    );
+    // The place, subject and scheme are chosen in the side panel («التصفية»); the Home tab keeps the year only.
+    useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
     useAttendanceMessages(
         sheetError !== null
             ? [{ key: `gb-error-${sheetError}`, text: resolveUiMessage(sheetError), tone: 'error' }]
             : sheet === null
               ? [
                     {
-                        key: filters.section_id && filters.subject_id && picker.periods.length === 0 ? 'gb-no-periods' : 'gb-pick',
-                        text: filters.section_id && filters.subject_id && picker.periods.length === 0 ? gb.noPeriods : gb.pick,
+                        key: filters.subject_id === null ? 'gb-pick' : register !== null && register.columns.length === 0 ? 'gb-no-periods' : 'gb-preview',
+                        text: filters.subject_id === null ? gb.pickPanel : register !== null && register.columns.length === 0 ? gb.noPeriods : gb.previewHelp,
                         tone: 'info',
                     },
                 ]
@@ -470,9 +451,57 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'note', header: g.common.note, kind: 'text', cell: (e) => e.note ?? '—' },
     ];
 
-    const panel = usePlaceFilters('/exams/gradebook', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject']);
+    // «التصفية»: the place and the subject, then «المخطط» — all of it or chosen parts (a heading brings what is under it).
+    // One entered mark of one section opens its sheet for entry; any other choice shows the preview below.
+    const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: filters.subject_id };
+    const chosen = filters.items ?? [];
+    const pickItems = (next: number[]) => {
+        const one = next.length === 1 ? register?.tree.find((x) => x.id === next[0]) : undefined;
+        visitWith('/exams/gradebook', { ...placeValues, items: next.length === 0 ? null : next.join(','), item_id: one !== undefined && one.kind === 2 && filters.section_id !== null ? one.id : null });
+    };
+    const schemeGroup: PanelGroup[] = register === null || register.tree.length === 0 ? [] : [{
+        id: 'scheme',
+        title: gb.schemeParts,
+        icon: ListTree,
+        tone: 'gold',
+        onClear: chosen.length === 0 ? undefined : () => pickItems([]),
+        items: register.tree.map((x) => ({
+            key: `scheme-${x.id}`,
+            label: `${'\u00a0'.repeat(x.depth * 2)}${x.abbreviation ? `${x.abbreviation} · ` : ''}${x.title}`,
+            active: chosen.includes(x.id),
+            onSelect: () => pickItems(chosen.includes(x.id) ? chosen.filter((c) => c !== x.id) : [...chosen, x.id]),
+        })),
+    }];
+    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject']), ...schemeGroup];
+    const previewColumns: AttendanceColumn<Register['rows'][number]>[] = register === null ? [] : [
+        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
+        { id: 'code', header: gb.studentCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
+        ...(filters.section_id === null ? [{ id: 'section', header: g.common.section, kind: 'text' as const, cell: (row: Register['rows'][number]) => row.section }] : []),
+        ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
+            id: `item-${c.id}`,
+            header: c.abbreviation ?? c.title,
+            kind: 'num',
+            cell: (row) => <span dir="ltr" title={c.title} className={format.className(row.cells[String(c.id)], c.max ?? '100')}>{row.cells[String(c.id)] || '—'}</span>,
+            text: (row) => row.cells[String(c.id)] ?? '',
+            sort: (row) => Number(row.cells[String(c.id)] || -1),
+        })),
+    ];
+    const previewSelection = useAttendanceSelection(register?.rows ?? [], (row) => row.enrollment_id, 'grading-register-preview');
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
+            {sheet === null && register !== null && register.columns.length > 0 ? (
+                <AttendanceTable
+                    caption={`${gb.preview} · ${gb.students}: ${register.rows.length}`}
+                    storageKey="grading-register-preview"
+                    rows={register.rows}
+                    rowKey={(row) => row.enrollment_id}
+                    columns={previewColumns}
+                    emptyText={g.common.noData}
+                    selection={previewSelection}
+                    fit={false}
+                    pageSize={200}
+                />
+            ) : null}
             {sheet !== null ? (
                 <AttendanceTable
                     caption={`${sheet.period.title} — ${sheet.plan.name} (v${sheet.plan.version}) · ${gb.students}: ${sheet.stats.students} · ${gb.missing}: ${sheet.stats.missing}`}

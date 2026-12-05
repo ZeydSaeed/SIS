@@ -491,6 +491,8 @@ export type ItemForm = {
     kind: string;
     title: string;
     title_en: string;
+    /** «رمز الاختصار»: the short code shown as the item's column heading (e.g. «ش 1»). */
+    abbreviation: string;
     max: string;
     weight: string;
     pass: string;
@@ -613,6 +615,7 @@ export function ItemFormWindow({
                                 <RegistryListField label={sc.kind} editing required value={kindValue} display={kindChoices.find((o) => o.value === kindValue)?.label ?? '—'} options={kindChoices} onChange={chooseKind} />
                                 <RegistryListField label={sc.parentLabel} editing value={form.parent} display={parentOptions.find((o) => o.value === form.parent)?.label ?? sc.parentNone} options={parentOptions} onChange={(v) => setForm({ ...form, parent: v })} />
                                 <RegistryTextField label={sc.itemTitle} editing required value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
+                                <RegistryTextField label={sc.abbreviation} editing value={form.abbreviation} onChange={(v) => setForm({ ...form, abbreviation: v })} />
                                 <RegistryTextField label={sc.titleEn} editing dir="ltr" value={form.title_en} onChange={(v) => setForm({ ...form, title_en: v })} />
                                 {heading ? null : form.kind === '1' ? (
                                     <RegistryListField
@@ -713,6 +716,7 @@ export function itemBody(f: ItemForm, term: number | null) {
         title: f.title.trim(),
         titles: [f.title.trim()],
         title_en: f.title_en.trim() || null,
+        abbreviation: f.abbreviation.trim() || null,
         max: kind === 1 ? null : f.max.trim() || null,
         weight: f.weight.trim() || null,
         pass: f.pass.trim() || null,

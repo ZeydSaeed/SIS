@@ -22566,3 +22566,14 @@ tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background:
 .sis-grading-state { display: inline-block; padding: 0.0625rem 0.625rem; border-radius: 999px; font-weight: 700; }
 .sis-grading-state--active { background: color-mix(in srgb, var(--sis-admission-status-4) 18%, #ffffff); color: var(--sis-admission-status-6); }
 .sis-grading-state--inactive { background: color-mix(in srgb, var(--sis-admission-status-7) 12%, #ffffff); color: var(--sis-admission-status-7); }
+
+/* «التصفية»: more group colours, so each group has its own (owner's request, 2026-12-05). */
+.sis-grading-panel__group[data-tone='steel'] { --chip: var(--sis-steel); }
+.sis-grading-panel__group[data-tone='violet'] { --chip: #6d4c9f; }
+.sis-grading-panel__group[data-tone='teal'] { --chip: #2a9d8f; }
+.sis-grading-panel__group[data-tone='gold'] { --chip: #b8860b; }
+.sis-att-tone--violet { color: #6d4c9f; }
+.sis-att-tone--teal { color: #2a9d8f; }
+.sis-att-tone--gold { color: #b8860b; }
+.sis-grading-panel__group[data-tone='coral'] { --chip: #d1603d; }
+.sis-att-tone--coral { color: #d1603d; }

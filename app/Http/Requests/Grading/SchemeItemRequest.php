@@ -31,6 +31,7 @@ final class SchemeItemRequest extends AssessmentPlanRequest
             'sources' => ['nullable', 'array', 'max:50'],
             'sources.*' => ['integer', 'min:1'],
             'is_final' => ['nullable', 'boolean'],
+            'abbreviation' => ['nullable', 'string', 'max:20'],
             'function_params.op' => ['nullable', 'string', 'max:2'],
             'function_params.value' => ['nullable', 'numeric', 'between:0,100'],
             'function_params.then' => ['nullable', 'string', 'max:10'],

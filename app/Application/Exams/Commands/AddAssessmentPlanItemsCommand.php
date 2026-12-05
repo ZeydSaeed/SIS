@@ -35,5 +35,6 @@ final readonly class AddAssessmentPlanItemsCommand implements Command
         /** @var list<int>|null */
         public ?array $sources = null,
         public bool $isFinal = false,
+        public ?string $abbreviation = null,
     ) {}
 }

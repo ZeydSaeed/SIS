@@ -20,7 +20,7 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
 {
     private const PLAN_COLUMNS = ['id', 'school_id', 'academic_year_id', 'code', 'name', 'status', 'version_no', 'based_on_plan_id', 'effective_from', 'effective_to', 'pass_score', 'decimals', 'max_failed_subjects', 'decision_cap', 'scheme_type'];
 
-    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type', 'function_code', 'function_arg', 'evaluation_type', 'function_params', 'sources', 'is_final'];
+    private const ITEM_COLUMNS = ['id', 'plan_id', 'parent_id', 'kind', 'title', 'term_id', 'exam_type_id', 'delivery_mode', 'aggregation', 'max_score', 'weight', 'sort_order', 'title_en', 'pass_score', 'is_required', 'component_type', 'function_code', 'function_arg', 'evaluation_type', 'function_params', 'sources', 'is_final', 'abbreviation'];
 
     public function yearExists(int $academicYearId): bool
     {
@@ -314,6 +314,7 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             'function_params' => $f->functionParams === null ? null : json_encode($f->functionParams, JSON_UNESCAPED_UNICODE),
             'sources' => $f->sources === null ? null : json_encode(array_values($f->sources)),
             'is_final' => $f->isFinal,
+            'abbreviation' => $f->abbreviation,
         ];
     }
 
@@ -363,6 +364,7 @@ final class EloquentAssessmentPlanRepository implements AssessmentPlanRepository
             functionParams: ($r->function_params ?? null) === null ? null : (array) json_decode((string) $r->function_params, true),
             sources: ($r->sources ?? null) === null ? null : array_map('intval', (array) json_decode((string) $r->sources, true)),
             isFinal: (bool) ($r->is_final ?? false),
+            abbreviation: $r->abbreviation ?? null,
         );
     }
 

@@ -554,7 +554,8 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
         } else if (k === 'class') {
             out.push(group('class', 'class_id', p.class, School, 'sky', classes));
         } else if (k === 'section') {
-            out.push(group('section', 'section_id', p.section, Rows3, 'amber', sections.map((x) => ({ id: x.id, name: klass === null ? `${x.class_name} — ${x.name}` : x.name }))));
+            // A section by its letter only (A, B …), once a class is chosen (the same letter is in every class).
+            out.push(group('section', 'section_id', p.section, Rows3, 'amber', klass === null ? [] : sections.map((x) => ({ id: x.id, name: x.name }))));
         } else {
             out.push(group('subject', 'subject_id', p.subject, BookOpen, 'rose', subjects));
         }
@@ -569,7 +570,7 @@ export function statusGroup(title: string, labels: Record<number, string>, codes
         id: 'status',
         title,
         icon: ListChecks,
-        tone: 'ok',
+        tone: 'coral',
         onClear: active === null ? undefined : () => onSelect(null),
         items: codes.map((c) => ({ key: `status-${c}`, label: labels[c], active: active === c, onSelect: () => onSelect(active === c ? null : c) })),
     };

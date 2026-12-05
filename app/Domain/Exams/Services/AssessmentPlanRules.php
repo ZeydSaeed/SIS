@@ -68,6 +68,7 @@ final class AssessmentPlanRules
         ?array $functionParams = null,
         ?array $sources = null,
         bool $isFinal = false,
+        ?string $abbreviation = null,
     ): PlanItemFields {
         $kindValue = PlanItemKind::tryFrom($kind) ?? throw AssessmentPlanException::invalidKind();
 
@@ -142,7 +143,22 @@ final class AssessmentPlanRules
             $fn, $arg, $base->kind === PlanItemKind::Exam ? $evaluationType : null, $params,
             $base->kind === PlanItemKind::Group && $base->aggregation !== null ? self::sourceIds($sources) : null,
             $isFinal && ($base->kind === PlanItemKind::Exam || ($base->kind === PlanItemKind::Group && $base->aggregation !== null)),
+            self::abbreviation($abbreviation),
         );
+    }
+
+    /** «رمز الاختصار»: any letters, digits or symbols, 1–20 characters; empty = none. */
+    private static function abbreviation(?string $value): ?string
+    {
+        $value = $value === null ? '' : trim($value);
+        if ($value === '') {
+            return null;
+        }
+        if (mb_strlen($value) > 20 || preg_match('/\p{C}/u', $value) === 1) {
+            throw AssessmentPlanException::invalidTitle();
+        }
+
+        return $value;
     }
 
     /**

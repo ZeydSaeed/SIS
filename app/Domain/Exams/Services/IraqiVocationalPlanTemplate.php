@@ -32,11 +32,11 @@ final class IraqiVocationalPlanTemplate
 
         return [
             self::term(1, 'الفصل الأول', 'معدل الفصل الأول', 't1', $monthsPerTerm, $mode),
-            self::exam('امتحان نصف السنة', 1, 'MID', 'نصف السنة', $mode, 'mid'),
+            self::exam('امتحان نصف السنة', 1, 'MID', 'نصف السنة', $mode, 'mid', 'ن س'),
             self::term(2, 'الفصل الثاني', 'معدل الفصل الثاني', 't2', $monthsPerTerm, $mode),
-            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'السعي السنوي', aggregation: PlanAggregation::Mean, ref: 'cw', sources: ['t1', 'mid', 't2']),
-            self::exam('الامتحان النهائي', $lastTerm, 'FIN', 'الامتحان النهائي', $mode, 'fin'),
-            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'الدرجة النهائية', aggregation: PlanAggregation::Mean, ref: 'final', sources: ['cw', 'fin'], isFinal: true),
+            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'السعي السنوي', aggregation: PlanAggregation::Mean, ref: 'cw', sources: ['t1', 'mid', 't2'], abbreviation: 'س س'),
+            self::exam('الامتحان النهائي', $lastTerm, 'FIN', 'الامتحان النهائي', $mode, 'fin', 'ن'),
+            new PlanTemplateNode(kind: PlanItemKind::Group, title: 'الدرجة النهائية', aggregation: PlanAggregation::Mean, ref: 'final', sources: ['cw', 'fin'], isFinal: true, abbreviation: 'د ن'),
         ];
     }
 
@@ -47,15 +47,15 @@ final class IraqiVocationalPlanTemplate
         for ($m = 1; $m <= $months; $m++) {
             $name = 'الشهر '.self::MONTHS[$m - 1];
             $refs[] = $ref.'m'.$m;
-            $children[] = self::exam('امتحان '.$name, null, 'M'.$m, $name, $mode, $ref.'m'.$m);
+            $children[] = self::exam('امتحان '.$name, null, 'M'.$m, $name, $mode, $ref.'m'.$m, 'ش '.$m);
         }
-        $children[] = new PlanTemplateNode(kind: PlanItemKind::Group, title: $average, aggregation: PlanAggregation::Mean, ref: $ref, sources: $refs);
+        $children[] = new PlanTemplateNode(kind: PlanItemKind::Group, title: $average, aggregation: PlanAggregation::Mean, ref: $ref, sources: $refs, abbreviation: 'م ف '.$order);
 
         // A heading («عنوان»): no aggregation — it carries the term for the items under it.
         return new PlanTemplateNode(kind: PlanItemKind::Group, title: $title, termOrder: $order, children: $children);
     }
 
-    private static function exam(string $title, ?int $termOrder, string $code, string $typeName, DeliveryMode $mode, string $ref): PlanTemplateNode
+    private static function exam(string $title, ?int $termOrder, string $code, string $typeName, DeliveryMode $mode, string $ref, ?string $abbreviation = null): PlanTemplateNode
     {
         return new PlanTemplateNode(
             kind: PlanItemKind::Exam,
@@ -66,6 +66,7 @@ final class IraqiVocationalPlanTemplate
             deliveryMode: $mode,
             maxScore: '100.00',
             ref: $ref,
+            abbreviation: $abbreviation,
         );
     }
 }

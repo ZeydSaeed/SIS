@@ -1536,6 +1536,8 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 **Headings, sources, final (2026-12-04, migration `2026_12_05_130000_grading_item_headings_and_sources`):** a kind-1 item may have no aggregation («عنوان», a heading); `sources JSONB` (array of item ids of the same plan, only on a computed kind-1 item) — the items it combines instead of its children; `is_final BOOLEAN NOT NULL DEFAULT false` (kind 2 or computed kind 1) with UNIQUE (plan_id) WHERE is_final — the subject's final mark.
 
+**Abbreviation (2026-12-05, migration `2026_12_05_140000_grading_item_abbreviation`):** `abbreviation VARCHAR(20)` NULL (not blank) on `exams.assessment_plan_items` — the item's short column heading (e.g. «ش 1»).
+
 ### `grading.page_settings` (2026-12-04, migration `2026_12_05_120000_create_grading_page_settings`)
 
 > Settings of the «نظام الدرجات» pages: `school_id`, `academic_year_id`, `key` (`format` = the marks' colour rules), `settings JSONB` (object), `version`, `updated_by`, timestamps; UNIQUE (school, year, key); FORCE RLS; DELETE rejected.
