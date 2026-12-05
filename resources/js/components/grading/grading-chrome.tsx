@@ -95,6 +95,8 @@ export type GradingShell = {
         departments: Array<{ id: number; name: string; branch_id: number | null }>;
         classes: Array<{ id: number; name: string; branch_ids?: number[]; department_ids?: number[] }>;
         subjects: Array<{ id: number; name: string; branch_ids?: number[]; department_ids?: number[]; class_ids?: number[] }>;
+        /** Each curriculum of the year: its place and subjects (the panel offers only these). */
+        curricula?: Array<{ branch_id: number | null; department_id: number | null; class_id: number | null; section_id: number | null; subject_ids: number[] }>;
         sections: Array<{ id: number; name: string; class_id: number; class_name: string; branch_ids?: number[]; department_ids?: number[] }>;
     };
     formatting?: { settings: Record<string, unknown>; version: number } | null;
@@ -517,18 +519,26 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
     const branch = current('branch_id');
     const department = current('department_id');
     const klass = current('class_id');
-    // What sits under the chosen branch / specialization (by its students and its curricula); when nothing is linked
-    // there yet, every one is shown — the next level never comes up empty.
-    const fits = (x: { branch_ids?: number[]; department_ids?: number[] }) =>
-        (branch === null || (x.branch_ids ?? []).includes(branch)) && (department === null || (x.department_ids ?? []).includes(department));
-    const orAll = <T,>(narrowed: T[], all: T[]): T[] => (narrowed.length > 0 ? narrowed : all);
-    const classes = orAll(lookups.classes.filter(fits), lookups.classes);
-    const sectionsOfClass = lookups.sections.filter((x) => klass === null || x.class_id === klass);
-    const sections = orAll(sectionsOfClass.filter(fits), sectionsOfClass);
-    const subjects = orAll(
-        lookups.subjects.filter((x) => fits(x) && (klass === null || (x.class_ids ?? []).includes(klass))),
-        lookups.subjects,
-    );
+    const section = current('section_id');
+    // Only what the curricula hold («المناهج», owner's request 2026-12-05), each level narrowed by the ones above it:
+    // a branch's specializations, their classes, those classes' sections (a curriculum without a section covers
+    // every section of its class) and the subjects of the matching curricula.
+    const curricula = lookups.curricula ?? [];
+    const match = (c: (typeof curricula)[number], upTo: 'branch' | 'department' | 'class' | 'section') =>
+        (upTo === 'branch' || branch === null || c.branch_id === branch)
+        && (upTo === 'branch' || upTo === 'department' || department === null || c.department_id === department)
+        && (upTo !== 'section' || klass === null || c.class_id === klass);
+    const ids = (list: Array<number | null>) => new Set(list.filter((x): x is number => x !== null));
+    const branchIds = ids(curricula.map((c) => c.branch_id));
+    const departmentIds = ids(curricula.filter((c) => match(c, 'department')).map((c) => c.department_id));
+    const classIds = ids(curricula.filter((c) => match(c, 'class')).map((c) => c.class_id));
+    const sectionCurricula = curricula.filter((c) => match(c, 'section') && c.class_id !== null);
+    const sections = lookups.sections.filter((x) => (klass === null || x.class_id === klass) && sectionCurricula.some((c) => c.class_id === x.class_id && (c.section_id === null || c.section_id === x.id)));
+    const subjectIds = ids(curricula
+        .filter((c) => match(c, 'section') && (section === null || c.section_id === null || c.section_id === section))
+        .flatMap((c) => c.subject_ids));
+    const classes = lookups.classes.filter((x) => classIds.has(x.id));
+    const subjects = lookups.subjects.filter((x) => subjectIds.has(x.id));
     const out: PanelGroup[] = [];
     if (years.length > 0 && values.academic_year_id !== undefined) {
         // The chosen year and the two before and after it, by their numbers only (the panel stays short).
@@ -538,9 +548,9 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
     }
     for (const k of keys) {
         if (k === 'branch') {
-            out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches));
+            out.push(group('branch', 'branch_id', p.branch, GitBranch, 'education', lookups.branches.filter((b) => branchIds.has(b.id))));
         } else if (k === 'department') {
-            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => branch === null || d.branch_id === branch)));
+            out.push(group('department', 'department_id', p.department, Shapes, 'growth', lookups.departments.filter((d) => departmentIds.has(d.id))));
         } else if (k === 'class') {
             out.push(group('class', 'class_id', p.class, School, 'sky', classes));
         } else if (k === 'section') {

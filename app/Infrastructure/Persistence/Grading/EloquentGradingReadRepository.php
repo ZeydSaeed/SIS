@@ -144,7 +144,23 @@ final class EloquentGradingReadRepository implements GradingReadPort
         $sections = array_map(static fn (array $c): array => $with($c, $bySection), $sections);
         $subjects = array_map(static fn (array $c): array => $with($c, $bySubject) + ['class_ids' => array_keys($bySubject[$c['id']]['c'] ?? [])], $subjects);
 
-        return ['sections' => $sections, 'subjects' => $subjects, 'classes' => $classes, 'departments' => $departments, 'branches' => $branches];
+        // The side panel offers what the curricula hold (owner's request, 2026-12-05 — «المناهج»): each curriculum's
+        // branch, specialization, class, section (none = the whole class) and subjects.
+        $curriculaRows = [];
+        foreach ($curricula as $c) {
+            $key = implode(':', [(int) $c->branch_id, (int) $c->department_id, (int) $c->class_id, (int) $c->section_id]);
+            $curriculaRows[$key] ??= [
+                'branch_id' => $c->branch_id === null ? null : (int) $c->branch_id,
+                'department_id' => $c->department_id === null ? null : (int) $c->department_id,
+                'class_id' => $c->class_id === null ? null : (int) $c->class_id,
+                'section_id' => $c->section_id === null ? null : (int) $c->section_id,
+                'subject_ids' => [],
+            ];
+            $curriculaRows[$key]['subject_ids'][] = (int) $c->subject_id;
+        }
+
+        return ['sections' => $sections, 'subjects' => $subjects, 'classes' => $classes, 'departments' => $departments, 'branches' => $branches,
+            'curricula' => array_values(array_map(static fn (array $r): array => ['subject_ids' => array_values(array_unique($r['subject_ids']))] + $r, $curriculaRows))];
     }
 
     public function sheets(int $schoolId, int $academicYearId, array $filters): array
