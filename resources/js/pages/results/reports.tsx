@@ -54,9 +54,39 @@ type Teacher = {
     subject_sections: number;
 };
 
+/** The figures of the calculated results and the gradebook's marks (DEC-077, the source of /exams). */
+type SectionFigure = {
+    section_id: number;
+    students: number;
+    passed_all: number;
+    failed: number;
+    exempt: number;
+    incomplete: number;
+    failed_two: number;
+    mean: number | null;
+};
+type Figures = {
+    sections: SectionFigure[];
+    subjects: Array<{
+        class_id: number;
+        subject_id: number;
+        results: number;
+        passed: number;
+        failed: number;
+        absent: number;
+        exempt: number;
+        mean: number | null;
+        highest: number | null;
+        lowest: number | null;
+    }>;
+    marks: Array<{ subject_id: number; subject: string; section_id: number; marks: number }>;
+    teachers: Record<string, number>;
+};
+
 type Props = {
     stages: Stage[];
     teachers: Teacher[];
+    figures: Figures | null;
     can_view_teachers: boolean;
     generated_at: string;
     filters: { academic_year_id: number | null };
@@ -110,10 +140,53 @@ export default function ResultsReports(props: Props) {
 function ReportsContent({
     stages,
     teachers,
+    figures,
     can_view_teachers: canView,
     filters,
 }: Props) {
     const r = t().results.reports;
+    // The calculated results per section and per class · subject (DEC-077); none yet = the counts stay 0 / «—».
+    const bySection = new Map(
+        (figures?.sections ?? []).map((row) => [row.section_id, row]),
+    );
+    const bySubject = new Map(
+        (figures?.subjects ?? []).map((row) => [
+            `${row.class_id}:${row.subject_id}`,
+            row,
+        ]),
+    );
+    const pct = (part: number, whole: number) =>
+        whole > 0 ? `${Math.round((part * 1000) / whole) / 10}%` : "—";
+    const mean = (value: number | null) =>
+        value === null ? "—" : `${Math.round(value * 10) / 10}%`;
+    /** The figures of several sections together (a class, the school). */
+    const sum = (ids: number[], students: number) => {
+        const list = ids
+            .map((id) => bySection.get(id))
+            .filter((row): row is SectionFigure => row !== undefined);
+        const counted = list.reduce((n, row) => n + row.students, 0);
+        const weighted = list.reduce(
+            (n, row) => n + (row.mean ?? 0) * row.students,
+            0,
+        );
+
+        return {
+            students,
+            // Without a calculated result a student is incomplete.
+            incomplete:
+                students -
+                counted +
+                list.reduce((n, row) => n + row.incomplete, 0),
+            passedAll: list.reduce((n, row) => n + row.passed_all, 0),
+            failed: list.reduce((n, row) => n + row.failed, 0),
+            exempt: list.reduce((n, row) => n + row.exempt, 0),
+            failedTwo: list.reduce((n, row) => n + row.failed_two, 0),
+            mean:
+                counted > 0 && list.some((row) => row.mean !== null)
+                    ? weighted / counted
+                    : null,
+        };
+    };
     const c = t().attendanceSystem.chrome;
     const { showSuccess } = usePageError();
     const [type, setType] = useState<ReportType>(() => {
@@ -220,25 +293,34 @@ function ReportsContent({
         list.map((row, i) => ({ ...row, id: i + 1 }));
     const outcome = (
         label: string,
+        sectionIds: number[],
         students: number,
         tone: number,
-    ): Omit<Row, "id"> => ({
-        tone,
-        cells: {
-            place: label,
-            students,
-            everyMarkIn: 0,
-            passed: 0,
-            failed: 0,
-            exempt: 0,
-            incomplete: students,
-            passRate: "—",
-            failRate: "—",
-            exemptRate: "—",
-            mean: "—",
-            failedTwo: 0,
-        },
-    });
+    ): Omit<Row, "id"> => {
+        const f = sum(sectionIds, students);
+
+        return {
+            tone,
+            cells: {
+                place: label,
+                students,
+                everyMarkIn: students - f.incomplete,
+                passed: f.passedAll,
+                failed: f.failed,
+                exempt: f.exempt,
+                incomplete: f.incomplete,
+                passRate: pct(f.passedAll, students),
+                failRate: pct(f.failed, students),
+                exemptRate: pct(f.exempt, students),
+                mean: mean(f.mean),
+                failedTwo: f.failedTwo,
+            },
+        };
+    };
+    const school = sum(
+        sections.map((row) => row.id),
+        studentTotal,
+    );
     const keyed = (
         ids: Array<[string, string]>,
         firstStatus = true,
@@ -271,11 +353,11 @@ function ReportsContent({
                     empty: "—",
                     rows: numbered([
                         fact(r.students, studentTotal),
-                        fact(r.passedAll, 0, 1),
-                        fact(r.incomplete, studentTotal, 2),
-                        fact(r.failed, 0, 4),
-                        fact(r.exempt, 0, 5),
-                        fact(r.passRate, "—"),
+                        fact(r.passedAll, school.passedAll, 1),
+                        fact(r.incomplete, school.incomplete, 2),
+                        fact(r.failed, school.failed, 4),
+                        fact(r.exempt, school.exempt, 5),
+                        fact(r.passRate, pct(school.passedAll, studentTotal)),
                         fact(r.appealsWaiting, 0, 0),
                         fact(
                             r.published
@@ -308,20 +390,27 @@ function ReportsContent({
                             ...stage.sections.map((section) =>
                                 outcome(
                                     `${stage.name} ${section.name}`,
+                                    [section.id],
                                     section.students,
                                     3,
                                 ),
                             ),
                             outcome(
                                 stage.name,
+                                stage.sections.map((section) => section.id),
                                 stage.sections.reduce(
-                                    (sum, section) => sum + section.students,
+                                    (total, section) => total + section.students,
                                     0,
                                 ),
                                 1,
                             ),
                         ]),
-                        outcome(r.department, studentTotal, 5),
+                        outcome(
+                            r.department,
+                            sections.map((row) => row.id),
+                            studentTotal,
+                            5,
+                        ),
                     ]),
                 };
             case "subjects":
@@ -352,6 +441,9 @@ function ReportsContent({
                                     (section) =>
                                         subject.teachers[String(section.id)],
                                 ).length;
+                                const f = bySubject.get(
+                                    `${stage.id}:${subject.id}`,
+                                );
 
                                 return {
                                     tone:
@@ -362,14 +454,16 @@ function ReportsContent({
                                         class: stage.name,
                                         subject: subject.name,
                                         staffed: `${staffed} / ${stage.sections.length}`,
-                                        entered: `0 / ${students}`,
-                                        passed: 0,
-                                        absent: 0,
-                                        exempt: 0,
-                                        passRate: "—",
-                                        mean: "—",
-                                        highest: "—",
-                                        lowest: "—",
+                                        entered: `${f?.results ?? 0} / ${students}`,
+                                        passed: f?.passed ?? 0,
+                                        absent: f?.absent ?? 0,
+                                        exempt: f?.exempt ?? 0,
+                                        passRate: f
+                                            ? pct(f.passed, f.results)
+                                            : "—",
+                                        mean: mean(f?.mean ?? null),
+                                        highest: mean(f?.highest ?? null),
+                                        lowest: mean(f?.lowest ?? null),
                                     },
                                 };
                             });
@@ -399,13 +493,27 @@ function ReportsContent({
                     empty: canView ? r.noComplete : r.noPermission,
                     rows: numbered(
                         teachers.map((row) => ({
-                            tone: row.subject_sections > 0 ? 2 : 0,
+                            tone:
+                                (figures?.teachers[String(row.id)] ?? 0) > 0
+                                    ? 1
+                                    : row.subject_sections > 0
+                                      ? 2
+                                      : 0,
                             cells: {
                                 teacher: row.name,
                                 state:
-                                    row.subject_sections > 0
-                                        ? r.noMarks
-                                        : r.teachesNothing,
+                                    (figures?.teachers[String(row.id)] ?? 0) > 0
+                                        ? r.marksIn.replace(
+                                              ":count",
+                                              String(
+                                                  figures?.teachers[
+                                                      String(row.id)
+                                                  ],
+                                              ),
+                                          )
+                                        : row.subject_sections > 0
+                                          ? r.noMarks
+                                          : r.teachesNothing,
                                 sections: row.subject_sections,
                                 signIns: 0,
                                 last: r.never,
@@ -444,7 +552,24 @@ function ReportsContent({
                         ["marks", r.marksEntered],
                     ]),
                     empty: r.noMarksYet,
-                    rows: [],
+                    rows: numbered(
+                        (figures?.marks ?? []).map((row) => {
+                            const place = sections.find(
+                                (one) => one.id === row.section_id,
+                            );
+
+                            return {
+                                tone: 1,
+                                cells: {
+                                    subject: row.subject,
+                                    place: place
+                                        ? `${place.stage} ${place.name}`
+                                        : "—",
+                                    marks: row.marks,
+                                },
+                            };
+                        }),
+                    ),
                 };
             case "advice":
                 return {
@@ -483,7 +608,7 @@ function ReportsContent({
                 };
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [type, stages, teachers, canView]);
+    }, [type, stages, teachers, canView, figures]);
 
     const selection = useAttendanceSelection(
         report.rows,

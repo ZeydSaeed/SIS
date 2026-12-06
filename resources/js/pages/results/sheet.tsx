@@ -1,10 +1,12 @@
 import { router } from "@inertiajs/react";
 import {
+    ClipboardCheck,
     ClipboardList,
     FileSpreadsheet,
     History,
     PencilLine,
     Printer,
+    Send,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -45,19 +47,21 @@ type Place = {
     section: string;
 };
 
+/**
+ * A current gradebook mark (DEC-077): `exam_type_id` is the scheme component (item) it belongs to — the sheet keeps
+ * its names, the period stands for the old term and the component for the old mark type.
+ */
 type Mark = {
-    session_id: number;
     exam_type_id: number;
     subject_id: number;
     subject_name: string;
     max_grade: number;
     pass_grade: number;
-    session_status: number;
-    exam_enrollment_id: number;
     enrollment_id: number;
     grade_id: number | null;
     score: string | null;
     is_absent: boolean;
+    is_excused: boolean;
     grade_status: number | null;
     entered_at: string | null;
     entered_by: string | null;
@@ -77,46 +81,29 @@ type SummaryRow = {
     percent_sum: number;
 };
 
+/** «تاريخ الدرجة»: every version of one gradebook mark (student · subject · component). */
 type HistoryData = {
-    seat: {
-        exam_enrollment_id: number;
+    mark: {
+        grade_id: number;
         student_name: string;
         subject_name: string;
-        exam_name: string;
-        max_grade: number;
-    } | null;
+        item_title: string;
+        max_score: string;
+    };
     versions: Array<{
         id: number;
         score: string | null;
         is_absent: boolean;
+        is_excused: boolean;
         max_score: string;
         status: number;
         is_current: boolean;
         correction_of_grade_id: number | null;
+        note: string | null;
         entered_by: string | null;
         entered_at: string;
         finalized_at: string | null;
         updated_at: string;
-    }>;
-    reasons: Record<
-        string,
-        {
-            kind: "corrected" | "voided";
-            reason: string;
-            by: string | null;
-            at: string;
-        }
-    >;
-    reviews: Array<{
-        review_number: string;
-        grade_id: number;
-        status: string;
-        reason: string;
-        requested_by: string | null;
-        requested_at: string | null;
-        decided_by: string | null;
-        decided_at: string | null;
-        decision_note: string | null;
     }>;
 };
 
@@ -126,11 +113,15 @@ type Props = {
     subjects: Array<{ id: number; name: string }>;
     students: Array<{ id: number; name: string }>;
     can_view_students: boolean;
+    /** The section's scheme (DEC-077); its entry periods are `terms`, the chosen period's components `exam_types`. */
+    plan: { id: number; name: string } | null;
+    subject_plans: Array<{ subject_id: number; plan_id: number | null }>;
+    /** The gradebook sheet of each subject in the chosen period (none = nothing entered yet, a draft). */
+    sheets: Array<{ subject_id: number; status: number; editable: boolean }>;
     terms: Array<{ id: number; name: string }>;
-    exam_types: Array<{ id: number; name: string }>;
+    exam_types: Array<{ id: number; name: string; max: string; pass: string | null }>;
     term_id: number | null;
     exam_type_id: number | null;
-    exam_id: number | null;
     view: View;
     subject_id: number | null;
     type_counts: Array<{ id: number; count: number }>;
@@ -156,6 +147,8 @@ type Props = {
     marks: Mark[];
     can_view_grades: boolean;
     can_enter_grades: boolean;
+    /** A teacher whose entry is closed now («النتائج» › وصول المدرسين / إدخال الدرجات, DEC-077). */
+    entry_closed: boolean;
     history: HistoryData | null;
     filters: { academic_year_id: number | null };
 };
@@ -179,13 +172,18 @@ const when = (value: string | null | undefined) =>
 
 /** A mark as text: the score, «غائب», or «—». */
 const markText = (
-    mark: { score: string | null; is_absent: boolean } | undefined,
+    mark:
+        | { score: string | null; is_absent: boolean; is_excused?: boolean }
+        | undefined,
     absent: string,
+    excused = "م",
 ) =>
     mark === undefined
         ? "—"
         : mark.is_absent
-          ? absent
+          ? mark.is_excused
+              ? excused
+              : absent
           : mark.score === null
             ? "—"
             : String(Number(mark.score));
@@ -224,8 +222,8 @@ function navigate(p: Props, over: Record<string, unknown>) {
     visitWith("/results/sheet", {
         academic_year_id: p.filters.academic_year_id,
         section_id: p.section_id,
-        term_id: p.term_id,
-        exam_type_id: p.exam_type_id ?? 0,
+        period_id: p.term_id,
+        item_id: p.exam_type_id ?? 0,
         view: p.view,
         subject_id: p.subject_id,
         ...over,
@@ -287,7 +285,7 @@ function useExamCard(p: Props) {
                             data-selected={chosen ? "yes" : "no"}
                             aria-current={chosen ? "true" : undefined}
                             onClick={() =>
-                                navigate(p, { exam_type_id: item.id })
+                                navigate(p, { item_id: item.id })
                             }
                         >
                             <span className="sis-att-board__pick-name">
@@ -344,7 +342,7 @@ function useCommonFilterSpecs(p: Props) {
                     label: row.name,
                 })),
                 onChange: (value: string) =>
-                    value !== "" && navigate(p, { term_id: value }),
+                    value !== "" && navigate(p, { period_id: value, item_id: 0 }),
             },
             {
                 key: "type",
@@ -359,7 +357,7 @@ function useCommonFilterSpecs(p: Props) {
                     })),
                 ],
                 onChange: (value: string) =>
-                    value !== "" && navigate(p, { exam_type_id: value }),
+                    value !== "" && navigate(p, { item_id: value }),
             },
         ],
     };
@@ -391,12 +389,39 @@ function SheetContent(p: Props) {
     const { showSuccess, showError, showInfo, showInertiaErrors } =
         usePageError();
     const place = places.find((row) => row.section_id === sectionId) ?? null;
-    // Direct entry (DEC-061): a term and a mark type; the exam behind them is the system's business.
+    // One source with «نظام الدرجات» (DEC-077): the scheme's entry period and its components; the marks are the
+    // gradebook's, collected, approved and calculated on /exams.
     const term = terms.find((row) => row.id === termId) ?? null;
     const examType = examTypes.find((row) => row.id === examTypeId) ?? null;
     const subject = subjects.find((row) => row.id === subjectId) ?? null;
+    const planOf = new Map(
+        p.subject_plans.map((row) => [row.subject_id, row.plan_id]),
+    );
+    // The subjects of the section's scheme; another scheme's subject is entered on its own gradebook.
+    const ownSubjects = subjects.filter(
+        (one) => p.plan !== null && planOf.get(one.id) === p.plan.id,
+    );
+    const otherSubjects = subjects.filter(
+        (one) => p.plan !== null && planOf.get(one.id) !== p.plan.id,
+    );
+    // Each subject's gradebook sheet in the period: no sheet yet = a draft, open for entry.
+    const sheetOf = (id: number) =>
+        p.sheets.find((row) => row.subject_id === id) ?? {
+            subject_id: id,
+            status: 1,
+            editable: true,
+        };
+    const statusSuffix = (id: number) => {
+        const sheet = sheetOf(id);
 
-    // The mark columns: the subjects in one type, one subject in the types, or every subject in every type.
+        return sheet.status === 1
+            ? ""
+            : ` · ${s.sheetStatuses[sheet.status] ?? ""}`;
+    };
+    const maxOf = (typeId: number) =>
+        Number(examTypes.find((row) => row.id === typeId)?.max ?? 100);
+
+    // The mark columns: the subjects in one component, one subject in the components, or every subject in every one.
     const slots: Slot[] = useMemo(() => {
         if (term === null) {
             return [];
@@ -404,17 +429,17 @@ function SheetContent(p: Props) {
         const types = examType ? [examType] : examTypes;
         if (view === "exam") {
             return examType
-                ? subjects.map((one) => ({
+                ? ownSubjects.map((one) => ({
                       key: `${one.id}:${examType.id}`,
                       subjectId: one.id,
                       typeId: examType.id,
-                      header: one.name,
+                      header: `${one.name}${statusSuffix(one.id)}`,
                       label: one.name,
                   }))
                 : [];
         }
         if (view === "subject") {
-            return subject
+            return subject && planOf.get(subject.id) === p.plan?.id
                 ? types.map((type) => ({
                       key: `${subject.id}:${type.id}`,
                       subjectId: subject.id,
@@ -425,17 +450,28 @@ function SheetContent(p: Props) {
                 : [];
         }
 
-        return subjects.flatMap((one) =>
+        return ownSubjects.flatMap((one) =>
             types.map((type) => ({
                 key: `${one.id}:${type.id}`,
                 subjectId: one.id,
                 typeId: type.id,
-                header: `${one.name} — ${type.name}`,
+                header: `${one.name} — ${type.name}${statusSuffix(one.id)}`,
                 label: `${one.name} — ${type.name}`,
             })),
         );
-    }, [term, examType, examTypes, subjects, subject, view]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [term, examType, examTypes, subjects, subject, view, p.sheets, p.plan]);
     const ready = slots.length > 0;
+    const editableSlots = slots.filter(
+        (slot) => sheetOf(slot.subjectId).editable,
+    );
+    const lockedNames = [
+        ...new Set(
+            slots
+                .filter((slot) => !sheetOf(slot.subjectId).editable)
+                .map((slot) => subjects.find((one) => one.id === slot.subjectId)?.name ?? ""),
+        ),
+    ];
 
     // enrollment · subject · mark type → its seat and current mark.
     const byKey = useMemo(() => {
@@ -567,9 +603,15 @@ function SheetContent(p: Props) {
 
             return;
         }
+        if (editableSlots.length === 0) {
+            showInfo(s.lockedSubjects.replace(":subjects", lockedNames.join("، ")));
+
+            return;
+        }
+        // Only the open (draft) sheets' cells: a sent or approved sheet is corrected on /exams.
         const values: Record<string, string> = {};
         for (const row of targets) {
-            for (const slot of slots) {
+            for (const slot of editableSlots) {
                 const mark = markOf(row, slot);
                 values[cellKey(row.id, slot)] =
                     mark === undefined
@@ -580,40 +622,39 @@ function SheetContent(p: Props) {
         setEdit({ rows: targets, values, reason: "", inline });
     };
 
+    // The gradebook's rule (DEC-077): a number from 0 to the component's maximum, «غ» absent, «م» excused, empty to
+    // clear a draft mark; the server parses and checks every row again.
+    const ABSENT_TEXT = ["غ", "غائب", s.absent];
+    const EXCUSED_TEXT = ["م", "ع", "مجاز", "معذور"];
     const save = () => {
         if (edit === null) {
             return;
         }
-        type Change = {
-            row: Row;
-            slot: Slot;
-            mark: Mark | undefined;
-            score: string | null;
-            absent: boolean;
-        };
+        type Change = { row: Row; slot: Slot; value: string };
         const changes: Change[] = [];
         const problems: string[] = [];
         for (const row of edit.rows) {
-            for (const slot of slots) {
+            for (const slot of editableSlots) {
+                const key = cellKey(row.id, slot);
+                if (!(key in edit.values)) {
+                    continue;
+                }
                 const mark = markOf(row, slot);
-                const max = mark?.max_grade ?? 100;
-                const text = (edit.values[cellKey(row.id, slot)] ?? "").trim();
+                const max = maxOf(slot.typeId);
+                const text = (edit.values[key] ?? "").trim();
                 const before =
                     mark === undefined
                         ? ""
                         : markText(mark, "غ").replace("—", "");
-                if (
-                    text === before ||
-                    (text === "" &&
-                        (mark === undefined || mark.grade_id === null))
-                ) {
+                if (text === before) {
                     continue;
                 }
-                const absent = text === "غ" || text === s.absent;
-                const n = Number(text);
+                const n = Number(text.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace("٫", "."));
                 if (
-                    !absent &&
-                    (text === "" || Number.isNaN(n) || n < 0 || n > max)
+                    text !== "" &&
+                    !ABSENT_TEXT.includes(text) &&
+                    !EXCUSED_TEXT.includes(text) &&
+                    (Number.isNaN(n) || n < 0 || n > max)
                 ) {
                     problems.push(
                         s.outOfRange
@@ -622,27 +663,8 @@ function SheetContent(p: Props) {
                     );
                     continue;
                 }
-                changes.push({
-                    row,
-                    slot,
-                    mark,
-                    score: absent ? null : String(n),
-                    absent,
-                });
+                changes.push({ row, slot, value: text });
             }
-        }
-        if (
-            changes.some((one) => (one.mark?.grade_id ?? null) !== null) &&
-            edit.reason.trim().length < 3
-        ) {
-            if (edit.inline && problems.length === 0) {
-                // A changed official mark needs its reason: the same draft continues in the window.
-                setEdit({ ...edit, inline: false });
-                showInfo(s.reasonRequired);
-
-                return;
-            }
-            problems.unshift(s.reasonRequired);
         }
         if (problems.length > 0) {
             showError({
@@ -658,34 +680,32 @@ function SheetContent(p: Props) {
 
             return;
         }
+        // One gradebook sheet per subject (section · period): one request each.
+        const bySubject = new Map<number, Change[]>();
+        for (const one of changes) {
+            bySubject.set(one.slot.subjectId, [
+                ...(bySubject.get(one.slot.subjectId) ?? []),
+                one,
+            ]);
+        }
         setBusy(true);
         postEach(
-            changes,
-            (one) =>
-                one.mark === undefined || one.mark.grade_id === null
-                    ? {
-                          url: "/results/sheet/marks",
-                          data: {
-                              academic_year_id: filters.academic_year_id,
-                              term_id: termId,
-                              exam_type_id: one.slot.typeId,
-                              enrollment_id: one.row.id,
-                              subject_id: one.slot.subjectId,
-                              score: one.score,
-                              is_absent: one.absent,
-                          },
-                          key: newKey("results-mark"),
-                      }
-                    : {
-                          url: `/results/sheet/marks/${one.mark.grade_id}/correct`,
-                          data: {
-                              academic_year_id: filters.academic_year_id,
-                              score: one.score,
-                              is_absent: one.absent,
-                              reason: edit.reason.trim(),
-                          },
-                          key: newKey("results-mark-correct"),
-                      },
+            [...bySubject.entries()],
+            ([subjectOf, rowsOf]) => ({
+                url: "/results/sheet/marks",
+                data: {
+                    academic_year_id: filters.academic_year_id,
+                    section_id: sectionId,
+                    subject_id: subjectOf,
+                    period_id: termId,
+                    rows: rowsOf.map((one) => ({
+                        enrollment_id: one.row.id,
+                        item_id: one.slot.typeId,
+                        value: one.value,
+                    })),
+                },
+                key: newKey("results-marks"),
+            }),
             {
                 onError: (errors) => showInertiaErrors(errors),
                 onDone: () => {
@@ -697,13 +717,48 @@ function SheetContent(p: Props) {
         );
     };
 
+    // ── «إرسال للاعتماد»: the chosen subject's sheet goes to the approvers on /exams (DEC-077) ─────────────────────
+    const submitSubject = subject ?? (ownSubjects.length === 1 ? ownSubjects[0] : null);
+    const submit = () => {
+        if (submitSubject === null || term === null) {
+            showInfo(s.submitNeedsSubject);
+
+            return;
+        }
+        if (
+            !window.confirm(
+                s.submitConfirm
+                    .replace(":subject", submitSubject.name)
+                    .replace(":period", term.name),
+            )
+        ) {
+            return;
+        }
+        setBusy(true);
+        router.post(
+            "/results/sheet/submit",
+            {
+                academic_year_id: filters.academic_year_id,
+                section_id: sectionId,
+                subject_id: submitSubject.id,
+                period_id: termId,
+            },
+            {
+                preserveScroll: true,
+                headers: { "X-Idempotency-Key": newKey("results-submit") },
+                onError: (errors) => showInertiaErrors(errors),
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+
     // ── «تاريخ الدرجة»: one mark's whole life, loaded on demand (a partial reload of `history`) ─────────────────
     const [historyFor, setHistoryFor] = useState<{
         row: Row;
         slotKey: string | null;
     } | null>(null);
-    const loadHistory = (seatId: number) =>
-        router.reload({ only: ["history"], data: { history: seatId } });
+    const loadHistory = (gradeId: number) =>
+        router.reload({ only: ["history"], data: { history: gradeId } });
     const openHistory = (targets: Row[]) => {
         if (targets.length !== 1) {
             showInfo(s.needOne);
@@ -716,8 +771,8 @@ function SheetContent(p: Props) {
             slotKey: first?.key ?? slots[0]?.key ?? null,
         });
         const seat = first ? markOf(targets[0], first) : undefined;
-        if (seat) {
-            loadHistory(seat.exam_enrollment_id);
+        if (seat?.grade_id) {
+            loadHistory(seat.grade_id);
         }
     };
     const historySlot = slots.find((slot) => slot.key === historyFor?.slotKey);
@@ -728,7 +783,7 @@ function SheetContent(p: Props) {
     const shownHistory =
         history &&
         historySeat &&
-        history.seat?.exam_enrollment_id === historySeat.exam_enrollment_id
+        history.mark.grade_id === historySeat.grade_id
             ? history
             : null;
 
@@ -805,6 +860,34 @@ function SheetContent(p: Props) {
                             edit?.inline === true,
                         title: !canEnter ? s.noEnterRight : s.editMarks,
                         onSelect: () => openEdit(rows),
+                    },
+                    {
+                        id: "results-sheet-submit",
+                        label: submitSubject
+                            ? s.submitOf.replace(":subject", submitSubject.name)
+                            : s.submit,
+                        icon: Send,
+                        iconTone: "education",
+                        disabled:
+                            !canEnter ||
+                            busy ||
+                            submitSubject === null ||
+                            !sheetOf(submitSubject.id).editable,
+                        title:
+                            submitSubject === null
+                                ? s.submitNeedsSubject
+                                : s.submit,
+                        onSelect: submit,
+                    },
+                    {
+                        id: "results-sheet-approval",
+                        label: s.approval,
+                        icon: ClipboardCheck,
+                        iconTone: "steel",
+                        onSelect: () =>
+                            router.visit(
+                                `/exams/review?academic_year_id=${filters.academic_year_id ?? ""}`,
+                            ),
                     },
                     {
                         id: "results-sheet-print",
@@ -932,6 +1015,39 @@ function SheetContent(p: Props) {
                   },
               ]
             : []),
+        ...(p.entry_closed
+            ? [
+                  {
+                      key: "results-sheet-entry-closed",
+                      text: s.entryClosed,
+                      tone: "warning" as const,
+                  },
+              ]
+            : []),
+        ...(lockedNames.length > 0
+            ? [
+                  {
+                      key: "results-sheet-locked",
+                      text: s.lockedSubjects.replace(
+                          ":subjects",
+                          lockedNames.join("، "),
+                      ),
+                      tone: "info" as const,
+                  },
+              ]
+            : []),
+        ...(otherSubjects.length > 0
+            ? [
+                  {
+                      key: "results-sheet-other-plan",
+                      text: s.otherPlan.replace(
+                          ":subjects",
+                          otherSubjects.map((one) => one.name).join("، "),
+                      ),
+                      tone: "info" as const,
+                  },
+              ]
+            : []),
         ...(places.length === 0
             ? [
                   {
@@ -1000,14 +1116,14 @@ function SheetContent(p: Props) {
                                     : row.name,
                             content: (
                                 <>
-                                    {slots.map((slot) => {
+                                    {editableSlots.map((slot) => {
                                         const mark = markOf(row, slot);
                                         const key = cellKey(row.id, slot);
 
                                         return (
                                             <RegistryTextField
                                                 key={key}
-                                                label={`${slot.label} (0–${mark?.max_grade ?? 100})`}
+                                                label={`${slot.label} (0–${maxOf(slot.typeId)})`}
                                                 editing
                                                 dir="ltr"
                                                 value={edit.values[key] ?? ""}
@@ -1026,20 +1142,6 @@ function SheetContent(p: Props) {
                                 </>
                             ),
                         })),
-                        {
-                            id: "results-sheet-edit-reason",
-                            title: s.reason,
-                            content: (
-                                <RegistryTextField
-                                    label={s.reasonRequired}
-                                    editing
-                                    value={edit.reason}
-                                    onChange={(reason) =>
-                                        setEdit({ ...edit, reason })
-                                    }
-                                />
-                            ),
-                        },
                     ]}
                 />
             ) : null}
@@ -1076,10 +1178,8 @@ function SheetContent(p: Props) {
                                         const seat = chosen
                                             ? markOf(historyFor.row, chosen)
                                             : undefined;
-                                        if (seat) {
-                                            loadHistory(
-                                                seat.exam_enrollment_id,
-                                            );
+                                        if (seat?.grade_id) {
+                                            loadHistory(seat.grade_id);
                                         }
                                     }}
                                 />
@@ -1165,117 +1265,11 @@ function SheetContent(p: Props) {
                                             ),
                                         },
                                         {
-                                            id: "ended",
-                                            header: s.ended,
-                                            kind: "text",
-                                            cell: (version) => {
-                                                const end =
-                                                    shownHistory?.reasons[
-                                                        String(version.id)
-                                                    ];
-                                                if (
-                                                    version.is_current ||
-                                                    !end
-                                                ) {
-                                                    return "—";
-                                                }
-
-                                                return `${end.kind === "corrected" ? s.correctedEnd : s.voidedEnd} · ${end.by ?? "—"} · ${when(end.at)}`;
-                                            },
-                                        },
-                                        {
-                                            id: "reason",
-                                            header: s.endReason,
+                                            id: "note",
+                                            header: s.note,
                                             kind: "text",
                                             cell: (version) =>
-                                                shownHistory?.reasons[
-                                                    String(version.id)
-                                                ]?.reason ?? "—",
-                                        },
-                                    ]}
-                                />
-                            ),
-                        },
-                        {
-                            id: "results-sheet-history-reviews",
-                            title: s.reviews,
-                            plain: true,
-                            content: (
-                                <AttendanceTable
-                                    caption={s.reviews}
-                                    storageKey="results-sheet-history-reviews"
-                                    rows={(shownHistory?.reviews ?? []).map(
-                                        (review, i) => ({
-                                            ...review,
-                                            id: i + 1,
-                                        }),
-                                    )}
-                                    rowKey={(review) => review.id}
-                                    fit={false}
-                                    emptyText={s.noReviews}
-                                    columns={[
-                                        {
-                                            id: "number",
-                                            header: s.reviewNumber,
-                                            kind: "text",
-                                            cell: (review) => (
-                                                <span dir="ltr">
-                                                    {review.review_number}
-                                                </span>
-                                            ),
-                                        },
-                                        {
-                                            id: "status",
-                                            header: s.status,
-                                            kind: "text",
-                                            cell: (review) => review.status,
-                                        },
-                                        {
-                                            id: "reason",
-                                            header: s.reviewReason,
-                                            kind: "name",
-                                            cell: (review) => review.reason,
-                                        },
-                                        {
-                                            id: "by",
-                                            header: s.requestedBy,
-                                            kind: "text",
-                                            cell: (review) =>
-                                                review.requested_by ?? "—",
-                                        },
-                                        {
-                                            id: "at",
-                                            header: s.requestedAt,
-                                            kind: "text",
-                                            cell: (review) => (
-                                                <span dir="ltr">
-                                                    {when(review.requested_at)}
-                                                </span>
-                                            ),
-                                        },
-                                        {
-                                            id: "decided",
-                                            header: s.decidedBy,
-                                            kind: "text",
-                                            cell: (review) =>
-                                                review.decided_by ?? "—",
-                                        },
-                                        {
-                                            id: "decidedAt",
-                                            header: s.decidedAt,
-                                            kind: "text",
-                                            cell: (review) => (
-                                                <span dir="ltr">
-                                                    {when(review.decided_at)}
-                                                </span>
-                                            ),
-                                        },
-                                        {
-                                            id: "note",
-                                            header: s.decisionNote,
-                                            kind: "text",
-                                            cell: (review) =>
-                                                review.decision_note ?? "—",
+                                                version.note ?? "—",
                                         },
                                     ]}
                                 />

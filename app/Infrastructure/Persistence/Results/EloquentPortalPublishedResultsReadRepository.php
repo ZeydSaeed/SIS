@@ -26,7 +26,12 @@ final class EloquentPortalPublishedResultsReadRepository implements PortalPublis
         $this->joinPublished($query, 'gpa', 'gpa_results', 'is_current_official', 'result_version', 'gpa_value', 'incomplete', $schoolId);
         $this->joinPublished($query, 'transcript', 'transcripts', 'is_current', 'transcript_version', 'transcript_number', 'false', $schoolId);
         $rows = $query->get();
-        $terms = $this->publishedTerms($schoolId, $rows->pluck('enrollment_id')->map(static fn ($id): int => (int) $id)->all());
+        $enrollmentIds = array_values($rows->pluck('enrollment_id')->map(static fn ($id): int => (int) $id)->all());
+        $terms = $this->publishedTerms($schoolId, $enrollmentIds);
+        // «نظام الدرجات» publications (DEC-077): listed with the term results, as the period (or «النهائية») and subject.
+        foreach ($this->publishedGrading($schoolId, $enrollmentIds) as $enrollmentId => $list) {
+            $terms[$enrollmentId] = [...($terms[$enrollmentId] ?? []), ...$list];
+        }
 
         return $rows->map(fn (object $r): array => [
             'enrollment_id' => (int) $r->enrollment_id,
@@ -65,6 +70,48 @@ final class EloquentPortalPublishedResultsReadRepository implements PortalPublis
      * @param  list<int>  $enrollmentIds
      * @return array<int, list<array{term_name: string, subject_name: string, value: ?string, version: int, incomplete: bool, published_at: string}>>
      */
+    /**
+     * The «نظام الدرجات» results published to the students (DEC-077, phase 4): each snapshot entry of an active
+     * publication whose result is still the current one (recalculated since = not shown until published again).
+     *
+     * @param  list<int>  $enrollmentIds
+     * @return array<int, list<array<string, mixed>>>
+     */
+    private function publishedGrading(int $schoolId, array $enrollmentIds): array
+    {
+        if ($enrollmentIds === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($enrollmentIds), '?'));
+        $sql = <<<'SQL'
+            SELECT r.enrollment_id, COALESCE(i.title, '') AS period, sub.name AS subject_name, el->>'value' AS value,
+                r.id AS result_id, r.status, p.published_at
+            FROM results.result_publications p
+            CROSS JOIN LATERAL jsonb_array_elements(p.published_snapshot) el
+            JOIN grading.subject_results r ON r.id = (el->>'result_id')::bigint AND r.is_current
+            JOIN curriculum.subjects sub ON sub.id = r.subject_id
+            LEFT JOIN exams.assessment_plan_items i ON i.id = p.assessment_item_id
+            WHERE p.school_id = ? AND p.kind = 'grading' AND p.status = 'published' AND r.school_id = ?
+                AND r.enrollment_id IN (%s)
+            ORDER BY p.published_at, sub.name
+            SQL;
+        $found = DB::select(sprintf($sql, $in), [$schoolId, $schoolId, ...$enrollmentIds]);
+
+        $byEnrollment = [];
+        foreach ($found as $r) {
+            $byEnrollment[(int) $r->enrollment_id][] = [
+                'term_name' => (string) $r->period !== '' ? (string) $r->period : 'النتيجة النهائية',
+                'subject_name' => (string) $r->subject_name,
+                'value' => $r->value === null ? null : (string) $r->value,
+                'version' => (int) $r->result_id,
+                'incomplete' => (int) $r->status === 4,
+                'published_at' => (string) $r->published_at,
+            ];
+        }
+
+        return $byEnrollment;
+    }
+
     private function publishedTerms(int $schoolId, array $enrollmentIds): array
     {
         if ($enrollmentIds === []) {

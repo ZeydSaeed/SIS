@@ -374,6 +374,12 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(\App\Application\Grading\Contracts\DecisionStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\ResultStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingReadPort::class, \App\Infrastructure\Persistence\Grading\EloquentGradingReadRepository::class);
+        // «النتائج» entry sheet on the gradebook's source (DEC-077).
+        $this->app->bind(\App\Application\Grading\Contracts\SectionEntryReadPort::class, \App\Infrastructure\Persistence\Grading\EloquentSectionEntryReadRepository::class);
+        // The teachers' entry window and access rules stored on «النتائج», enforced by the gradebook (DEC-077, phase 2).
+        $this->app->bind(\App\Application\Grading\Contracts\ResultsEntryGatePort::class, \App\Infrastructure\Results\StoredResultsEntryGate::class);
+        // Publishing «نظام الدرجات» results to the students (DEC-077, phase 4).
+        $this->app->bind(\App\Application\Grading\Contracts\GradingPublicationStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingPublicationStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingAuthorityPort::class, \App\Infrastructure\Grading\PermissionCatalogGradingAuthority::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingJobDispatcher::class, \App\Infrastructure\Grading\QueuedGradingJobs::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingStatusStore::class, \App\Infrastructure\Grading\CacheGradingStatusStore::class);

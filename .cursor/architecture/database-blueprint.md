@@ -1711,7 +1711,7 @@ Grades themselves stay in `exams.student_grades` (assessment path). Every table:
 
 ---
 
-### `results.result_publications` — EXAMIS (2026-10-24, migrations `2026_10_24_100000_create_results_result_publications` + `2026_10_24_120000_extend_result_publications_for_term_and_transcript`)
+### `results.result_publications` — EXAMIS (2026-10-24, migrations `2026_10_24_100000_create_results_result_publications` + `2026_10_24_120000_extend_result_publications_for_term_and_transcript` + `2026_12_06_100000_extend_result_publications_for_grading`)
 
 > What the portal shows: a frozen snapshot of the official results of a class (or section) at publication time. One active publication per scope; withdrawing needs a reason and is final (publish again = a new row). Guard trigger: no DELETE, withdrawn is final, the snapshot is immutable. FORCE RLS on `school_id`.
 
@@ -1721,7 +1721,8 @@ Grades themselves stay in `exams.student_grades` (assessment path). Every table:
 | school_id | BIGINT | FK → schools NOT NULL |
 | academic_year_id / class_id / section_id | BIGINT | FKs; section nullable (whole class) |
 | term_id / subject_id | BIGINT | FKs; set iff `kind = 'term'` |
-| kind | VARCHAR(16) | `annual` · `gpa` · `term` · `transcript` |
+| assessment_item_id | BIGINT | FK → `exams.assessment_plan_items` RESTRICT; only for `kind = 'grading'` (an entry period of the scheme; NULL = the final result) — DEC-077 |
+| kind | VARCHAR(16) | `annual` · `gpa` · `term` · `transcript` · `grading` (a section's «نظام الدرجات» results, `section_id` required) |
 | status | VARCHAR(16) | `published` · `withdrawn` |
 | participant_count | INT | NOT NULL ≥ 1 |
 | source_fingerprint | VARCHAR(128) | NOT NULL — drift check against the official rows |
@@ -1730,7 +1731,9 @@ Grades themselves stay in `exams.student_grades` (assessment path). Every table:
 | withdrawn_by / withdrawn_at / withdraw_reason | | required when withdrawn (see TECHNICAL DEBT below) |
 | correlation_id / created_at / updated_at | | |
 
-**Indexes:** UNIQUE partial active scope (published); `(school_id, academic_year_id)`
+**Indexes:** UNIQUE partial active scope (published) — `(school_id, academic_year_id, class_id, COALESCE(section_id,0), kind, COALESCE(term_id,0), COALESCE(subject_id,0), COALESCE(assessment_item_id,0))` since 2026-12-06; `(school_id, academic_year_id)`
+
+> DEC-077 (2026-12-06): `kind = 'grading'` snapshots `[{enrollment_id, subject_id, result_id, version, value, max, status}]` of current `grading.subject_results`; the portal shows an entry only while its `result_id` is still current. CHECK `result_publications_grading_scope_check`; the guard also freezes `assessment_item_id`. `down()` refuses while grading rows exist.
 
 > TECHNICAL DEBT (EXAMIS L-F, 2026-10-27): the withdrawn CHECK uses `length(btrim(withdraw_reason)) > 0` without COALESCE — a NULL reason is accepted by the CHECK. The handler requires the reason.
 

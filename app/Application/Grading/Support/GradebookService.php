@@ -4,6 +4,7 @@ namespace App\Application\Grading\Support;
 
 use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
+use App\Application\Grading\Contracts\ResultsEntryGatePort;
 use App\Application\Grading\Contracts\TeachingAssignmentsPort;
 use App\Domain\Exams\Data\PlanItemSnapshot;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
@@ -19,6 +20,8 @@ use App\Domain\Grading\ValueObjects\GradebookSheetStatus;
 use App\Domain\Grading\ValueObjects\GradingAbility;
 use App\Domain\Grading\ValueObjects\MarkState;
 use App\Domain\Grading\ValueObjects\SheetAction;
+use App\Domain\Results\Services\ResultsEntryPolicy;
+use DateTimeImmutable;
 
 /**
  * The gradebook (ADR-026): one sheet = one entry period of one subject in one section, for the students the period's
@@ -32,7 +35,25 @@ final class GradebookService
         private readonly GradingPlans $plans,
         private readonly GradingAuthorityPort $authority,
         private readonly TeachingAssignmentsPort $assignments,
+        private readonly ResultsEntryGatePort $entryGate,
     ) {}
+
+    /**
+     * The «النتائج» entry rules (DEC-077, phase 2) when they bind the actor: a teacher entering their own assignments;
+     * null for whoever may enter any mark (staff are not limited by the teachers' window).
+     */
+    private function teacherPolicy(GradebookContext $ctx): ?ResultsEntryPolicy
+    {
+        return $ctx->enterAny ? null : $this->entryGate->policy($ctx->schoolId, $ctx->academicYearId);
+    }
+
+    /** The student's place is open in «إدخال الدرجات» (unknown section = closed). */
+    private function placeOpen(ResultsEntryPolicy $policy, GradebookContext $ctx, StudentPlace $student): bool
+    {
+        $key = $this->entryGate->placeKey($ctx->schoolId, $student->sectionId, $student->branchId, $student->departmentId, $student->classId);
+
+        return $key !== null && $policy->placeOpen($key);
+    }
 
     /**
      * Everything a sheet needs, checked: the section is of the year, the item is an entry period of an active plan that
@@ -106,10 +127,16 @@ final class GradebookService
         if ($lockVersion !== null && $lockVersion !== $sheet->lockVersion) {
             throw GradingException::staleSheet();
         }
+        $now = new DateTimeImmutable('now');
+        $policy = $this->teacherPolicy($ctx);
+        if ($policy !== null && ! $policy->mayEnter($now)) {
+            throw GradingException::entryClosed();
+        }
 
         $students = $ctx->studentsById();
         $leaves = $ctx->leavesById();
         $current = $this->store->currentMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, array_keys($students), array_keys($leaves));
+        $firstEntered = $policy === null ? [] : $this->entryGate->firstEntered($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId, array_keys($students), array_keys($leaves));
         $saved = 0;
         $cleared = 0;
         $unchanged = 0;
@@ -130,6 +157,11 @@ final class GradebookService
 
                 continue;
             }
+            if ($policy !== null && ! $this->placeOpen($policy, $ctx, $student)) {
+                $errors[] = ['enrollment_id' => $enrollmentId, 'item_id' => $itemId, 'code' => 'grading.entry_closed'];
+
+                continue;
+            }
             try {
                 $mark = MarkParser::parse($row['value'] ?? null, (string) $leaf->maxScore);
             } catch (GradingException $e) {
@@ -146,6 +178,12 @@ final class GradebookService
             }
             if ($old === null && $mark->state === MarkState::Missing) {
                 $unchanged++;
+
+                continue;
+            }
+            // «مدة السماح بتعديل الدرجة»: a teacher changes (or clears) a mark only within the limit of its first entry.
+            if ($old !== null && $policy !== null && ! $policy->mayChange($firstEntered[$enrollmentId][$itemId] ?? null, $now)) {
+                $errors[] = ['enrollment_id' => $enrollmentId, 'item_id' => $itemId, 'code' => 'grading.edit_time_over'];
 
                 continue;
             }
@@ -196,6 +234,12 @@ final class GradebookService
 
         $affected = 0;
         if ($action === SheetAction::Submitted) {
+            // A teacher sends only while their entry is open, for every place on the sheet (DEC-077, phase 2).
+            $policy = $this->teacherPolicy($ctx);
+            if ($policy !== null && (! $policy->mayEnter(new DateTimeImmutable('now'))
+                || array_filter($ctx->students, fn (StudentPlace $s): bool => ! $this->placeOpen($policy, $ctx, $s)) !== [])) {
+                throw GradingException::entryClosed();
+            }
             $this->assertComplete($ctx);
         }
         if ($action === SheetAction::Approved) {

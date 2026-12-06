@@ -29,3 +29,20 @@ Extend `exams.student_grades` with a second, mutually exclusive source path — 
 - `EloquentPrerequisitePassEvidenceAdapter` (Enrollment) reads finalized grades without the seat join — pre-existing
   semantics, documented risk R1; not changed (owner: touch no other programme).
 - Rollback refuses while any assessment-path row exists (no silent data loss).
+
+## Addendum — 2026-12-06: one source for `/results` and `/exams` (DEC-077, owner)
+
+The «النتائج» pages now sit on this ADR's assessment path instead of the exam path of DEC-060/061:
+
+- **Entry (`/results/sheet`)** reads and writes the gradebook: the scheme's entry period and components replace term and
+  mark type; saving is `SaveGradebookMarksHandler`, «إرسال للاعتماد» is the gradebook's `submit`. The exam-path
+  correction route answers 410. The 965 exam-path grades already on `sis` stay as read-only history (not converted).
+- **Teachers' rules** stored on «النتائج» (`entry-window`, `teacher-access`, DEC-068) are enforced in
+  `GradebookService` for actors without `enter_any` (`ResultsEntryPolicy` + `ResultsEntryGatePort`): closed place,
+  view-only / blocked, last date, edit limit from a mark's first entry. Nothing stored = open.
+- **Reports** (`/results/reports`, «نسب إنجاز الإدخال») read current `grading.subject_results` and assessment-path marks.
+- **Publication to students** — `results.result_publications.kind = 'grading'` (+ `assessment_item_id`), migration
+  `2026_12_06_100000`: a section's current results (a period from the trace, or the final), only when every sheet is
+  approved/locked, every active student has a result and none is stale; `results.publish` only (DEC-003); withdrawal
+  as before. The portal shows an entry while its result is still current.
+- Approval, calculation, decisions and exemptions stay on `/exams` unchanged.

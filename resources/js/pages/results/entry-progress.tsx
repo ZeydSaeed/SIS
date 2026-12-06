@@ -34,6 +34,8 @@ type Stage = {
 
 type Props = {
     stages: Stage[];
+    /** «subject:section» → students with a mark (the gradebook's source, DEC-077). */
+    entered: Record<string, number>;
     can_view_teachers: boolean;
     filters: { academic_year_id: number | null };
 };
@@ -47,6 +49,8 @@ type Row = {
     subject: string;
     teacher: string | null;
     students: number;
+    /** Students with at least one gradebook mark in the subject (DEC-077). */
+    entered: number;
 };
 
 /**
@@ -72,6 +76,7 @@ export default function ResultsEntryProgress(props: Props) {
 
 function EntryProgressContent({
     stages,
+    entered,
     can_view_teachers: canView,
     filters,
 }: Props) {
@@ -93,10 +98,11 @@ function EntryProgressContent({
                     subject: subject.name,
                     teacher: subject.teachers[String(section.id)] ?? null,
                     students: section.students,
+                    entered: entered[`${subject.id}:${section.id}`] ?? 0,
                 })),
             ),
         );
-    }, [stages]);
+    }, [stages, entered]);
     const rows = useMemo(
         () =>
             all.filter(
@@ -154,7 +160,7 @@ function EntryProgressContent({
             kind: "num",
             cell: (row) =>
                 e.entered
-                    .replace(":entered", "0")
+                    .replace(":entered", String(row.entered))
                     .replace(":students", String(row.students)),
         },
     ];

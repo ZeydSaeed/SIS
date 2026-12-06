@@ -22,4 +22,6 @@ enum GradingAbility: string
     case Decide = 'decide';
     /** Preview and commit result calculations. */
     case Calculate = 'calculate';
+    /** Publish calculated results to the students and withdraw them (results.publish only, DEC-003 / DEC-077). */
+    case Publish = 'publish';
 }

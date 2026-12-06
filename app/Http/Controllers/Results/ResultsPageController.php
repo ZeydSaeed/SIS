@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Results;
 use App\Application\Enrollment\Contracts\EnrollmentReadRepositoryInterface;
 use App\Application\Enrollment\Queries\GetClassStructureHandler;
 use App\Application\Enrollment\Queries\GetClassStructureQuery;
-use App\Application\Exams\Commands\CorrectStudentGradeCommand;
-use App\Application\Exams\Commands\CorrectStudentGradeHandler;
-use App\Application\Exams\Commands\EnterStudentGradeCommand;
-use App\Application\Exams\Commands\EnterStudentGradeHandler;
-use App\Application\Results\Commands\PrepareSheetSeatCommand;
-use App\Application\Results\Commands\PrepareSheetSeatHandler;
+use App\Application\Grading\Commands\SaveGradebookMarksCommand;
+use App\Application\Grading\Commands\SaveGradebookMarksHandler;
+use App\Application\Grading\Commands\TransitionGradebookSheetCommand;
+use App\Application\Grading\Commands\TransitionGradebookSheetHandler;
+use App\Application\Grading\Contracts\GradingAuthorityPort;
+use App\Application\Grading\Contracts\ResultsEntryGatePort;
+use App\Application\Grading\Contracts\SectionEntryReadPort;
+use App\Application\Grading\Queries\GetSectionEntrySheetHandler;
+use App\Application\Grading\Queries\GetSectionEntrySheetQuery;
+use App\Application\Grading\Queries\GetTeacherEntryLinksHandler;
 use App\Application\Results\Contracts\ResultsSheetMarksReadRepositoryInterface;
 use App\Application\Results\DTOs\OfficialTermResultListItemDTO;
 use App\Application\Results\Queries\GetIssuedTranscriptMetadataHandler;
@@ -26,9 +30,11 @@ use App\Application\Results\Queries\ListOfficialTermResultsQuery;
 use App\Application\Teachers\Queries\GetTeacherRosterHandler;
 use App\Application\Teachers\Queries\GetTeacherRosterQuery;
 use App\Domain\Enrollment\ValueObjects\EnrollmentStatus;
+use App\Domain\Grading\Exceptions\GradingException;
+use App\Domain\Grading\ValueObjects\GradingAbility;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Exams\CorrectStudentGradeRequest;
 use App\Http\Requests\Results\EnterSheetMarkRequest;
+use App\Http\Requests\Results\SubmitSheetRequest;
 use App\Http\Support\AcademicYearContextResolver;
 use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
 use App\Infrastructure\Persistence\Eloquent\StudentGradeRecord;
@@ -39,7 +45,6 @@ use App\Security\Context\SchoolContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -100,17 +105,36 @@ final class ResultsPageController extends Controller
      * the addresses handed to the teachers (mark entry), the students («نتائجي») and the administration («النتائج»),
      * on the current host. It reads no results, grades or students, so there is no results-data access to record.
      */
-    public function links(): Response
+    public function links(Request $request, GradingAuthorityPort $grading, GetTeacherEntryLinksHandler $entryLinks): Response
     {
-        $this->authorize('viewOfficial', TermResultRecord::class);
-        $this->schoolContext->requireId();
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+        $viewsResults = $user->can('viewOfficial', TermResultRecord::class);
+        if (! $viewsResults && ! $grading->allows((int) $user->id, $schoolId, GradingAbility::View)) {
+            throw new AuthorizationException('This action is unauthorized.');
+        }
+
+        // Personal entry links (DEC-077, phase 2): every teacher's for staff, the signed-in teacher's own otherwise —
+        // each opens «النتائج» on the teacher's section and subject; signing in and the gradebook's checks still apply.
+        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+        $everyone = $viewsResults || $grading->allows((int) $user->id, $schoolId, GradingAbility::EnterAny);
+        $personal = [];
+        foreach ($academicYearId === null ? [] : $entryLinks->handle($schoolId, $academicYearId, $everyone ? null : (int) $user->id) as $link) {
+            $personal[] = $link + ['href' => route('results.sheet', [
+                'academic_year_id' => $academicYearId, 'section_id' => $link['section_id'], 'view' => 'subject', 'subject_id' => $link['subject_id'],
+            ])];
+        }
 
         return Inertia::render('results/links', [
             'links' => [
-                'teacher' => route('grades.enter'),
+                'teacher' => route('results.sheet'),
                 'student' => route('portal.results'),
                 'admin' => route('results.index'),
             ],
+            'personal' => $personal,
+            'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }
 
@@ -237,6 +261,7 @@ final class ResultsPageController extends Controller
         Request $request,
         GetClassStructureHandler $structure,
         GetTeacherRosterHandler $roster,
+        SectionEntryReadPort $entryReads,
     ): Response {
         $this->authorize('viewOfficial', TermResultRecord::class);
         $schoolId = $this->schoolContext->requireId();
@@ -252,8 +277,15 @@ final class ResultsPageController extends Controller
             : ['stages' => [], 'teachers' => []];
         $stages = $progress['stages'];
 
+        // «أُدخلت X من N» (DEC-077): the students with at least one gradebook mark in the subject and section.
+        $entered = [];
+        foreach ($academicYearId !== null ? $entryReads->figures($schoolId, $academicYearId)['marks'] : [] as $row) {
+            $entered[$row['subject_id'].':'.$row['section_id']] = $row['students'];
+        }
+
         return Inertia::render('results/entry-progress', [
             'stages' => $stages,
+            'entered' => $entered,
             'can_view_teachers' => $canViewTeachers,
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
@@ -275,16 +307,41 @@ final class ResultsPageController extends Controller
         EnrollmentReadRepositoryInterface $enrollmentReads,
         GetTeacherRosterHandler $roster,
         ResultsSheetMarksReadRepositoryInterface $marksRead,
+        GetSectionEntrySheetHandler $entrySheet,
+        SectionEntryReadPort $entryReads,
+        GradingAuthorityPort $grading,
+        ResultsEntryGatePort $entryGate,
     ): Response {
-        $this->authorize('viewOfficial', TermResultRecord::class);
         $schoolId = $this->schoolContext->requireId();
         $user = $request->user();
         assert($user !== null);
+        // The teachers' entry sheet (DEC-077): who may view the results, or the gradebook (grades.view / results.view,
+        // as on /exams) — a teacher enters here without the results pages' own right.
+        if (! $user->can('viewOfficial', TermResultRecord::class) && ! $grading->allows((int) $user->id, $schoolId, GradingAbility::View)) {
+            throw new AuthorizationException('This action is unauthorized.');
+        }
 
         $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
         $academicYearId = $this->academicYears->resolve($requestedYear);
         $canViewStudents = $user->can('viewAny', EnrollmentRecord::class);
 
+        // «وصول المدرسين» / «إدخال الدرجات» (DEC-077, phase 2): a teacher (own assignments only) is held by them —
+        // «بلا دخول» refuses the sheet, a closed window shows it read only (the gradebook refuses the write anyway).
+        $enterAny = $grading->allows((int) $user->id, $schoolId, GradingAbility::EnterAny);
+        $enterOwn = $grading->allows((int) $user->id, $schoolId, GradingAbility::EnterOwn);
+        $entryClosed = false;
+        if (! $enterAny && $academicYearId !== null) {
+            $policy = $entryGate->policy($schoolId, $academicYearId);
+            if ($enterOwn && $policy->blocksAccess() && ! $user->can('viewOfficial', TermResultRecord::class)) {
+                $this->securityAudit->record(SecurityEventType::GradeDataAccess, 'results.web.sheet', 'denied', $user, 'teacher-access:blocked');
+                throw new AuthorizationException('This action is unauthorized.');
+            }
+            $entryClosed = $enterOwn && ! $policy->mayEnter(new \DateTimeImmutable('now'));
+        }
+
+        $plan = null;
+        $subjectPlans = [];
+        $sheets = [];
         $places = [];
         $sectionId = null;
         $subjects = [];
@@ -293,7 +350,6 @@ final class ResultsPageController extends Controller
         $examTypes = [];
         $termId = null;
         $examTypeId = null;
-        $examId = null;
         $marks = [];
         $canViewGrades = $user->can('viewAny', StudentGradeRecord::class);
         $canViewTeachers = $user->can('viewTeachers');
@@ -384,61 +440,63 @@ final class ResultsPageController extends Controller
                     usort($students, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
                 }
 
-                // The official marks (owner's request, 2026-11-30): one exam at a time, for who may view grades.
-                // Direct entry (owner's decision, 2026-11-30, DEC-061): a term and a mark type, never an exam — the
-                // term's exam of that type (if any) holds the marks.
+                // One source with «نظام الدرجات» (owner's request, 2026-12-06, DEC-077): the teachers enter here, the
+                // gradebook on /exams collects, approves and calculates. The section's scheme gives the choices: its
+                // entry periods (in place of the old «الفصل») and the period's components (in place of the old «نوع
+                // الدرجة»); the marks are the gradebook's (the assessment path), never the hidden exams of DEC-061.
                 if ($canViewGrades) {
-                    $terms = $marksRead->terms($academicYearId);
-                    $examTypes = $marksRead->examTypes($schoolId);
-                    $termIds = array_column($terms, 'id');
-                    $typeIds = array_column($examTypes, 'id');
-                    $requestedTerm = $request->filled('term_id') ? (int) $request->query('term_id') : null;
-                    $termId = in_array($requestedTerm, $termIds, true) ? $requestedTerm : ($termIds[0] ?? null);
-                    $typeCounts = $termId !== null ? $marksRead->typeCounts($schoolId, $academicYearId, $termId) : [];
-                    // exam_type_id=0 is «كل الامتحانات»; without one, the first mark type that holds marks.
-                    $requestedType = $request->filled('exam_type_id') ? (int) $request->query('exam_type_id') : null;
-                    if ($requestedType === 0) {
-                        $examTypeId = null;
-                    } elseif (in_array($requestedType, $typeIds, true)) {
-                        $examTypeId = $requestedType;
-                    } else {
-                        $examTypeId = null;
-                        foreach ($typeIds as $id) {
-                            if (($typeCounts[$id] ?? 0) > 0) {
-                                $examTypeId = $id;
-                                break;
-                            }
-                        }
-                        $examTypeId ??= $typeIds[0] ?? null;
-                    }
+                    // item_id=0 (or none) is «كل المكوّنات» of the period.
+                    $requestedItem = $request->filled('item_id') ? (int) $request->query('item_id') : null;
+                    $entry = $entrySheet->handle(new GetSectionEntrySheetQuery(
+                        schoolId: $schoolId,
+                        academicYearId: $academicYearId,
+                        sectionId: $sectionId,
+                        subjectIds: array_keys($subjects),
+                        periodId: $request->filled('period_id') ? (int) $request->query('period_id') : null,
+                        itemId: $requestedItem === 0 ? null : $requestedItem,
+                        summary: in_array($view, ['teacher', 'place'], true),
+                    ));
+                    $plan = $entry['plan'];
+                    $subjectPlans = $entry['subject_plans'];
+                    $terms = $entry['periods'];
+                    $termId = $entry['period_id'];
+                    $examTypes = $entry['components'];
+                    $typeCounts = $entry['counts'];
+                    // A period without several parts is one column: «exam» needs one component.
+                    $examTypeId = $entry['item_id'] ?? (count($examTypes) === 1 ? $examTypes[0]['id'] : null);
                     if ($view === 'exam' && $examTypeId === null) {
                         $view = 'all';
                     }
-                    $examIds = [];
-                    foreach ($termId !== null ? ($examTypeId !== null ? [$examTypeId] : $typeIds) : [] as $id) {
-                        $found = $marksRead->examFor($schoolId, $academicYearId, $termId, $id);
-                        if ($found !== null) {
-                            $examIds[$id] = $found;
-                        }
-                    }
-                    $examId = $examTypeId !== null ? ($examIds[$examTypeId] ?? null) : null;
+                    $sheets = $entry['sheets'];
+                    $summary = array_map(static fn (array $r): array => ['exam_type_id' => $r['item_id']] + $r, $entry['summary']);
                     if (in_array($view, ['teacher', 'place'], true)) {
-                        $summary = $marksRead->summary($schoolId, $academicYearId, array_values($examIds));
                         $placeStudents = $marksRead->placeStudents($schoolId, $academicYearId);
-                    } elseif ($examIds !== []) {
-                        foreach ($marksRead->marks($schoolId, $academicYearId, array_values($examIds), $sectionId) as $row) {
-                            $subjects[$row['subject_id']] ??= ['id' => $row['subject_id'], 'name' => $row['subject_name']];
-                            $marks[] = $row;
-                        }
                     }
-                    if ($examIds !== []) {
+                    foreach ($entry['marks'] as $row) {
+                        $marks[] = [
+                            'exam_type_id' => $row['item_id'],
+                            'subject_id' => $row['subject_id'],
+                            'subject_name' => $row['subject_name'],
+                            'max_grade' => (float) $row['max_score'],
+                            'pass_grade' => (float) $row['pass_score'],
+                            'enrollment_id' => $row['enrollment_id'],
+                            'grade_id' => $row['grade_id'],
+                            'score' => $row['score'],
+                            'is_absent' => $row['is_absent'],
+                            'is_excused' => $row['is_excused'],
+                            'grade_status' => $row['status'],
+                            'entered_at' => $row['entered_at'],
+                            'entered_by' => $row['entered_by'],
+                        ];
+                    }
+                    if ($termId !== null) {
                         $this->securityAudit->record(
                             SecurityEventType::GradeDataAccess,
                             'results.web.sheet',
                             'allowed',
                             $user,
                             'student_grades',
-                            ['academic_year_id' => $academicYearId, 'section_id' => $sectionId, 'exam_ids' => array_values($examIds), 'view' => $view],
+                            ['academic_year_id' => $academicYearId, 'section_id' => $sectionId, 'period_id' => $termId, 'item_id' => $examTypeId, 'view' => $view],
                         );
                     }
                 }
@@ -455,8 +513,8 @@ final class ResultsPageController extends Controller
             }
         }
 
-        // «تاريخ الدرجة»: one seat's mark history, on a partial reload (only: history) with ?history=<seat>.
-        $historySeat = $request->filled('history') ? (int) $request->query('history') : null;
+        // «تاريخ الدرجة»: one mark's versions, on a partial reload (only: history) with ?history=<grade id>.
+        $historyGrade = $request->filled('history') ? (int) $request->query('history') : null;
 
         return Inertia::render('results/sheet', [
             'places' => $places,
@@ -464,11 +522,14 @@ final class ResultsPageController extends Controller
             'subjects' => array_values($subjects),
             'students' => $students,
             'can_view_students' => $canViewStudents,
+            // The scheme's entry periods and the chosen period's components (DEC-077); the keys keep the sheet's names.
+            'plan' => $plan,
+            'subject_plans' => array_map(static fn (int $id, ?int $p): array => ['subject_id' => $id, 'plan_id' => $p], array_keys($subjectPlans), array_values($subjectPlans)),
+            'sheets' => $sheets,
             'terms' => $terms,
             'exam_types' => $examTypes,
             'term_id' => $termId,
             'exam_type_id' => $examTypeId,
-            'exam_id' => $examId,
             'view' => $view,
             'subject_id' => $subjectId,
             'type_counts' => array_map(static fn (int $id, int $n): array => ['id' => $id, 'count' => $n], array_keys($typeCounts), array_values($typeCounts)),
@@ -480,9 +541,11 @@ final class ResultsPageController extends Controller
             'can_view_teachers' => $canViewTeachers,
             'marks' => $marks,
             'can_view_grades' => $canViewGrades,
-            'can_enter_grades' => $user->can('create', StudentGradeRecord::class),
-            'history' => function () use ($historySeat, $canViewGrades, $marksRead, $schoolId, $academicYearId, $user) {
-                if ($historySeat === null || ! $canViewGrades || $academicYearId === null) {
+            // The gradebook's abilities (the command checks them again, row by row): any mark, or the teacher's own.
+            'can_enter_grades' => $enterAny || ($enterOwn && ! $entryClosed),
+            'entry_closed' => $entryClosed,
+            'history' => function () use ($historyGrade, $canViewGrades, $entryReads, $schoolId, $academicYearId, $user) {
+                if ($historyGrade === null || ! $canViewGrades || $academicYearId === null) {
                     return null;
                 }
                 $this->securityAudit->record(
@@ -490,10 +553,10 @@ final class ResultsPageController extends Controller
                     'results.web.sheet.history',
                     'allowed',
                     $user,
-                    "exam_enrollment:{$historySeat}",
+                    "grade:{$historyGrade}",
                 );
 
-                return $marksRead->history($schoolId, $academicYearId, $historySeat);
+                return $entryReads->history($schoolId, $academicYearId, $historyGrade);
             },
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
@@ -597,6 +660,7 @@ final class ResultsPageController extends Controller
         Request $request,
         GetClassStructureHandler $structure,
         GetTeacherRosterHandler $roster,
+        SectionEntryReadPort $entryReads,
     ): Response {
         $this->authorize('viewOfficial', TermResultRecord::class);
         $schoolId = $this->schoolContext->requireId();
@@ -611,9 +675,21 @@ final class ResultsPageController extends Controller
             ? $this->schoolProgress($schoolId, $academicYearId, $canViewTeachers, $structure, $roster)
             : ['stages' => [], 'teachers' => []];
 
+        // One source with «نظام الدرجات» (DEC-077, phase 3): the figures come from the calculated results and the
+        // gradebook's marks — the same rows /exams/results and /exams/transcript read.
+        $figures = $academicYearId !== null ? $entryReads->figures($schoolId, $academicYearId) : null;
+        if ($figures !== null) {
+            $this->securityAudit->record(SecurityEventType::GradeDataAccess, 'results.web.reports', 'allowed', $user, 'subject_results',
+                ['academic_year_id' => $academicYearId]);
+            if (! $canViewTeachers) {
+                $figures['teachers'] = [];
+            }
+        }
+
         return Inertia::render('results/reports', [
             'stages' => $progress['stages'],
             'teachers' => $progress['teachers'],
+            'figures' => $figures,
             'can_view_teachers' => $canViewTeachers,
             'generated_at' => now()->toIso8601String(),
             'filters' => ['academic_year_id' => $academicYearId],
@@ -621,91 +697,94 @@ final class ResultsPageController extends Controller
     }
 
     /**
-     * «النتائج»: enter a mark from the section sheet — the official command, request (permission + seat scope) and
-     * audit of «الدرجات» (GradesPageController::store), then back to the sheet.
+     * «النتائج»: the marks of one subject's gradebook sheet (section · entry period), entered by the teachers here and
+     * collected, approved and calculated on /exams (owner's request, 2026-12-06, DEC-077). The gradebook's own command:
+     * a draft (or returned) sheet only, the teacher's own assignments unless they may enter any, VOID + INSERT on the
+     * official source, an idempotency key, one transaction. A changed mark of a draft needs no reason; an approved sheet
+     * is corrected on /exams (grades.correct + a reason).
      */
-    public function storeMark(
-        EnterSheetMarkRequest $request,
-        PrepareSheetSeatHandler $prepare,
-        EnterStudentGradeHandler $handler,
-    ): RedirectResponse {
-        $schoolId = $this->schoolContext->requireId();
+    public function storeMark(EnterSheetMarkRequest $request, SaveGradebookMarksHandler $handler): RedirectResponse
+    {
         $user = $request->user();
         assert($user !== null);
-        $score = $request->validated('score');
-        $key = (string) ($request->header('X-Idempotency-Key') ?? Str::uuid());
 
-        // The seat the mark needs (term exam · subject session · student seat), each made only when missing through
-        // the exam administration commands — their own permissions and guards (DEC-061).
-        $seat = $prepare->handle(new PrepareSheetSeatCommand(
-            schoolId: $schoolId,
+        $out = $handler->handle(new SaveGradebookMarksCommand(
+            schoolId: $this->schoolContext->requireId(),
             academicYearId: (int) $request->validated('academic_year_id'),
-            termId: (int) $request->validated('term_id'),
-            examTypeId: (int) $request->validated('exam_type_id'),
+            sectionId: (int) $request->validated('section_id'),
             subjectId: (int) $request->validated('subject_id'),
-            enrollmentId: (int) $request->validated('enrollment_id'),
+            itemId: (int) $request->validated('period_id'),
+            rows: array_map(static fn (array $r): array => [
+                'enrollment_id' => (int) $r['enrollment_id'],
+                'item_id' => (int) $r['item_id'],
+                'value' => isset($r['value']) ? (string) $r['value'] : null,
+            ], (array) $request->validated('rows')),
+            lockVersion: null,
             actorUserId: (int) $user->id,
-            idempotencyKey: $key,
-        ));
-        $seatId = (int) $seat->examEnrollmentId;
-
-        // The same seat scope as «الدرجات» (EnterStudentGradeRequest).
-        if (! $user->can('enterSeat', [StudentGradeRecord::class, $seatId])) {
-            $this->securityAudit->record(SecurityEventType::IdorBlocked, 'results.web.sheet.scope', 'denied', $user, "exam_enrollment:{$seatId}");
-            throw new AuthorizationException('This action is unauthorized.');
-        }
-
-        $result = $handler->handle(new EnterStudentGradeCommand(
-            schoolId: $schoolId,
-            examEnrollmentId: $seatId,
-            score: $score !== null ? (string) $score : null,
-            isAbsent: (bool) $request->validated('is_absent'),
-            enteredBy: $user->id,
-            idempotencyKey: $key.':grade',
-        ));
+            idempotencyKey: (string) $request->header('X-Idempotency-Key'),
+        ))->data;
 
         $this->securityAudit->record(
             SecurityEventType::GradeDataModified,
             'results.web.sheet.store',
-            'created',
+            $out['errors'] === [] ? 'saved' : 'partial',
             $user,
-            "grade:{$result->gradeId}",
-            ['exam_enrollment_id' => $seatId, 'exam_id' => $seat->examId],
+            'gradebook_sheet:'.$out['sheet_id'],
+            ['saved' => $out['saved'], 'cleared' => $out['cleared'], 'errors' => count($out['errors'])],
         );
 
-        return redirect()->back()->with('success', 'flash.grades.entered');
+        $params = 'saved='.$out['saved'].'&cleared='.$out['cleared'].'&failed='.count($out['errors']);
+        $redirect = redirect()->back()->with('grading_errors', $out['errors']);
+
+        return $out['errors'] === []
+            ? $redirect->with('success', 'grading.flash.saved?'.$params)
+            : $redirect->with('error', 'grading.flash.partial?'.$params);
     }
 
     /**
-     * «النتائج»: change a mark from the section sheet — the official correction (void + new mark, a written reason),
-     * request and audit of «الدرجات» (GradesPageController::correct), then back to the sheet.
+     * Retired (DEC-077): the sheet no longer corrects exam-path marks (DEC-060). A mark of a draft sheet is simply
+     * entered again; an approved sheet is corrected on /exams (grades.correct + a reason).
      */
-    public function correctMark(CorrectStudentGradeRequest $request, int $grade, CorrectStudentGradeHandler $handler): RedirectResponse
+    public function correctMark(): never
+    {
+        abort(410);
+    }
+
+    /**
+     * «إرسال للاعتماد» (DEC-077): the subject's sheet of the section in the period goes to the approvers on /exams —
+     * the gradebook's submit (every required mark present, the teacher's own assignments).
+     */
+    public function submitSheet(SubmitSheetRequest $request, SectionEntryReadPort $reads, TransitionGradebookSheetHandler $handler): RedirectResponse
     {
         $schoolId = $this->schoolContext->requireId();
-        $score = $request->validated('score');
+        $user = $request->user();
+        assert($user !== null);
+        $subjectId = (int) $request->validated('subject_id');
 
-        $result = $handler->handle(new CorrectStudentGradeCommand(
+        $sheet = null;
+        foreach ($reads->sheets($schoolId, (int) $request->validated('academic_year_id'), (int) $request->validated('section_id'), [(int) $request->validated('period_id')]) as $row) {
+            if ($row['subject_id'] === $subjectId) {
+                $sheet = $row;
+            }
+        }
+        if ($sheet === null) {
+            // Nothing entered yet: there is no sheet to send.
+            throw GradingException::incompleteSheet();
+        }
+
+        $out = $handler->handle(new TransitionGradebookSheetCommand(
             schoolId: $schoolId,
-            gradeId: $grade,
-            academicYearId: (int) $request->validated('academic_year_id'),
-            score: $score !== null ? (string) $score : null,
-            isAbsent: (bool) $request->validated('is_absent'),
-            reason: (string) $request->validated('reason'),
-            correctedBy: $request->user()?->id,
-            idempotencyKey: $request->header('X-Idempotency-Key'),
-        ));
+            sheetId: $sheet['id'],
+            action: 'submit',
+            note: null,
+            lockVersion: $sheet['lock_version'],
+            actorUserId: (int) $user->id,
+            idempotencyKey: (string) $request->header('X-Idempotency-Key'),
+        ))->data;
 
-        $this->securityAudit->record(
-            SecurityEventType::GradeDataModified,
-            'results.web.sheet.correct',
-            'corrected',
-            $request->user(),
-            "grade:{$result->newGradeId}",
-            ['previous_grade_id' => $result->previousGradeId],
-        );
+        $this->securityAudit->record(SecurityEventType::GradeDataModified, 'results.web.sheet.submit', 'submitted', $user, 'gradebook_sheet:'.$sheet['id'], ['status' => $out['status'] ?? null]);
 
-        return redirect()->back()->with('success', 'flash.grades.corrected');
+        return redirect()->back()->with('success', 'grading.flash.submit');
     }
 
     public function show(

@@ -4,6 +4,7 @@ import {
     ClipboardPen,
     Eye,
     FileChartColumn,
+    Megaphone,
     FileCog,
     GraduationCap,
     Layers,
@@ -58,7 +59,8 @@ export type ResultsSection =
     | "teacher-view"
     | "subjects"
     | "results"
-    | "reports";
+    | "reports"
+    | "publish";
 
 const SECTIONS: Array<{
     key: ResultsSection;
@@ -127,6 +129,13 @@ const SECTIONS: Array<{
         icon: FileChartColumn,
         tone: "steel",
     },
+    // «نشر النتائج للطلاب» from «نظام الدرجات» (DEC-077 phase 4).
+    {
+        key: "publish",
+        href: "/results/grading-publications",
+        icon: Megaphone,
+        tone: "education",
+    },
 ];
 
 type ResultsShell = {
@@ -158,6 +167,7 @@ export function sectionLabel(key: ResultsSection): string {
         subjects: b.subjects,
         results: b.results,
         reports: b.reports,
+        publish: b.publish,
     }[key];
 }
 

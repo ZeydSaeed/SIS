@@ -27,13 +27,29 @@ import type { BreadcrumbItem } from "@/types";
 
 type LinkKey = "teacher" | "student" | "admin";
 
+/** A personal entry link (DEC-077): one teacher's subject in one section, opening «النتائج» already chosen. */
+type Personal = {
+    teacher_id: number;
+    teacher: string;
+    subject_id: number;
+    subject: string;
+    part: number | null;
+    branch: string;
+    department: string | null;
+    class: string;
+    section_id: number;
+    section: string;
+    href: string;
+};
+
 type Props = {
     links: Record<LinkKey, string>;
+    personal: Personal[];
 };
 
 type Row = {
     id: number;
-    key: LinkKey;
+    key: LinkKey | "personal";
     label: string;
     hint: string;
     href: string;
@@ -90,11 +106,38 @@ export default function ResultsLinks(props: Props) {
     );
 }
 
-function LinksContent({ links }: Props) {
+function LinksContent({ links, personal }: Props) {
     const l = t().results.links;
     const c = t().attendanceSystem.chrome;
     const { showSuccess, showError } = usePageError();
-    const rows: Row[] = useMemo(
+    const personalRows: Row[] = useMemo(
+        () =>
+            personal.map((one, i) => {
+                const part =
+                    one.part === 3
+                        ? ` (${l.partPractical})`
+                        : one.part === 4
+                          ? ` (${l.partTheory})`
+                          : "";
+                const place = [one.branch, one.department, one.class, one.section]
+                    .filter(Boolean)
+                    .join(" · ");
+
+                return {
+                    id: 100 + i,
+                    key: "personal" as const,
+                    label: `${one.teacher} — ${one.subject}${part}`,
+                    hint: l.personalHint
+                        .replace(":subject", one.subject)
+                        .replace(":place", place),
+                    href: one.href,
+                    icon: UserCog,
+                    tone: 3,
+                };
+            }),
+        [l, personal],
+    );
+    const generalRows: Row[] = useMemo(
         () => [
             {
                 id: 1,
@@ -125,6 +168,10 @@ function LinksContent({ links }: Props) {
             },
         ],
         [l, links],
+    );
+    const rows = useMemo(
+        () => [...generalRows, ...personalRows],
+        [generalRows, personalRows],
     );
     const selection = useAttendanceSelection(
         rows,
@@ -244,7 +291,7 @@ function LinksContent({ links }: Props) {
                 rows={rows}
                 rowKey={(row) => row.id}
                 columns={columns}
-                emptyText="—"
+                emptyText={l.noPersonal}
                 selection={selection}
                 onOpen={(row) => viewer.open([row])}
             />

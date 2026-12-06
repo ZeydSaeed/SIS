@@ -67,6 +67,32 @@ final class GradingException extends SisDomainException
         return new self('You do not have permission for this action.', 'grading.forbidden');
     }
 
+    /** «النتائج» › entry window / teacher access (DEC-077): the teachers' mark entry is closed here or now. */
+    public static function entryClosed(): self
+    {
+        return new self('Mark entry is closed for teachers here (results › entry window / teacher access).', 'grading.entry_closed');
+    }
+
+    /**
+     * Publishing (DEC-077): every gradebook sheet of the section must be approved or locked, and every active student
+     * must have an up-to-date calculated result.
+     */
+    public static function publishNotReady(): self
+    {
+        return new self('Publish only approved sheets whose results are calculated and up to date for every student.', 'grading.publish.not_ready');
+    }
+
+    public static function alreadyPublished(): self
+    {
+        return new self('These results are already published; withdraw the publication first.', 'grading.publish.already');
+    }
+
+    /** «مدة السماح بتعديل الدرجة» (DEC-077): the mark was first entered longer ago than teachers may change it. */
+    public static function editTimeOver(): self
+    {
+        return new self('The time allowed to change this mark is over.', 'grading.edit_time_over');
+    }
+
     public static function idempotencyKeyRequired(): self
     {
         return new self('An idempotency key is required.', 'grading.idempotency_key_required');

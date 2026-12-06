@@ -27,6 +27,7 @@ final class PermissionCatalogGradingAuthority implements GradingAuthorityPort
         'propose' => Permission::GRADES_REVIEW_REQUEST,
         'decide' => Permission::GRADES_REVIEW_DECIDE,
         'calculate' => Permission::RESULTS_CALCULATE,
+        'publish' => Permission::RESULTS_PUBLISH,
     ];
 
     public function __construct(

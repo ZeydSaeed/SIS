@@ -447,10 +447,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/teacher-view', [ResultsPageController::class, 'teacherView'])->name('teacher_view');
         // «نسب إنجاز إدخال الدرجات» (2026-11-29): classes, subjects, teachers and section counts (read only; no marks).
         Route::get('/entry-progress', [ResultsPageController::class, 'entryProgress'])->name('entry_progress');
-        // «النتائج» (2026-11-29): one section's students and subjects (read only; marks are not read).
+        // «النتائج» (2026-11-29; DEC-077 2026-12-06): the teachers' entry sheet on the gradebook's source.
         Route::get('/sheet', [ResultsPageController::class, 'sheet'])->name('sheet');
-        // «النتائج» sheet: enter / correct an official mark (the «الدرجات» commands, requests and audit; 2026-11-30).
+        // «النتائج» sheet: a subject's marks in an entry period, and «إرسال للاعتماد» — the gradebook's commands (DEC-077).
         Route::post('/sheet/marks', [ResultsPageController::class, 'storeMark'])->name('sheet.marks.store');
+        Route::post('/sheet/submit', [ResultsPageController::class, 'submitSheet'])->name('sheet.submit');
+        // The exam-path correction of DEC-060 is retired (DEC-077): an approved sheet is corrected on /exams.
         Route::post('/sheet/marks/{grade}/correct', [ResultsPageController::class, 'correctMark'])->whereNumber('grade')->name('sheet.marks.correct');
         // «التقارير الأكاديمية» (2026-11-30): structure, teachers and counts (read only; marks are not read).
         Route::get('/reports', [ResultsPageController::class, 'reports'])->name('reports');
@@ -466,6 +468,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // EXAMIS U-03 — publish official term results (one term + subject) of a class; withdrawal above.
         Route::get('/term-publications', [TermResultPublicationController::class, 'index'])->name('term_publications.index');
         Route::post('/term-publications', [TermResultPublicationController::class, 'store'])->name('term_publications.store');
+        // «نشر النتائج للطلاب» from «نظام الدرجات» (DEC-077 phase 4): a section's calculated results, a period or the final one.
+        Route::get('/grading-publications', [\App\Http\Controllers\Results\GradingPublicationController::class, 'index'])->name('grading_publications.index');
+        Route::post('/grading-publications', [\App\Http\Controllers\Results\GradingPublicationController::class, 'store'])->name('grading_publications.store');
     });
 
     // «نظام الدرجات» (ADR-026, DEC-067): grades, assessment periods, schemes, gradebook, approval and results — no

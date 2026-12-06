@@ -2,36 +2,29 @@
 
 namespace App\Http\Requests\Results;
 
-use App\Infrastructure\Persistence\Eloquent\StudentGradeRecord;
-use App\Security\Validation\SecuritySensitiveFieldGuard;
-use Illuminate\Foundation\Http\FormRequest;
+use App\Http\Requests\Grading\GradingWriteRequest;
 
 /**
- * A mark entered directly on the «النتائج» sheet (DEC-061): the student's enrollment, the subject, the term and the
- * mark type — no exam. The seat scope is checked once the seat is known (the controller), as on «الدرجات».
+ * Marks entered on the «النتائج» sheet (DEC-077): one subject of one section in one entry period of the scheme — the
+ * gradebook sheet the marks belong to — with a row per student and component (the raw text: a number, «غ» absent,
+ * «م» excused, empty to clear). The gradebook command checks the exact ability (enter any, or the teacher's own
+ * assignments), the sheet's state and every row, as on /exams/gradebook.
  */
-class EnterSheetMarkRequest extends FormRequest
+final class EnterSheetMarkRequest extends GradingWriteRequest
 {
-    public function authorize(): bool
+    protected function writeRules(): array
     {
-        return $this->user()?->can('create', StudentGradeRecord::class) ?? false;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function rules(): array
-    {
-        return array_merge([
+        return [
             'academic_year_id' => ['required', 'integer', 'min:1'],
-            'term_id' => ['required', 'integer', 'min:1'],
-            'exam_type_id' => ['required', 'integer', 'min:1'],
-            'enrollment_id' => ['required', 'integer', 'min:1'],
+            'section_id' => ['required', 'integer', 'min:1'],
             'subject_id' => ['required', 'integer', 'min:1'],
-            'score' => ['nullable', 'numeric'],
-            'is_absent' => ['required', 'boolean'],
+            'period_id' => ['required', 'integer', 'min:1'],
+            'rows' => ['required', 'array', 'min:1', 'max:5000'],
+            'rows.*.enrollment_id' => ['required', 'integer', 'min:1'],
+            'rows.*.item_id' => ['required', 'integer', 'min:1'],
+            'rows.*.value' => ['nullable', 'string', 'max:20'],
             'student_id' => ['prohibited'],
             'exam_enrollment_id' => ['prohibited'],
-        ], SecuritySensitiveFieldGuard::prohibitedRules());
+        ];
     }
 }
