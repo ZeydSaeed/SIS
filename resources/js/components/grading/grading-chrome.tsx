@@ -255,7 +255,7 @@ function readHidden(): Record<string, string[]> {
  * caption), a chip per column (lit = shown), «الكل» shows them all again. Kept in the browser per table, so a filter,
  * a reload or another visit keeps the choice.
  */
-function useGradingColumns(): { api: TableColumnsApi; groups: PanelGroup[]; sources: () => TablePrintSource[] } {
+export function useGradingColumns(): { api: TableColumnsApi; groups: PanelGroup[]; sources: () => TablePrintSource[] } {
     type Table = { caption: string; columns: Array<{ id: string; label: string }> };
     const [tables, setTables] = useState<Array<[string, Table]>>([]);
     const printers = useRef(new Map<string, () => TablePrintSource>());
@@ -351,7 +351,7 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '
  * colours kept) — inputs become their values. The tables are drawn hidden in the page (its contexts kept), copied into
  * a hidden frame with the page's styles, and printed there.
  */
-function usePrintData(title: string, panel: PanelGroup[], sources: () => TablePrintSource[]): ReactNode {
+export function usePrintData(title: string, panel: PanelGroup[], sources: () => TablePrintSource[]): ReactNode {
     const [tables, setTables] = useState<TablePrintSource[] | null>(null);
     const box = useRef<HTMLDivElement | null>(null);
     const latest = useRef({ title, panel });
@@ -1049,6 +1049,36 @@ export function choiceGroup(id: string, title: string, icon: LucideIcon, tone: s
 
 function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: GradingSection }) {
     const shell = useGradingShell();
+
+    return (
+        <SystemSidePanel
+            groups={groups}
+            fallback={{
+                id: 'sections',
+                title: t().grading.panel.sections,
+                icon: LayoutDashboard,
+                tone: 'authority',
+                items: SECTIONS.map((s) => ({ key: s.key, label: sectionLabel(s.key), active: s.key === current, onSelect: () => s.key !== current && router.visit(s.href) })),
+            }}
+            totals={shell ? { title: t().grading.shell.summary, rows: shellRows(shell.totals) } : null}
+        />
+    );
+}
+
+/**
+ * The side panel of «نظام الدرجات», shared with «النتائج» (owner's request, 2026-12-06: the same side bar, its work and
+ * order): the page's filter groups as chips (the year, then the state and the places), «إلغاء التصفية», the columns of
+ * its tables; a page without filters lists its sections (`fallback`). Then the summary card.
+ */
+export function SystemSidePanel({
+    groups,
+    fallback,
+    totals,
+}: {
+    groups: PanelGroup[];
+    fallback: PanelGroup;
+    totals: { title: string; rows: DayTotalRow[] } | null;
+}) {
     const panels = useShellPanels();
     const p = t().grading.panel;
     const shown = !panels.isHidden('calendar');
@@ -1066,18 +1096,7 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
     const filterGroups = ordered.filter((g) => !g.id.startsWith(COLUMN_GROUP));
     const columnGroups = ordered.filter((g) => g.id.startsWith(COLUMN_GROUP));
     const list: PanelGroup[] =
-        filterGroups.length > 0
-            ? ordered
-            : [
-                  {
-                      id: 'sections',
-                      title: p.sections,
-                      icon: LayoutDashboard,
-                      tone: 'authority',
-                      items: SECTIONS.map((s) => ({ key: s.key, label: sectionLabel(s.key), active: s.key === current, onSelect: () => s.key !== current && router.visit(s.href) })),
-                  },
-              ...columnGroups,
-              ];
+        filterGroups.length > 0 ? ordered : [fallback, ...columnGroups];
 
     return (
         <>
@@ -1129,12 +1148,12 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
                     ))}
                 </div>
             ) : null}
-            {shell ? (
+            {totals ? (
                 <>
-                    <PanelHead panel="totals" totalsTitle={t().grading.shell.summary} />
+                    <PanelHead panel="totals" totalsTitle={totals.title} />
                     {!panels.isHidden('totals') ? (
                         <dl className="sis-att-board__totals">
-                            {shellRows(shell.totals).map((row) => (
+                            {totals.rows.map((row) => (
                                 <div key={row.id} className={`sis-att-board__total${row.main ? ' sis-att-board__total--main' : ''}`}>
                                     <dt>
                                         <row.icon className={`sis-att-tone sis-att-tone--${row.tone} size-4 shrink-0`} aria-hidden />

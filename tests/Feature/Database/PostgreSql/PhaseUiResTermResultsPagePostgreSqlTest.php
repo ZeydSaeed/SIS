@@ -73,9 +73,9 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
             ->assertSuccessful()
             ->assertInertia(fn ($page) => $page
                 ->component('results/links')
-                // DEC-077 (2026-12-06): the teachers enter on «النتائج» (the gradebook's source); no assignments = no personal links.
+                // DEC-077 (2026-12-06): the teachers enter on «النتائج» (the gradebook's source); three links only.
                 ->where('links.teacher', route('results.sheet'))
-                ->where('personal', [])
+                ->missing('personal')
                 ->where('links.student', route('portal.results'))
                 ->where('links.admin', route('results.index'))
                 ->missing('results')

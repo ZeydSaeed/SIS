@@ -5,7 +5,6 @@ namespace App\Infrastructure\Persistence\Grading;
 use App\Application\Grading\Contracts\SectionEntryReadPort;
 use App\Database\SchemaHelper;
 use App\Domain\Enrollment\ValueObjects\EnrollmentStatus;
-use App\Domain\Teachers\ValueObjects\TeachingAssignmentStatus;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -184,35 +183,6 @@ final class EloquentSectionEntryReadRepository implements SectionEntryReadPort
         ];
     }
 
-    public function places(int $schoolId, int $academicYearId): array
-    {
-        return array_values(DB::table(SchemaHelper::qualified('enrollment', 'enrollments').' as en')
-            ->join(SchemaHelper::qualified('organization', 'branches').' as b', 'b.id', '=', 'en.branch_id')
-            ->leftJoin(SchemaHelper::qualified('organization', 'departments').' as d', 'd.id', '=', 'en.department_id')
-            ->join(SchemaHelper::qualified('enrollment', 'sections').' as s', 's.id', '=', 'en.section_id')
-            ->join(SchemaHelper::qualified('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
-            ->where('en.school_id', $schoolId)
-            ->where('en.academic_year_id', $academicYearId)
-            ->where('en.status', EnrollmentStatus::ACTIVE)
-            ->whereNull('en.effective_to')
-            ->distinct()
-            ->orderBy('c.id')
-            ->orderBy('s.name')
-            ->orderBy('en.branch_id')
-            ->get(['en.branch_id', 'b.name as branch', 'en.department_id', 'd.name as department', 'c.id as class_id', 'c.name as class', 's.id as section_id', 's.name as section'])
-            ->map(static fn (object $r): array => [
-                'branch_id' => (int) $r->branch_id,
-                'branch' => (string) $r->branch,
-                'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
-                'department' => $r->department !== null ? (string) $r->department : null,
-                'class_id' => (int) $r->class_id,
-                'class' => (string) $r->class,
-                'section_id' => (int) $r->section_id,
-                'section' => (string) $r->section,
-            ])
-            ->all());
-    }
-
     public function figures(int $schoolId, int $academicYearId): array
     {
         $results = SchemaHelper::qualified('grading', 'subject_results');
@@ -296,39 +266,6 @@ final class EloquentSectionEntryReadRepository implements SectionEntryReadPort
             });
 
         return ['sections' => array_values($sections), 'subjects' => array_values($subjects), 'marks' => $marks, 'teachers' => $teachers];
-    }
-
-    public function assignments(int $schoolId, int $academicYearId): array
-    {
-        $today = date('Y-m-d');
-
-        return array_values(DB::table(SchemaHelper::qualified('teachers', 'teaching_assignments').' as ta')
-            ->join(SchemaHelper::qualified('teachers', 'teachers').' as t', 't.id', '=', 'ta.teacher_id')
-            ->join(SchemaHelper::qualified('curriculum', 'subjects').' as sub', 'sub.id', '=', 'ta.subject_id')
-            ->where('ta.school_id', $schoolId)
-            ->where('ta.academic_year_id', $academicYearId)
-            ->where('ta.status', TeachingAssignmentStatus::Active)
-            ->where('ta.effective_from', '<=', $today)
-            ->where(static fn ($q) => $q->whereNull('ta.effective_to')->orWhere('ta.effective_to', '>=', $today))
-            ->orderBy('t.full_name')
-            ->orderBy('sub.name')
-            ->orderBy('ta.id')
-            ->get(['ta.teacher_id', 't.full_name', 't.user_id', 'ta.subject_id', 'sub.name as subject', 'ta.branch_id', 'ta.department_id',
-                'ta.class_id', 'ta.section_id', 'ta.subject_type', 'ta.role'])
-            ->map(static fn (object $r): array => [
-                'teacher_id' => (int) $r->teacher_id,
-                'teacher' => (string) $r->full_name,
-                'user_id' => $r->user_id !== null ? (int) $r->user_id : null,
-                'subject_id' => (int) $r->subject_id,
-                'subject' => (string) $r->subject,
-                'branch_id' => (int) $r->branch_id,
-                'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
-                'class_id' => $r->class_id !== null ? (int) $r->class_id : null,
-                'section_id' => $r->section_id !== null ? (int) $r->section_id : null,
-                'part' => $r->subject_type !== null ? (int) $r->subject_type : null,
-                'role' => (int) $r->role,
-            ])
-            ->all());
     }
 
     /**

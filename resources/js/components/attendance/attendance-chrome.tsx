@@ -633,6 +633,30 @@ type FilterInput =
           onChange: (value: string) => void;
       };
 
+/**
+ * The page's filters as last registered by `useAttendanceHomeFilters` (owner's request, 2026-12-06): a side panel that
+ * shows them as chips («النتائج», like «نظام الدرجات») reads them here; the ribbon keeps showing them too.
+ */
+type HomeFilters = { specs: FilterSpec[]; onClear: (() => void) | null };
+const NO_HOME_FILTERS: HomeFilters = { specs: [], onClear: null };
+let homeFilters: HomeFilters = NO_HOME_FILTERS;
+const homeFilterListeners = new Set<() => void>();
+function publishHomeFilters(next: HomeFilters): void {
+    homeFilters = next;
+    homeFilterListeners.forEach((listener) => listener());
+}
+export function useHomeFilterSpecs(): HomeFilters {
+    return useSyncExternalStore(
+        (listener) => {
+            homeFilterListeners.add(listener);
+
+            return () => homeFilterListeners.delete(listener);
+        },
+        () => homeFilters,
+        () => NO_HOME_FILTERS,
+    );
+}
+
 /** «الصفحة الرئيسية»: the page's filters in three columns (year first when the page has one), plus a clear button. */
 export function useAttendanceHomeFilters(
     specs: FilterInput[],
@@ -702,6 +726,16 @@ export function useAttendanceHomeFilters(
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, deps);
     useRegisterPageRibbon('home', groups);
+    // The same filters for a side panel (the date fields stay in the ribbon only).
+    useEffect(() => {
+        publishHomeFilters({
+            specs: specs.filter((spec): spec is FilterSpec => !('date' in spec)),
+            onClear,
+        });
+
+        return () => publishHomeFilters(NO_HOME_FILTERS);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, deps);
 }
 
 /** The academic-year single filter (shared prop `academicYears`). */

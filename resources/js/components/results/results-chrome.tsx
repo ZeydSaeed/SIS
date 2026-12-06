@@ -1,5 +1,15 @@
 import { Head, router, usePage } from "@inertiajs/react";
 import {
+    BookOpen,
+    Building2,
+    CalendarDays,
+    CalendarRange,
+    CircleDot,
+    ClipboardList,
+    LayoutDashboard,
+    Printer,
+    RefreshCw,
+    SlidersHorizontal,
     ChartPie,
     ClipboardPen,
     Eye,
@@ -23,15 +33,22 @@ import {
 } from "lucide-react";
 import { useMemo, useRef, type ReactNode } from "react";
 import {
+    TableColumnsContext,
     orderedGroups,
     selectionGroup,
     useAttendanceZoom,
+    useHomeFilterSpecs,
     zoomGroup,
 } from "@/components/attendance/attendance-chrome";
+import { type DayTotalRow } from "@/components/attendance/day-board";
 import {
-    DaySideFrame,
-    type DayTotalRow,
-} from "@/components/attendance/day-board";
+    SystemSidePanel,
+    printGradingData,
+    useGradingColumns,
+    usePrintData,
+    type PanelGroup,
+} from "@/components/grading/grading-chrome";
+import type { FilterSpec } from "@/components/sis/ribbon-filter";
 import type { IconTone } from "@/components/attendance/attendance-chrome";
 import { sisListPageClass } from "@/components/sis/page-theme";
 import {
@@ -172,7 +189,7 @@ export function sectionLabel(key: ResultsSection): string {
 }
 
 /** The rail of the «النتائج» sections — the attendance rail (same markup and classes). */
-function ResultsRail({ current }: { current: ResultsSection }) {
+function ResultsRail({ current }: { current: ResultsSection | null }) {
     const collapsed = useShellPanels().isHidden("rail");
     useRailTitlebarToggle();
     const counts =
@@ -259,35 +276,78 @@ function resultsRows(totals: ResultsShell["totals"]): DayTotalRow[] {
     ];
 }
 
-/** A day picked in the side calendar: the same page, the same query, another `date`. */
-function goToDate(date: string): void {
-    const params: Record<string, string> = {};
-    new URLSearchParams(window.location.search).forEach((value, key) => {
-        params[key] = value;
-    });
-    params.date = date;
-    router.get(window.location.pathname, params, {
-        preserveScroll: true,
-        preserveState: true,
-    });
+/** A filter of the page (`useAttendanceHomeFilters`) as a side-panel group: one chip per choice, as «نظام الدرجات». */
+const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
+    year: { icon: CalendarRange, tone: "authority" },
+    view: { icon: Eye, tone: "sky" },
+    term: { icon: CalendarDays, tone: "education" },
+    period: { icon: CalendarDays, tone: "education" },
+    type: { icon: ClipboardList, tone: "growth" },
+    branch: { icon: Building2, tone: "forest" },
+    department: { icon: Layers, tone: "education" },
+    class: { icon: Layers, tone: "education" },
+    section: { icon: Rows3, tone: "sky" },
+    subject: { icon: BookOpen, tone: "forest" },
+    status: { icon: CircleDot, tone: "rose" },
+};
+
+function specGroup(spec: FilterSpec): PanelGroup {
+    const look = SPEC_LOOK[spec.key] ?? { icon: SlidersHorizontal, tone: "steel" };
+    if (spec.type === "single") {
+        return {
+            id: spec.key,
+            title: spec.label,
+            icon: look.icon,
+            tone: look.tone,
+            single: true,
+            items: spec.options.map((option) => ({
+                key: `${spec.key}-${option.value}`,
+                label: option.label,
+                active: option.value === spec.value,
+                onSelect: () => !spec.disabled && option.value !== spec.value && spec.onChange(option.value),
+            })),
+        };
+    }
+
+    return {
+        id: spec.key,
+        title: spec.label,
+        icon: look.icon,
+        tone: look.tone,
+        count: spec.values.length,
+        onClear: spec.values.length > 0 ? () => spec.onChange([]) : undefined,
+        items: spec.options.map((option) => {
+            const on = spec.values.includes(option.value);
+
+            return {
+                key: `${spec.key}-${option.value}`,
+                label: option.label,
+                active: on,
+                onSelect: () =>
+                    !spec.disabled &&
+                    spec.onChange(on ? spec.values.filter((v) => v !== option.value) : [...spec.values, option.value]),
+            };
+        }),
+    };
 }
 
 /**
- * Page shell of every «النتائج» sub-page (owner's request, 2026-11-30: «الحضور» is the one source) — `AttendancePage`'s
- * markup and classes: the side panel (day card, calendar, the results summary), the page, and the rail of the eleven
- * sections. Without the server's summary only the page shows.
+ * Page shell of every «النتائج» page (owner's request, 2026-12-06: the side bar of «نظام الدرجات» — its work and
+ * order): the side panel with the page's filters as chips (the same filters stay in «الرئيسية»), the page's own
+ * groups, the columns of its tables (show / hide) and the results summary; the page; the rail of the sections.
+ * «طباعة البيانات» prints the page's tables as shown. Without the server's summary only the page shows.
  */
 export function ResultsPage({
     title,
     current,
     children,
-    calendar,
+    panel = [],
 }: {
     title: string;
-    current: ResultsSection;
+    current: ResultsSection | null;
     children: ReactNode;
-    /** In place of the side calendar (the sheet's «الامتحانات», 2026-12-01). */
-    calendar?: { title: string; content: ReactNode };
+    /** The page's own side-panel groups (the sheet's «المكوّنات»). */
+    panel?: PanelGroup[];
 }) {
     const shell = usePage<{ resultsShell?: ResultsShell | null }>().props
         .resultsShell;
@@ -296,9 +356,22 @@ export function ResultsPage({
     useRegisterPageTitlebarHome(
         useMemo(() => ({ href: "/results", ariaLabel: t().overview.back }), []),
     );
+    const filters = useHomeFilterSpecs();
+    const columns = useGradingColumns();
+    const groups = useMemo(() => {
+        // A page group stands for the filter of the same key (the sheet's «المكوّنات» with its counts).
+        const own = new Set(panel.map((group) => group.id));
+
+        return [
+            ...filters.specs.filter((spec) => !own.has(spec.key)).map(specGroup),
+            ...panel,
+            ...columns.groups,
+        ];
+    }, [filters, panel, columns.groups]);
+    const printing = usePrintData(title, groups, columns.sources);
 
     return (
-        <>
+        <TableColumnsContext.Provider value={columns.api}>
             <Head title={title} />
             <div
                 className={sisListPageClass({
@@ -320,14 +393,24 @@ export function ResultsPage({
                                 {hideSide ? (
                                     <SideStrip />
                                 ) : (
-                                    <DaySideFrame
-                                        date={shell.date}
-                                        today={shell.today}
-                                        weekday={shell.weekday}
-                                        onGo={goToDate}
-                                        rows={resultsRows(shell.totals)}
-                                        totalsTitle={t().results.shell.summary}
-                                        calendar={calendar}
+                                    <SystemSidePanel
+                                        groups={groups}
+                                        fallback={{
+                                            id: "sections",
+                                            title: t().modules.results,
+                                            icon: LayoutDashboard,
+                                            tone: "authority",
+                                            items: SECTIONS.map((s) => ({
+                                                key: s.key,
+                                                label: sectionLabel(s.key),
+                                                active: s.key === current,
+                                                onSelect: () => s.key !== current && router.visit(s.href),
+                                            })),
+                                        }}
+                                        totals={{
+                                            title: t().results.shell.summary,
+                                            rows: resultsRows(shell.totals),
+                                        }}
                                     />
                                 )}
                             </aside>
@@ -341,7 +424,8 @@ export function ResultsPage({
                     )}
                 </div>
             </div>
-        </>
+            {printing}
+        </TableColumnsContext.Provider>
     );
 }
 
@@ -508,28 +592,84 @@ export function ResultsCellSelect({
 
 /** «تحرير» — as `useAttendanceEditRibbon`: the page's own groups, the tables' zoom, then the results sections. */
 export function useResultsEditRibbon(
-    current: ResultsSection,
+    current: ResultsSection | null,
     pageGroups: PageRibbonGroup[],
 ): void {
     const zoom = useAttendanceZoom();
+    const sectionCommands = (prefix: string): PageRibbonCommand[] =>
+        SECTIONS.map((s): PageRibbonCommand => ({
+            id: `${prefix}-${s.key}`,
+            label: sectionLabel(s.key),
+            icon: s.icon,
+            iconTone: s.tone,
+            pressed: s.key === current,
+            onSelect: () =>
+                s.key === current ? undefined : router.visit(s.href),
+        }));
     const groups = useMemo((): PageRibbonGroup[] => {
         const sections: PageRibbonGroup = {
             id: "results-sections",
             label: t().modules.results,
-            commands: SECTIONS.map((s): PageRibbonCommand => ({
-                id: `results-section-${s.key}`,
-                label: sectionLabel(s.key),
-                icon: s.icon,
-                iconTone: s.tone,
-                pressed: s.key === current,
-                onSelect: () =>
-                    s.key === current ? undefined : router.visit(s.href),
-            })),
+            commands: sectionCommands("results-section"),
+            // As «نظام الدرجات»: one folded box opening the sections under it (owner's request, 2026-12-06).
+            folded: true,
         };
 
         return [...orderedGroups(pageGroups), zoomGroup(zoom), sections];
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [current, pageGroups, zoom]);
     useRegisterPageRibbon("edit", groups);
+
+    // «الصفحة الرئيسية», «ملف», «أدوات», «قوائم» active on every «النتائج» page (owner's request, 2026-12-06) — as
+    // «نظام الدرجات»: the page's filters (registered by the page) beside the sections and «طباعة البيانات».
+    const g = t().grading.common;
+    const printData: PageRibbonCommand = {
+        id: "results-print-data",
+        label: g.printData,
+        icon: Printer,
+        iconTone: "steel",
+        title: g.printDataHelp,
+        onSelect: printGradingData,
+    };
+    const refresh: PageRibbonCommand = {
+        id: "results-refresh",
+        label: g.refresh,
+        icon: RefreshCw,
+        iconTone: "sky",
+        onSelect: () => router.reload(),
+    };
+    const home = useMemo(
+        (): PageRibbonGroup[] => [
+            {
+                id: "results-home-sections",
+                label: t().modules.results,
+                commands: sectionCommands("results-home"),
+                folded: true,
+            },
+            { id: "results-home-actions", label: g.actions, commands: [refresh, printData] },
+        ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [current],
+    );
+    useRegisterPageRibbon("home", home);
+    const file = useMemo(
+        (): PageRibbonGroup[] => [{ id: "results-file-print", label: g.print, commands: [printData] }],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [],
+    );
+    useRegisterPageRibbon("file", file);
+    const tools = useMemo(
+        (): PageRibbonGroup[] => [{ id: "results-tools", label: g.actions, commands: [refresh, printData] }],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [],
+    );
+    useRegisterPageRibbon("tools", tools);
+    const lists = useMemo(
+        (): PageRibbonGroup[] => [{ id: "results-lists", label: g.lists, commands: sectionCommands("results-list") }],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [current],
+    );
+    useRegisterPageRibbon("lists", lists);
 }
 
 /**

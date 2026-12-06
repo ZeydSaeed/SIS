@@ -32,6 +32,7 @@ import {
     resultsSelectionGroup,
     useResultsEditRibbon,
 } from "@/components/results/results-chrome";
+import type { PanelGroup } from "@/components/grading/grading-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
 import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
 import AppLayout from "@/layouts/app-layout";
@@ -269,44 +270,24 @@ function useExamCard(p: Props) {
         })),
     ];
 
-    return {
+    // The side panel's «المكوّنات» (owner's request, 2026-12-06: the side bar of «نظام الدرجات»): one chip each, with
+    // its marks; it stands for the «المكوّن» filter (same key).
+    const group: PanelGroup = {
+        id: "type",
         title: s.exams,
-        content: (
-            <div className="sis-att-board__totals" role="list">
-                {items.map((item) => {
-                    const chosen = (p.exam_type_id ?? 0) === item.id;
-
-                    return (
-                        <button
-                            key={item.id}
-                            type="button"
-                            role="listitem"
-                            className="sis-att-board__total sis-att-board__total--pick"
-                            data-selected={chosen ? "yes" : "no"}
-                            aria-current={chosen ? "true" : undefined}
-                            onClick={() =>
-                                navigate(p, { item_id: item.id })
-                            }
-                        >
-                            <span className="sis-att-board__pick-name">
-                                <ClipboardList
-                                    className="size-3.5"
-                                    aria-hidden
-                                />
-                                {item.name}
-                            </span>
-                            <span
-                                className="sis-att-board__pick-count"
-                                dir="ltr"
-                            >
-                                {item.count > 0 ? item.count : "—"}
-                            </span>
-                        </button>
-                    );
-                })}
-            </div>
-        ),
+        icon: ClipboardList,
+        tone: "growth",
+        single: true,
+        items: items.map((item) => ({
+            key: `type-${item.id}`,
+            label: item.name,
+            count: item.count,
+            active: (p.exam_type_id ?? 0) === item.id,
+            onSelect: () => navigate(p, { item_id: item.id }),
+        })),
     };
+
+    return [group];
 }
 
 /** Year · view · term · mark type — the filters every view starts with. */
@@ -1065,7 +1046,7 @@ function SheetContent(p: Props) {
         <ResultsPage
             title={titleText}
             current="results"
-            calendar={useExamCard(p)}
+            panel={useExamCard(p)}
         >
             <AttendanceTable
                 caption={titleText}
@@ -1780,7 +1761,7 @@ function SummaryContent(p: Props) {
         <ResultsPage
             title={titleText}
             current="results"
-            calendar={useExamCard(p)}
+            panel={useExamCard(p)}
         >
             <AttendanceTable
                 caption={titleText}

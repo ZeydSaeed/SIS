@@ -14,7 +14,6 @@ use App\Application\Grading\Contracts\ResultsEntryGatePort;
 use App\Application\Grading\Contracts\SectionEntryReadPort;
 use App\Application\Grading\Queries\GetSectionEntrySheetHandler;
 use App\Application\Grading\Queries\GetSectionEntrySheetQuery;
-use App\Application\Grading\Queries\GetTeacherEntryLinksHandler;
 use App\Application\Results\Contracts\ResultsSheetMarksReadRepositoryInterface;
 use App\Application\Results\DTOs\OfficialTermResultListItemDTO;
 use App\Application\Results\Queries\GetIssuedTranscriptMetadataHandler;
@@ -105,36 +104,19 @@ final class ResultsPageController extends Controller
      * the addresses handed to the teachers (mark entry), the students («نتائجي») and the administration («النتائج»),
      * on the current host. It reads no results, grades or students, so there is no results-data access to record.
      */
-    public function links(Request $request, GradingAuthorityPort $grading, GetTeacherEntryLinksHandler $entryLinks): Response
+    public function links(): Response
     {
-        $schoolId = $this->schoolContext->requireId();
-        $user = $request->user();
-        assert($user !== null);
-        $viewsResults = $user->can('viewOfficial', TermResultRecord::class);
-        if (! $viewsResults && ! $grading->allows((int) $user->id, $schoolId, GradingAbility::View)) {
-            throw new AuthorizationException('This action is unauthorized.');
-        }
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $this->schoolContext->requireId();
 
-        // Personal entry links (DEC-077, phase 2): every teacher's for staff, the signed-in teacher's own otherwise —
-        // each opens «النتائج» on the teacher's section and subject; signing in and the gradebook's checks still apply.
-        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
-        $academicYearId = $this->academicYears->resolve($requestedYear);
-        $everyone = $viewsResults || $grading->allows((int) $user->id, $schoolId, GradingAbility::EnterAny);
-        $personal = [];
-        foreach ($academicYearId === null ? [] : $entryLinks->handle($schoolId, $academicYearId, $everyone ? null : (int) $user->id) as $link) {
-            $personal[] = $link + ['href' => route('results.sheet', [
-                'academic_year_id' => $academicYearId, 'section_id' => $link['section_id'], 'view' => 'subject', 'subject_id' => $link['subject_id'],
-            ])];
-        }
-
+        // Three links only (owner's request, 2026-12-06); the teachers' link opens «النتائج» for entry (DEC-077).
+        // Sign-in by teacher ID numbers is left for later (owner).
         return Inertia::render('results/links', [
             'links' => [
                 'teacher' => route('results.sheet'),
                 'student' => route('portal.results'),
                 'admin' => route('results.index'),
             ],
-            'personal' => $personal,
-            'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }
 

@@ -356,25 +356,6 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         $this->assertSame(0, $this->grades($s)->count());
     }
 
-    #[Test]
-    public function the_links_page_lists_each_teachers_own_personal_links(): void
-    {
-        $s = $this->scene();
-        $teacher = $this->wholeTeacher($s);
-
-        // The teacher: their own subject in the scene's section only, opening the chosen sheet.
-        $this->actingAs($teacher)->withSession(['current_school_id' => $s['school']])
-            ->get('/results/links?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
-            ->component('results/links')
-            ->has('personal', 1)
-            ->where('personal.0.subject_id', $s['subject'])
-            ->where('personal.0.section_id', $s['section'])
-            ->where('personal.0.href', fn ($href) => str_contains($href, 'section_id='.$s['section']) && str_contains($href, 'subject_id='.$s['subject'])));
-        // Staff: every teacher's (the scene's class teacher and this one).
-        $this->actingAs($this->manager($s['school']))->withSession(['current_school_id' => $s['school']])
-            ->get('/results/links?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p->has('personal', 2));
-    }
-
     /**
      * The whole flow (DEC-077): the teacher enters on /results and sends, a manager approves on /exams, the results
      * manager calculates — 75 / 55 passed, 25 failed (the «نظام الدرجات» workflow test's marks).

@@ -6,12 +6,15 @@ import {
     FileCog,
     GraduationCap,
     Link2,
+    Megaphone,
     MessageCircleQuestion,
     ScrollText,
     ShieldCheck,
     UserCog,
     type LucideIcon,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { ResultsPage, useResultsEditRibbon } from '@/components/results/results-chrome';
 import { ModuleOverview, type OverviewCard } from '@/components/sis/module-overview';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -46,6 +49,7 @@ export default function ResultsIndex() {
         { key: 'subjects', lines: [b.subjects], icon: ChartPie, href: '/results/entry-progress' },
         { key: 'results', lines: [b.results], icon: ScrollText, href: '/results/sheet' },
         { key: 'reports', lines: [b.reports], icon: FileChartColumn, href: '/results/reports' },
+        { key: 'publish', lines: [b.publish], icon: Megaphone, href: '/results/grading-publications' },
     ];
     const cards: OverviewCard[] = items.map((item, index) => ({
         key: item.key,
@@ -60,6 +64,7 @@ export default function ResultsIndex() {
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
+            <ResultsBoard>
             <ModuleOverview
                 title={i18n.modules.results}
                 listPath="/results"
@@ -73,6 +78,21 @@ export default function ResultsIndex() {
                     color: card.color,
                 }))}
             />
+            </ResultsBoard>
         </AppLayout>
+    );
+}
+
+/**
+ * The board inside the «النتائج» shell (owner's request, 2026-12-06): the side bar of «نظام الدرجات» (sections, summary),
+ * the rail, and the ribbon tabs (الرئيسية، تحرير، ملف › طباعة البيانات …).
+ */
+function ResultsBoard({ children }: { children: ReactNode }) {
+    useResultsEditRibbon(null, []);
+
+    return (
+        <ResultsPage title={t().modules.results} current={null}>
+            {children}
+        </ResultsPage>
     );
 }

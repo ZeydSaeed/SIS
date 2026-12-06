@@ -3333,11 +3333,6 @@ export const ar = {
             lead: 'العناوين التي تُعطى للمدرسين والطلاب والإدارة للدخول.',
             teacher: 'رابط المدرّسين',
             teacherHint: 'يفتح صفحة «النتائج» لإدخال الدرجات بعد تسجيل الدخول (تُجمع وتُعتمد في «نظام الدرجات»).',
-            // Personal links (DEC-077): one per teacher · subject · section, opening the sheet already chosen.
-            personalHint: 'رابط شخصي: يفتح إدخال «:subject» في :place بعد تسجيل الدخول.',
-            partPractical: 'عملي',
-            partTheory: 'نظري',
-            noPersonal: 'لا تكليفات تدريس في هذه السنة؛ تظهر هنا روابط شخصية لكل مدرس ومادة وشعبة.',
             student: 'رابط الطلاب',
             studentHint: 'يفتح صفحة «نتائجي» بعد تسجيل الدخول.',
             admin: 'رابط الإدارة',

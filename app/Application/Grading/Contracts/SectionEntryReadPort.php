@@ -53,20 +53,6 @@ interface SectionEntryReadPort
     public function history(int $schoolId, int $academicYearId, int $gradeId): ?array;
 
     /**
-     * The places that hold active students (branch · specialization · class · section), with their names.
-     *
-     * @return list<array{branch_id: int, branch: string, department_id: ?int, department: ?string, class_id: int, class: string, section_id: int, section: string}>
-     */
-    public function places(int $schoolId, int $academicYearId): array;
-
-    /**
-     * The year's active teaching assignments in force today, with the teacher's name and user.
-     *
-     * @return list<array{teacher_id: int, teacher: string, user_id: ?int, subject_id: int, subject: string, branch_id: int, department_id: ?int, class_id: ?int, section_id: ?int, part: ?int, role: int}>
-     */
-    public function assignments(int $schoolId, int $academicYearId): array;
-
-    /**
      * «التقارير الأكاديمية» figures from the calculated results (current `grading.subject_results`) and the gradebook's
      * marks (DEC-077, phase 3), active students only; percentages are of each result's maximum.
      *
