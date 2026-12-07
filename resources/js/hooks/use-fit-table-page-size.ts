@@ -118,8 +118,10 @@ function measurePageSize(scroller: HTMLElement): number | null {
 
     const table = scroller.querySelector('table');
     const rowH = resolveRowHeightPx(scroller, table);
-    // Header is locked to the same row height as body rows (exact content-hug CSS).
-    const headH = rowH;
+    // Header is locked to the same row height as body rows (exact content-hug CSS) — unless it has more rows (column
+    // groups over their columns, e.g. «سجل الدرجات»): then its real height, so the last body row and the pages fit.
+    const measuredHead = table?.tHead?.getBoundingClientRect().height ?? 0;
+    const headH = Math.max(rowH, Math.round(measuredHead));
     const cardStyle = getComputedStyle(card);
     const borderY =
         (Number.parseFloat(cardStyle.borderTopWidth) || 0) +

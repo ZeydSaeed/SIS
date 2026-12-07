@@ -154,7 +154,13 @@ export default function Gradebook(props: Props) {
     );
 }
 
-function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null, registers = [], subject_ids: subjectIds = [], registerHeading = null }: Props) {
+function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register: oneRegister = null, registers = [], subject_ids: subjectIds = [], registerHeading = null }: Props) {
+    // Several subjects = a workbook (owner's request, 2026-12-07): one sheet per subject, chosen from the tabs under the
+    // table as in Excel. The chosen sheet IS the register — the same table, colours, heading, entry and history.
+    const [sheetTab, setSheetTab] = useState(0);
+    const tab = registers.length === 0 ? 0 : Math.min(sheetTab, registers.length - 1);
+    const register: Register | null = oneRegister ?? registers[tab]?.register ?? null;
+    const registerSubject: number | null = oneRegister !== null ? filters.subject_id : (registers[tab]?.subject_id ?? null);
     // A sheet (entry of one period) is one section's: only when exactly one section is chosen.
     const oneSection = oneId(filters.section_id);
     const g = t().grading;
@@ -507,7 +513,11 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     // «تاريخ الدرجة»: every stored mark of the chosen student in this subject (who entered or changed it, and when).
     const [historyOpen, setHistoryOpen] = useState(false);
     const openHistory = (enrollmentId: number) => {
-        router.reload({ data: { history: enrollmentId }, only: ['register'], onSuccess: () => setHistoryOpen(true) });
+        router.reload(
+            registers.length > 0
+                ? { data: { history: enrollmentId, history_subject: registerSubject }, only: ['registers'], onSuccess: () => setHistoryOpen(true) }
+                : { data: { history: enrollmentId }, only: ['register'], onSuccess: () => setHistoryOpen(true) },
+        );
     };
     const regChanged = useMemo(() => {
         if (register === null) {
@@ -550,7 +560,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         const list = [...groups.values()];
         const next = (i: number) =>
             i < list.length
-                ? gradingPost('/exams/gradebook/save', { academic_year_id: yearId, section_id: list[i].section, subject_id: filters.subject_id, item_id: list[i].period, rows: list[i].rows, lock_version: null }, { onSuccess: () => next(i + 1) })
+                ? gradingPost('/exams/gradebook/save', { academic_year_id: yearId, section_id: list[i].section, subject_id: registerSubject, item_id: list[i].period, rows: list[i].rows, lock_version: null }, { onSuccess: () => next(i + 1) })
                 : setRegDraft({});
         next(0);
     };
@@ -802,12 +812,38 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             sort: (row) => row.status,
         },
     ];
+    // The workbook's sheet tabs (as in Excel), right above the table — always in view (the table fits its rows under).
+    const sheetTabs =
+        registers.length > 1 ? (
+                // The workbook's sheet tabs (as in Excel): one per subject.
+                <nav className="sis-sheet-tabs" role="tablist" aria-label={gb.sheetTabs}>
+                    {registers.map((r, i) => (
+                        <button
+                            key={r.subject_id}
+                            type="button"
+                            role="tab"
+                            aria-selected={i === tab}
+                            className="sis-sheet-tabs__tab"
+                            title={r.register.heading.subject ?? ''}
+                            onClick={() => {
+                                if (i === tab || (regChanged.length > 0 && !window.confirm(gb.sheetTabUnsaved))) {
+                                    return;
+                                }
+                                setRegDraft({});
+                                setHistoryOpen(false);
+                                setSheetTab(i);
+                            }}
+                        >
+                            {r.register.heading.subject ?? '—'}
+                        </button>
+                    ))}
+                </nav>
+        ) : null;
     const previewColumns = previewColumnsBase.map((c) => (headDirs[c.id] ? { ...c, headerDir: headDirs[c.id] } : c));
     // The group row: each column under the heading it belongs to (الفصل الأول over its months and average …).
     const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
-            {sheet === null && register === null ? registers.map(({ subject_id: id, register: one }) => <SubjectRegister key={id} register={one} />) : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 headShown || headEditing ? (
                     <RegisterHeadingSheet
@@ -819,6 +855,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     />
                 ) : null
             ) : null}
+            {sheet === null ? sheetTabs : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 <AttendanceTable
                     caption={`${gb.preview} · ${gb.students}: ${register.rows.length}`}
@@ -949,55 +986,5 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                 />
             ) : null}
         </GradingPage>
-    );
-}
-
-/**
- * One subject's register when several subjects are chosen (owner's request, 2026-12-07): read only — the student, the
- * code, the section, each chosen column of the subject's scheme and the decision. Entry opens with one subject.
- */
-function SubjectRegister({ register }: { register: Register }) {
-    const g = t().grading;
-    const gb = g.gradebook;
-    const format = useGradeFormat();
-    const columns: AttendanceColumn<Register['rows'][number]>[] = [
-        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
-        { id: 'code', header: gb.studentCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
-        { id: 'section', header: g.common.section, kind: 'text', cell: (row) => row.section },
-        ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
-            id: `item-${c.id}`,
-            header: c.abbreviation ?? c.title,
-            kind: 'num',
-            cell: (row) => {
-                const value = row.cells[String(c.id)] ?? '';
-
-                return <span className={format.className(value, c.max ?? '100')}>{value === '' ? '—' : value}</span>;
-            },
-            text: (row) => row.cells[String(c.id)] ?? '',
-            sort: (row) => Number(row.cells[String(c.id)] || -1),
-        })),
-        {
-            id: 'decision',
-            header: gb.decision,
-            kind: 'text',
-            cell: (row) => (row.status === 4 ? gb.decisionPending : (g.resultStatus[row.status] ?? '—')),
-        },
-    ];
-    const caption = `${register.heading.subject ?? ''} · ${gb.students}: ${register.rows.length}`;
-
-    return (
-        <>
-            <h2 className="sis-grading-register-subject">{caption}</h2>
-            <AttendanceTable
-            caption={caption}
-            storageKey={`grading-register-subject`}
-            rows={register.rows}
-            rowKey={(row) => row.enrollment_id}
-            columns={columns}
-            emptyText={register.columns.length === 0 ? gb.noPeriods : g.common.noData}
-            columnGroups={Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]))}
-            className="sis-grading-register-table"
-            />
-        </>
     );
 }

@@ -69,11 +69,14 @@ final class GradingPageController extends GradingController
             ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, array_values(array_unique([...$items, ...$periods])), self::optionalInt($request, 'history'))
             : null;
 
+        // Several subjects: each one's register as a sheet of the workbook (owner's request, 2026-12-07) — the same
+        // register as one subject's; a student's mark history on the sheet that asks for it (`history_subject`).
         $registers = [];
         if (count($subjectIds) > 1) {
+            $historySubject = self::optionalInt($request, 'history_subject');
             foreach (array_slice($subjectIds, 0, self::MAX_REGISTERS) as $one) {
                 $registers[] = ['subject_id' => $one, 'register' => $this->queries->register($this->schoolId(), $yearId, $userId, $place, $one,
-                    array_values(array_unique([...$items, ...$periods])), null)];
+                    array_values(array_unique([...$items, ...$periods])), $historySubject === $one ? self::optionalInt($request, 'history') : null)];
             }
         }
 
