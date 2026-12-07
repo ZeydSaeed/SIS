@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Grading;
 use App\Application\Grading\Commands\SaveRegisterHeadingHandler;
 use App\Application\Grading\Contracts\GradingSettingsStorePort;
 use App\Application\Grading\Contracts\GradingStatusStore;
+use App\Application\Grading\Contracts\SectionEntryReadPort;
 use App\Domain\Grading\Exceptions\GradingException;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -157,7 +158,7 @@ final class GradingPageController extends GradingController
         ]);
     }
 
-    public function reports(Request $request): Response
+    public function reports(Request $request, SectionEntryReadPort $entryReads): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
@@ -171,6 +172,9 @@ final class GradingPageController extends GradingController
             'yearId' => $yearId,
             'filters' => $filters,
             'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId, $filters),
+            // «التقارير الأكاديمية» moved here from «النتائج» (owner's request, 2026-12-07): the year's summary, the
+            // marks entered per subject and section, and what to follow up (the calculated results and the gradebook).
+            'academic' => $entryReads->figures($this->schoolId(), $yearId),
         ]);
     }
 

@@ -121,7 +121,7 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
     private function sheet(array $s, User $as, string $query = ''): TestResponse
     {
         return $this->actingAs($as)->withSession(['current_school_id' => $s['school']])
-            ->get('/results/sheet?academic_year_id='.$s['year'].'&section_id='.$s['section'].$query);
+            ->get('/exams/transcript/sheet?academic_year_id='.$s['year'].'&section_id='.$s['section'].$query);
     }
 
     private function grades(array $s): Builder
@@ -397,18 +397,18 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         ['resultsManager' => $rm] = $this->approvedAndCalculated($s);
 
         $this->actingAs($rm)->withSession(['current_school_id' => $s['school']])
-            ->get('/results/reports?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
-            ->component('results/reports')
-            ->where('figures.sections.0.section_id', $s['section'])
-            ->where('figures.sections.0.students', 3)
-            ->where('figures.sections.0.passed_all', 2)
-            ->where('figures.sections.0.failed', 1)
-            ->where('figures.subjects.0.subject_id', $s['subject'])
-            ->where('figures.subjects.0.results', 3)
-            ->where('figures.subjects.0.passed', 2)
-            ->where('figures.subjects.0.highest', fn ($v) => (float) $v === 75.0)
-            ->where('figures.marks.0.marks', 6)
-            ->where('figures.marks.0.students', 3));
+            ->get('/exams/reports?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
+            ->component('exams/reports')
+            ->where('academic.sections.0.section_id', $s['section'])
+            ->where('academic.sections.0.students', 3)
+            ->where('academic.sections.0.passed_all', 2)
+            ->where('academic.sections.0.failed', 1)
+            ->where('academic.subjects.0.subject_id', $s['subject'])
+            ->where('academic.subjects.0.results', 3)
+            ->where('academic.subjects.0.passed', 2)
+            ->where('academic.subjects.0.highest', fn ($v) => (float) $v === 75.0)
+            ->where('academic.marks.0.marks', 6)
+            ->where('academic.marks.0.students', 3));
         // The same rows as «النتائج والاحتساب» on /exams.
         $this->assertSame(3, DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('section_id', $s['section'])->where('is_current', true)->count());
 

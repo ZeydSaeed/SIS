@@ -74,7 +74,7 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
             ->assertInertia(fn ($page) => $page
                 ->component('results/links')
                 // DEC-077 (2026-12-06): the teachers enter on «النتائج» (the gradebook's source); three links only.
-                ->where('links.teacher', route('results.sheet'))
+                ->where('links.teacher', route('exams.transcript.sheet'))
                 ->missing('personal')
                 ->where('links.student', route('portal.results'))
                 ->where('links.admin', route('results.index'))
@@ -209,10 +209,13 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
 
         // «النتائج» (2026-11-29): no names without the enrollment right; since 2026-11-30 the official marks are on the
         // sheet, but only for who may view grades (a results viewer alone sees none — ResultsSheetMarksPostgreSqlTest).
-        $this->get('/results/sheet')
+        // Moved into «نظام الدرجات» › «نتائج الطلاب» (2026-12-07): the old address redirects, query kept.
+        $this->get('/results/sheet?section_id=5')->assertRedirect(route('exams.transcript.sheet', ['section_id' => 5]));
+        $this->get('/exams/transcript/sheet')
             ->assertSuccessful()
             ->assertInertia(fn ($page) => $page
                 ->component('results/sheet')
+                ->has('gradingShell')
                 ->has('places')
                 ->has('subjects')
                 ->where('students', [])
@@ -231,18 +234,8 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
         $this->createAcademicYear();
         $this->actingAsResultsViewerForSchool($schoolId);
 
-        // «التقارير الأكاديمية» (2026-11-30): classes, sections, counts; no teachers without `viewTeachers`; no marks, no students.
-        $this->get('/results/reports')
-            ->assertSuccessful()
-            ->assertInertia(fn ($page) => $page
-                ->component('results/reports')
-                ->has('stages')
-                ->where('teachers', [])
-                ->where('can_view_teachers', false)
-                ->has('generated_at')
-                ->missing('students')
-                ->missing('marks')
-                ->missing('results'));
+        // «التقارير الأكاديمية» moved into «نظام الدرجات» › «التقارير» (2026-12-07): the old address redirects there.
+        $this->get('/results/reports?academic_year_id=3')->assertRedirect(route('exams.reports', ['academic_year_id' => 3]));
     }
 
     #[Test]

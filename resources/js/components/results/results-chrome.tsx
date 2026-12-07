@@ -26,6 +26,7 @@ import {
     Save,
     ScrollText,
     ShieldCheck,
+    UserCheck,
     UserCog,
     UsersRound,
     X,
@@ -44,6 +45,8 @@ import { type DayTotalRow } from "@/components/attendance/day-board";
 import {
     SystemSidePanel,
     printGradingData,
+    specGroup,
+    type YearRow,
     useGradingColumns,
     usePrintData,
     type PanelGroup,
@@ -75,8 +78,7 @@ export type ResultsSection =
     | "card"
     | "teacher-view"
     | "subjects"
-    | "results"
-    | "reports"
+    | "access"
     | "publish";
 
 const SECTIONS: Array<{
@@ -134,17 +136,12 @@ const SECTIONS: Array<{
         icon: ChartPie,
         tone: "forest",
     },
+    // «دخول الطلاب وعرض النتائج» (owner's request, 2026-12-07).
     {
-        key: "results",
-        href: "/results/sheet",
-        icon: ScrollText,
-        tone: "danger",
-    },
-    {
-        key: "reports",
-        href: "/results/reports",
-        icon: FileChartColumn,
-        tone: "steel",
+        key: "access",
+        href: "/results/student-access",
+        icon: UserCheck,
+        tone: "growth",
     },
     // «نشر النتائج للطلاب» from «نظام الدرجات» (DEC-077 phase 4).
     {
@@ -182,8 +179,7 @@ export function sectionLabel(key: ResultsSection): string {
         card: b.card,
         "teacher-view": b.teacherView,
         subjects: b.subjects,
-        results: b.results,
-        reports: b.reports,
+        access: b.access,
         publish: b.publish,
     }[key];
 }
@@ -276,61 +272,6 @@ function resultsRows(totals: ResultsShell["totals"]): DayTotalRow[] {
     ];
 }
 
-/** A filter of the page (`useAttendanceHomeFilters`) as a side-panel group: one chip per choice, as «نظام الدرجات». */
-const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
-    year: { icon: CalendarRange, tone: "authority" },
-    view: { icon: Eye, tone: "sky" },
-    term: { icon: CalendarDays, tone: "education" },
-    period: { icon: CalendarDays, tone: "education" },
-    type: { icon: ClipboardList, tone: "growth" },
-    branch: { icon: Building2, tone: "forest" },
-    department: { icon: Layers, tone: "education" },
-    class: { icon: Layers, tone: "education" },
-    section: { icon: Rows3, tone: "sky" },
-    subject: { icon: BookOpen, tone: "forest" },
-    status: { icon: CircleDot, tone: "rose" },
-};
-
-function specGroup(spec: FilterSpec): PanelGroup {
-    const look = SPEC_LOOK[spec.key] ?? { icon: SlidersHorizontal, tone: "steel" };
-    if (spec.type === "single") {
-        return {
-            id: spec.key,
-            title: spec.label,
-            icon: look.icon,
-            tone: look.tone,
-            single: true,
-            items: spec.options.map((option) => ({
-                key: `${spec.key}-${option.value}`,
-                label: option.label,
-                active: option.value === spec.value,
-                onSelect: () => !spec.disabled && option.value !== spec.value && spec.onChange(option.value),
-            })),
-        };
-    }
-
-    return {
-        id: spec.key,
-        title: spec.label,
-        icon: look.icon,
-        tone: look.tone,
-        count: spec.values.length,
-        onClear: spec.values.length > 0 ? () => spec.onChange([]) : undefined,
-        items: spec.options.map((option) => {
-            const on = spec.values.includes(option.value);
-
-            return {
-                key: `${spec.key}-${option.value}`,
-                label: option.label,
-                active: on,
-                onSelect: () =>
-                    !spec.disabled &&
-                    spec.onChange(on ? spec.values.filter((v) => v !== option.value) : [...spec.values, option.value]),
-            };
-        }),
-    };
-}
-
 /**
  * Page shell of every «النتائج» page (owner's request, 2026-12-06: the side bar of «نظام الدرجات» — its work and
  * order): the side panel with the page's filters as chips (the same filters stay in «الرئيسية»), the page's own
@@ -357,17 +298,18 @@ export function ResultsPage({
         useMemo(() => ({ href: "/results", ariaLabel: t().overview.back }), []),
     );
     const filters = useHomeFilterSpecs();
+    const years = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
     const columns = useGradingColumns();
     const groups = useMemo(() => {
         // A page group stands for the filter of the same key (the sheet's «المكوّنات» with its counts).
         const own = new Set(panel.map((group) => group.id));
 
         return [
-            ...filters.specs.filter((spec) => !own.has(spec.key)).map(specGroup),
+            ...filters.specs.filter((spec) => !own.has(spec.key)).map((spec) => specGroup(spec, years)),
             ...panel,
             ...columns.groups,
         ];
-    }, [filters, panel, columns.groups]);
+    }, [filters, panel, columns.groups, years]);
     const printing = usePrintData(title, groups, columns.sources);
 
     return (

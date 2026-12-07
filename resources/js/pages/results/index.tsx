@@ -2,14 +2,13 @@ import {
     ChartPie,
     ClipboardPen,
     Eye,
-    FileChartColumn,
     FileCog,
     GraduationCap,
     Link2,
     Megaphone,
     MessageCircleQuestion,
-    ScrollText,
     ShieldCheck,
+    UserCheck,
     UserCog,
     type LucideIcon,
 } from 'lucide-react';
@@ -47,8 +46,7 @@ export default function ResultsIndex() {
         { key: 'card', lines: [b.card], icon: FileCog, href: '/results/card-settings' },
         { key: 'teacher-view', lines: [b.teacherView], icon: Eye, href: '/results/teacher-view' },
         { key: 'subjects', lines: [b.subjects], icon: ChartPie, href: '/results/entry-progress' },
-        { key: 'results', lines: [b.results], icon: ScrollText, href: '/results/sheet' },
-        { key: 'reports', lines: [b.reports], icon: FileChartColumn, href: '/results/reports' },
+        { key: 'access', lines: [b.access], icon: UserCheck, href: '/results/student-access' },
         { key: 'publish', lines: [b.publish], icon: Megaphone, href: '/results/grading-publications' },
     ];
     const cards: OverviewCard[] = items.map((item, index) => ({

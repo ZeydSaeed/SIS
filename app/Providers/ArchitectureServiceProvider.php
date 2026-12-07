@@ -374,6 +374,8 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(\App\Application\Grading\Contracts\DecisionStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\ResultStorePort::class, \App\Infrastructure\Persistence\Grading\PostgresGradingStore::class);
         $this->app->bind(\App\Application\Grading\Contracts\GradingReadPort::class, \App\Infrastructure\Persistence\Grading\EloquentGradingReadRepository::class);
+        // «دخول الطلاب وعرض النتائج» (2026-12-07).
+        $this->app->bind(\App\Application\Results\Contracts\StudentSignInReadPort::class, \App\Infrastructure\Persistence\Results\EloquentStudentSignInReadRepository::class);
         // «النتائج» entry sheet on the gradebook's source (DEC-077).
         $this->app->bind(\App\Application\Grading\Contracts\SectionEntryReadPort::class, \App\Infrastructure\Persistence\Grading\EloquentSectionEntryReadRepository::class);
         // The teachers' entry window and access rules stored on «النتائج», enforced by the gradebook (DEC-077, phase 2).
@@ -430,6 +432,9 @@ class ArchitectureServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // «دخول الطلاب وعرض النتائج» (2026-12-07): every web sign-in (and a known account's failure) in the security audit.
+        Event::listen(\Illuminate\Auth\Events\Login::class, [\App\Listeners\Security\RecordSignInAudit::class, 'handleLogin']);
+        Event::listen(\Illuminate\Auth\Events\Failed::class, [\App\Listeners\Security\RecordSignInAudit::class, 'handleFailed']);
         Event::listen(StudentEnrolledBridgeEvent::class, RecordStudentEnrolledAudit::class);
         Event::listen(StudentEnrolledBridgeEvent::class, ApplyCurriculumOnStudentEnrolled::class);
         Event::listen(EnrollmentCancelledBridgeEvent::class, RecordEnrollmentCancelledAudit::class);

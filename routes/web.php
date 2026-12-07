@@ -433,6 +433,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('settings.save');
         // «روابط الدخول للمدرسين والطلاب» (2026-11-29): the cyber_security links tab — the addresses only, reads nothing.
         Route::get('/links', [ResultsPageController::class, 'links'])->name('links');
+        // «دخول الطلاب وعرض النتائج» (2026-12-07): the figures, then the students (?state= one of the figures).
+        Route::get('/student-access', [ResultsPageController::class, 'studentAccess'])->name('student_access');
+        Route::get('/student-access/students', [ResultsPageController::class, 'studentAccessList'])->name('student_access.list');
         // «صلاحيات المدرسين» (2026-11-29): the cyber_security teachers tab's layout — reads nothing, saves nothing yet.
         Route::get('/teacher-access', [ResultsPageController::class, 'teacherAccess'])->name('teacher_access');
         // «ما يراه الطالب في النتيجة» (2026-11-29): the cyber_security students tab's layout — reads nothing, saves nothing yet.
@@ -448,14 +451,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // «نسب إنجاز إدخال الدرجات» (2026-11-29): classes, subjects, teachers and section counts (read only; no marks).
         Route::get('/entry-progress', [ResultsPageController::class, 'entryProgress'])->name('entry_progress');
         // «النتائج» (2026-11-29; DEC-077 2026-12-06): the teachers' entry sheet on the gradebook's source.
-        Route::get('/sheet', [ResultsPageController::class, 'sheet'])->name('sheet');
+        // Moved into «نظام الدرجات» › «نتائج الطلاب» (owner's request, 2026-12-07): the old address keeps working.
+        Route::get('/sheet', static fn (\Illuminate\Http\Request $request) => redirect()->route('exams.transcript.sheet', $request->query()))->name('sheet');
         // «النتائج» sheet: a subject's marks in an entry period, and «إرسال للاعتماد» — the gradebook's commands (DEC-077).
         Route::post('/sheet/marks', [ResultsPageController::class, 'storeMark'])->name('sheet.marks.store');
         Route::post('/sheet/submit', [ResultsPageController::class, 'submitSheet'])->name('sheet.submit');
         // The exam-path correction of DEC-060 is retired (DEC-077): an approved sheet is corrected on /exams.
         Route::post('/sheet/marks/{grade}/correct', [ResultsPageController::class, 'correctMark'])->whereNumber('grade')->name('sheet.marks.correct');
         // «التقارير الأكاديمية» (2026-11-30): structure, teachers and counts (read only; marks are not read).
-        Route::get('/reports', [ResultsPageController::class, 'reports'])->name('reports');
+        // «التقارير الأكاديمية» moved into «نظام الدرجات» › «التقارير» (owner's request, 2026-12-07).
+        Route::get('/reports', static fn (\Illuminate\Http\Request $request) => redirect()->route('exams.reports', $request->query()))->name('reports');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');
@@ -489,6 +494,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/results/commit', [\App\Http\Controllers\Grading\GradingActionController::class, 'commitResults'])->name('results.commit');
         Route::post('/results/calculate-all', [\App\Http\Controllers\Grading\GradingActionController::class, 'calculateYear'])->middleware('throttle:6,1')->name('results.calculate_all');
         Route::get('/transcript', [\App\Http\Controllers\Grading\GradingPageController::class, 'transcript'])->name('transcript');
+        // «كشف الشعبة» in «نتائج الطلاب» (owner's request, 2026-12-07): the section sheet — entry, «إرسال للاعتماد» (DEC-077).
+        Route::get('/transcript/sheet', [ResultsPageController::class, 'sheet'])->name('transcript.sheet');
         // «نتيجة الطالب» — one student's result page, opened from «نتائج الطلاب».
         Route::get('/transcript/{enrollment}', [\App\Http\Controllers\Grading\StudentResultController::class, 'show'])->whereNumber('enrollment')->name('transcript.show');
         Route::get('/transcript/{enrollment}/export', [\App\Http\Controllers\Grading\StudentResultController::class, 'export'])->whereNumber('enrollment')->name('transcript.export');

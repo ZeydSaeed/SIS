@@ -7,6 +7,7 @@ import {
     PencilLine,
     Printer,
     Send,
+    Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -28,11 +29,13 @@ import {
 } from "@/components/organization/registry-sheet";
 import {
     ResultsCellInput,
-    ResultsPage,
     resultsSelectionGroup,
-    useResultsEditRibbon,
 } from "@/components/results/results-chrome";
-import type { PanelGroup } from "@/components/grading/grading-chrome";
+import {
+    GradingPage,
+    useGradingRibbon,
+    type PanelGroup,
+} from "@/components/grading/grading-chrome";
 import { usePageError } from "@/components/sis/page-error-context";
 import type { PageRibbonGroup } from "@/components/sis/page-ribbon-context";
 import AppLayout from "@/layouts/app-layout";
@@ -167,6 +170,12 @@ type Slot = {
 
 const VIEWS: View[] = ["exam", "subject", "all", "teacher", "place"];
 
+/**
+ * «كشف الشعبة» lives in «نظام الدرجات» › «نتائج الطلاب» (owner's request, 2026-12-07); /results/sheet redirects here.
+ * The marks are still written through /results/sheet/marks and /results/sheet/submit (DEC-077).
+ */
+const SHEET_PATH = "/exams/transcript/sheet";
+
 /** A moment as «2026-11-30 14:05» (the server's ISO / SQL timestamps). */
 const when = (value: string | null | undefined) =>
     value ? value.replace("T", " ").slice(0, 16) : "—";
@@ -220,7 +229,7 @@ function downloadCsv(name: string, head: string[], body: string[][]) {
 
 /** The page with the current choices, some of them changed. */
 function navigate(p: Props, over: Record<string, unknown>) {
-    visitWith("/results/sheet", {
+    visitWith(SHEET_PATH, {
         academic_year_id: p.filters.academic_year_id,
         section_id: p.section_id,
         period_id: p.term_id,
@@ -241,8 +250,9 @@ function navigate(p: Props, over: Record<string, unknown>) {
  */
 export default function ResultsSheet(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
-        { title: t().modules.results, href: "/results" },
-        { title: t().results.resultsSheet.title, href: "/results/sheet" },
+        { title: t().grading.title, href: "/exams" },
+        { title: t().grading.sections.transcript, href: "/exams/transcript" },
+        { title: t().results.resultsSheet.sheetTitle, href: SHEET_PATH },
     ];
 
     return (
@@ -294,7 +304,7 @@ function useExamCard(p: Props) {
 function useCommonFilterSpecs(p: Props) {
     const s = t().results.resultsSheet;
     const yearSpec = useYearFilterSpec(p.filters.academic_year_id, (year) =>
-        visitWith("/results/sheet", { academic_year_id: year, view: p.view }),
+        visitWith(SHEET_PATH, { academic_year_id: year, view: p.view }),
     );
 
     return {
@@ -769,7 +779,7 @@ function SheetContent(p: Props) {
             : null;
 
     const titleText = [
-        s.title,
+        s.sheetTitle,
         place ? `${place.class} ${place.section}` : null,
         view === "subject" && subject ? subject.name : null,
         examType ? examType.name : s.allExams,
@@ -861,6 +871,16 @@ function SheetContent(p: Props) {
                         onSelect: submit,
                     },
                     {
+                        id: "results-sheet-students",
+                        label: s.studentList,
+                        icon: Users,
+                        iconTone: "forest",
+                        onSelect: () =>
+                            router.visit(
+                                `/exams/transcript?academic_year_id=${filters.academic_year_id ?? ""}`,
+                            ),
+                    },
+                    {
                         id: "results-sheet-approval",
                         label: s.approval,
                         icon: ClipboardCheck,
@@ -903,7 +923,7 @@ function SheetContent(p: Props) {
             busy,
         ],
     );
-    useResultsEditRibbon("results", editGroups);
+    useGradingRibbon("transcript", { edit: editGroups });
 
     const common = useCommonFilterSpecs(p);
     useAttendanceHomeFilters(
@@ -1043,9 +1063,10 @@ function SheetContent(p: Props) {
     const status = (code: number) => s.gradeStatuses[code] ?? String(code);
 
     return (
-        <ResultsPage
+        <GradingPage
             title={titleText}
-            current="results"
+            current="transcript"
+            filterPanel
             panel={useExamCard(p)}
         >
             <AttendanceTable
@@ -1259,7 +1280,7 @@ function SheetContent(p: Props) {
                     ]}
                 />
             ) : null}
-        </ResultsPage>
+        </GradingPage>
     );
 }
 
@@ -1562,7 +1583,7 @@ function SummaryContent(p: Props) {
     };
 
     const titleText = [
-        s.title,
+        s.sheetTitle,
         s.views[p.view],
         examType?.name ?? s.allExams,
         term?.name ?? null,
@@ -1624,7 +1645,7 @@ function SummaryContent(p: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [selection.targets, rows, p.view, p.exam_type_id, p.term_id],
     );
-    useResultsEditRibbon("results", editGroups);
+    useGradingRibbon("transcript", { edit: editGroups });
 
     const usedBranches = new Set(p.place_students.map((row) => row.branch_id));
     const usedDepartments = new Set(
@@ -1758,9 +1779,10 @@ function SummaryContent(p: Props) {
     ]);
 
     return (
-        <ResultsPage
+        <GradingPage
             title={titleText}
-            current="results"
+            current="transcript"
+            filterPanel
             panel={useExamCard(p)}
         >
             <AttendanceTable
@@ -1774,6 +1796,6 @@ function SummaryContent(p: Props) {
                 onOpen={(row) => viewer.open([row])}
             />
             {viewer.element}
-        </ResultsPage>
+        </GradingPage>
     );
 }

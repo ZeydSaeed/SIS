@@ -1,5 +1,10 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
+    Building2,
+    CalendarDays,
+    CircleDot,
+    Eye,
+    SlidersHorizontal,
     BookOpenCheck,
     Columns3,
     FilterX,
@@ -47,7 +52,9 @@ import {
     TableColumnsContext,
     type TableColumnsApi,
     type TablePrintSource,
+    useHomeFilterSpecs,
 } from '@/components/attendance/attendance-chrome';
+import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { Button } from '@/components/ui/button';
 import { type DayTotalRow } from '@/components/attendance/day-board';
 import { ResultsCellInput } from '@/components/results/results-chrome';
@@ -183,8 +190,27 @@ function shellRows(totals: GradingShell['totals']): DayTotalRow[] {
  * Page shell of every «نظام الدرجات» page — the attendance / results layout (one source): side panel (day card,
  * calendar, the year's grading summary), the page, and the rail of the sections.
  */
-export function GradingPage({ title, current, children, panel = [] }: { title: string; current: GradingSection; children: ReactNode; panel?: PanelGroup[] }) {
+export function GradingPage({
+    title,
+    current,
+    children,
+    panel = [],
+    filterPanel = false,
+}: {
+    title: string;
+    current: GradingSection;
+    children: ReactNode;
+    panel?: PanelGroup[];
+    /** The page's ribbon filters (`useAttendanceHomeFilters`) as side-panel chips too — the section sheet (2026-12-07). */
+    filterPanel?: boolean;
+}) {
     const shell = useGradingShell();
+    const homeFilters = useHomeFilterSpecs();
+    const pageYears = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
+    if (filterPanel) {
+        const own = new Set(panel.map((g) => g.id));
+        panel = [...homeFilters.specs.filter((spec) => !own.has(spec.key)).map((spec) => specGroup(spec, pageYears)), ...panel];
+    }
     const panels = useShellPanels();
     const hideSide = panels.isHidden('calendar') && panels.isHidden('totals');
     useRegisterPageTitlebarHome(useMemo(() => ({ href: '/exams', ariaLabel: t().overview.back }), []));
@@ -807,6 +833,96 @@ function formatPreview(format: GradeFormat, pct: number): string {
 // ── The side panel (owner's request, 2026-12-04): filter buttons in place of the calendar ─────────────────────
 
 /** A filter button; `heading` / `level` lay a tree out (a scheme: its headings, their items, the items under those). */
+/**
+ * «السنة الدراسية» in the side bar (owner's request, 2026-12-07): the current year and the one before it only — plus the
+ * chosen year when it is another, so it stays visible. `years` as the shared `academicYears` prop.
+ */
+export function recentYears<T extends { id: number; is_current?: boolean; start_date?: string }>(years: T[], chosen: number | null): T[] {
+    const ordered = [...years].sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? '') || a.id - b.id);
+    const at = ordered.findIndex((y) => y.is_current === true);
+    const current = at >= 0 ? at : Math.max(0, ordered.findIndex((y) => y.id === chosen));
+    const near = ordered.slice(Math.max(0, current - 1), current + 1);
+    const extra = ordered.find((y) => y.id === chosen && !near.includes(y));
+
+    return (extra ? [...near, extra] : near).sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? ''));
+}
+
+/** The year filter's options limited the same way (the options' values are the year ids). */
+function recentYearOptions(
+    options: Array<{ value: string; label: string }>,
+    chosen: string,
+    years: Array<{ id: number; is_current?: boolean; start_date?: string }>,
+): Array<{ value: string; label: string }> {
+    const known = years.filter((y) => options.some((o) => o.value === String(y.id)));
+    if (known.length === 0) {
+        return options;
+    }
+    const order = recentYears(known, chosen === '' ? null : Number(chosen)).map((y) => String(y.id));
+
+    return options.filter((o) => order.includes(o.value)).sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
+}
+
+/** The shared `academicYears` prop (id, current flag, start date). */
+export type YearRow = { id: number; name: string; code?: string; is_current?: boolean; start_date?: string };
+
+/** A filter of the page (`useAttendanceHomeFilters`) as a side-panel group: one chip per choice, as «نظام الدرجات». */
+const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
+    year: { icon: CalendarRange, tone: 'authority' },
+    view: { icon: Eye, tone: 'sky' },
+    term: { icon: CalendarDays, tone: 'education' },
+    period: { icon: CalendarDays, tone: 'education' },
+    type: { icon: ClipboardList, tone: 'growth' },
+    branch: { icon: Building2, tone: 'forest' },
+    department: { icon: Layers, tone: 'education' },
+    class: { icon: Layers, tone: 'education' },
+    section: { icon: Rows3, tone: 'sky' },
+    subject: { icon: BookOpen, tone: 'forest' },
+    status: { icon: CircleDot, tone: 'rose' },
+};
+
+export function specGroup(spec: FilterSpec, years: YearRow[] = []): PanelGroup {
+    if (spec.key === 'year') {
+        spec = { ...spec, options: recentYearOptions(spec.options, spec.type === 'single' ? spec.value : '', years) } as FilterSpec;
+    }
+    const look = SPEC_LOOK[spec.key] ?? { icon: SlidersHorizontal, tone: 'steel' };
+    if (spec.type === 'single') {
+        return {
+            id: spec.key,
+            title: spec.label,
+            icon: look.icon,
+            tone: look.tone,
+            single: true,
+            items: spec.options.map((option) => ({
+                key: `${spec.key}-${option.value}`,
+                label: option.label,
+                active: option.value === spec.value,
+                onSelect: () => !spec.disabled && option.value !== spec.value && spec.onChange(option.value),
+            })),
+        };
+    }
+
+    return {
+        id: spec.key,
+        title: spec.label,
+        icon: look.icon,
+        tone: look.tone,
+        count: spec.values.length,
+        onClear: spec.values.length > 0 ? () => spec.onChange([]) : undefined,
+        items: spec.options.map((option) => {
+            const on = spec.values.includes(option.value);
+
+            return {
+                key: `${spec.key}-${option.value}`,
+                label: option.label,
+                active: on,
+                onSelect: () =>
+                    !spec.disabled &&
+                    spec.onChange(on ? spec.values.filter((v) => v !== option.value) : [...spec.values, option.value]),
+            };
+        }),
+    };
+}
+
 export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number; heading?: boolean; level?: number; hint?: string };
 export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void; count?: number; single?: boolean };
 
@@ -861,7 +977,7 @@ export type PanelKey = 'branch' | 'department' | 'class' | 'section' | 'subject'
  */
 export function usePlaceFilters(path: string, values: Record<string, unknown>, keys: PanelKey[], single: PanelKey[] = []): PanelGroup[] {
     const lookups = useGradingShell()?.lookups;
-    const years = ((usePage().props as { academicYears?: Array<{ id: number; name: string; code?: string }> }).academicYears ?? []);
+    const years = ((usePage().props as { academicYears?: YearRow[] }).academicYears ?? []);
     const p = t().grading.panel;
     if (!lookups) {
         return [];
@@ -941,8 +1057,8 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
     if (years.length > 0 && values.academic_year_id !== undefined) {
         // The year stays one (every page is the year's): the chosen year and the two before and after it.
         const year = Number(values.academic_year_id);
-        const at = Math.max(0, years.findIndex((y) => y.id === year));
-        const near = years.slice(Math.max(0, at - 2), at + 3);
+        // The current year and the one before it (owner's request, 2026-12-07), plus the chosen one when it is another.
+        const near = recentYears(years, year);
         out.push({
             id: 'year',
             title: p.year,

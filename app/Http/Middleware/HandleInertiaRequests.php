@@ -60,7 +60,7 @@ class HandleInertiaRequests extends Middleware
             // Leave pages: the side calendar + day card + leave-rate card share one server payload.
             'leaveShell' => fn () => $request->is('leave', 'leave/*') ? app(\App\Http\Support\LeaveShellData::class)->build($request) : null,
             // «النتائج» sub-pages (2026-11-30): the attendance layout — day card + calendar + results summary, and the rail.
-            'resultsShell' => fn () => $request->is('results', 'results/grading-publications', 'results/entry-window', 'results/links', 'results/teacher-access', 'results/student-view', 'results/teacher-permissions', 'results/appeals', 'results/card-settings', 'results/teacher-view', 'results/entry-progress', 'results/sheet', 'results/reports')
+            'resultsShell' => fn () => $request->is('results', 'results/grading-publications', 'results/entry-window', 'results/links', 'results/teacher-access', 'results/student-view', 'results/teacher-permissions', 'results/appeals', 'results/card-settings', 'results/teacher-view', 'results/entry-progress', 'results/student-access', 'results/student-access/students')
                 ? app(\App\Http\Support\ResultsShellData::class)->build($request)
                 : null,
             // The stored settings of the results page being shown (owner's request, 2026-12-01), null = never saved.

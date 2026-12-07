@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { FolderOpen } from 'lucide-react';
+import { FolderOpen, Table2 } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import {
     AttendanceTable,
@@ -73,6 +73,20 @@ function TranscriptContent({ yearId, filters, students }: Props) {
                     },
                 ],
             }),
+            // «كشف الشعبة» (owner's request, 2026-12-07): the section sheet moved here from «النتائج» — entry included.
+            {
+                id: 'grading-transcript-views',
+                label: tr.title,
+                commands: [
+                    {
+                        id: 'grading-transcript-sheet',
+                        label: t().results.resultsSheet.sheetTitle,
+                        icon: Table2,
+                        iconTone: 'education',
+                        onSelect: () => router.visit(`/exams/transcript/sheet?academic_year_id=${yearId}`),
+                    },
+                ],
+            },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [selection.targets],

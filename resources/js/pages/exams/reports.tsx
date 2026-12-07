@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { BarChart3, ClipboardList, Columns3, Download, Eye, FileChartColumn, GitBranch, PenLine, Printer, Rows3, School, UserRound, UserX, Users } from 'lucide-react';
+import { BarChart3, ClipboardList, Columns3, Download, Eye, FileChartColumn, GitBranch, Gauge, Lightbulb, ListChecks, PenLine, Printer, Rows3, School, UserRound, UserX, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
@@ -64,9 +64,18 @@ type Reports = {
 };
 type Ids = number[] | null;
 type Filters = { branch_id?: Ids; department_id?: Ids; class_id?: Ids; section_id?: Ids; subject_id?: Ids; plan_id?: Ids; period_id?: Ids; teacher_id?: Ids; status?: Ids };
-type Props = { yearId: number; filters: Filters; reports: Reports };
+/** The year's calculated results and marks (from «التقارير الأكاديمية» of «النتائج», 2026-12-07). */
+type Academic = {
+    sections: Array<{ section_id: number; students: number; passed_all: number; failed: number; exempt: number; incomplete: number; failed_two: number; mean: number | null }>;
+    subjects: Array<{ class_id: number; subject_id: number; results: number; passed: number; failed: number; absent: number; exempt: number; mean: number | null }>;
+    marks: Array<{ subject_id: number; subject: string; section_id: number; marks: number; students: number }>;
+};
+type FactRow = { id: number; item: string; value: string | number; tone: number };
+type MarksRow = { id: number; subject: string; place: string; marks: number; students: number };
+type AdviceRow = { id: number; level: string; text: string; action: string; tone: number };
+type Props = { yearId: number; filters: Filters; reports: Reports; academic: Academic };
 
-const VIEWS = ['subjects', 'distribution', 'sections', 'classes', 'branches', 'teacherResults', 'ranking', 'failing', 'progress', 'teachers'] as const;
+const VIEWS = ['overview', 'subjects', 'distribution', 'sections', 'classes', 'branches', 'teacherResults', 'ranking', 'failing', 'progress', 'teachers', 'marks', 'advice'] as const;
 type View = (typeof VIEWS)[number];
 
 /** One report column: its value is what the table shows, sorts, prints and downloads. */
@@ -190,7 +199,7 @@ export default function GradingReports(props: Props) {
     );
 }
 
-function ReportsContent({ yearId, filters, reports }: Props) {
+function ReportsContent({ yearId, filters, reports, academic }: Props) {
     const g = t().grading;
     const rp = g.reports;
     const p = g.panel;
@@ -228,7 +237,65 @@ function ReportsContent({ yearId, filters, reports }: Props) {
     ];
     const withYear = (url: string) => `${url}${url.includes('?') ? '&' : '?'}academic_year_id=${yearId}`;
 
+    // «الملخص» · «الدرجات المُدخلة» · «التوصيات» (moved from «النتائج» › «التقارير الأكاديمية», 2026-12-07): the year as a
+    // whole — every active student without a calculated result counts as incomplete.
+    const shellStudents = useGradingShell()?.totals.students ?? 0;
+    const counted = academic.sections.reduce((n, r) => n + r.students, 0);
+    const sum = (k: 'passed_all' | 'failed' | 'exempt' | 'incomplete' | 'failed_two') => academic.sections.reduce((n, r) => n + r[k], 0);
+    const students = Math.max(shellStudents, counted);
+    const incomplete = students - counted + sum('incomplete');
+    const overviewRows: FactRow[] = [
+        { id: 1, item: rp.sumStudents, value: students, tone: 3 },
+        { id: 2, item: rp.sumPassedAll, value: sum('passed_all'), tone: 1 },
+        { id: 3, item: rp.sumIncomplete, value: incomplete, tone: incomplete > 0 ? 5 : 0 },
+        { id: 4, item: rp.sumFailed, value: sum('failed'), tone: 2 },
+        { id: 5, item: rp.sumFailedTwo, value: sum('failed_two'), tone: 2 },
+        { id: 6, item: rp.sumExempt, value: sum('exempt'), tone: 3 },
+        { id: 7, item: rp.sumPassRate, value: pct(sum('passed_all'), students) ?? '—', tone: 0 },
+    ];
+    const sectionName = (id: number) => {
+        const s = lookups?.sections.find((x) => x.id === id);
+
+        return s ? `${s.class_name} ${s.name}` : '—';
+    };
+    const marksRows: MarksRow[] = academic.marks.map((r, i) => ({ id: i + 1, subject: r.subject, place: sectionName(r.section_id), marks: r.marks, students: r.students }));
+    const adviceRows: AdviceRow[] = (() => {
+        const out: Array<Omit<AdviceRow, 'id'>> = [];
+        if (counted === 0) {
+            out.push({ level: rp.urgent, text: rp.adviceNoResults, action: rp.adviceNoResultsAction, tone: 2 });
+        }
+        if (counted > 0 && incomplete > 0) {
+            out.push({ level: rp.urgent, text: rp.adviceIncomplete.replace(':count', String(incomplete)), action: rp.adviceIncompleteAction, tone: 2 });
+        }
+        if (sum('failed_two') > 0) {
+            out.push({ level: rp.followUp, text: rp.adviceFailedTwo.replace(':count', String(sum('failed_two'))), action: rp.adviceFailedTwoAction, tone: 5 });
+        }
+        for (const subject of reports.subjects) {
+            const rate = pct(subject.passed, subject.results);
+            if (rate !== null && rate < 50) {
+                out.push({ level: rp.followUp, text: rp.adviceWeakSubject.replace(':subject', subject.name).replace(':rate', String(rate)), action: rp.adviceWeakSubjectAction, tone: 5 });
+            }
+        }
+        if (out.length === 0) {
+            out.push({ level: rp.worthKnowing, text: rp.adviceAllGood, action: '—', tone: 1 });
+        }
+
+        return out.map((r, i) => ({ ...r, id: i + 1 }));
+    })();
+
     const all: Array<Report<never>> = [
+        {
+            key: 'overview',
+            label: rp.overview,
+            icon: Gauge,
+            tone: 'authority',
+            rows: overviewRows,
+            columns: [
+                { id: 'item', header: rp.item, kind: 'status', value: (r: FactRow) => r.item, tone: (r: FactRow) => r.tone },
+                { id: 'value', header: rp.value, kind: 'num', value: (r: FactRow) => r.value },
+            ],
+            empty: g.results.empty,
+        },
         {
             key: 'subjects',
             label: rp.bySubject,
@@ -378,6 +445,33 @@ function ReportsContent({ yearId, filters, reports }: Props) {
                 { id: 'current', header: rp.current, kind: 'num', value: (r: ActivityRow) => r.current },
                 { id: 'corrections', header: rp.corrections, kind: 'num', value: (r: ActivityRow) => r.corrections },
                 { id: 'last', header: rp.lastEntry, kind: 'num', value: (r: ActivityRow) => r.last_entry?.slice(0, 16) ?? null },
+            ],
+            empty: g.common.noData,
+        },
+        {
+            key: 'marks',
+            label: rp.marksEntered,
+            icon: ListChecks,
+            tone: 'steel',
+            rows: marksRows,
+            columns: [
+                { id: 'subject', header: g.common.subject, kind: 'name', value: (r: MarksRow) => r.subject },
+                { id: 'place', header: rp.place, kind: 'text', value: (r: MarksRow) => r.place },
+                { id: 'marks', header: rp.marks, kind: 'num', value: (r: MarksRow) => r.marks },
+                { id: 'students', header: rp.students, kind: 'num', value: (r: MarksRow) => r.students },
+            ],
+            empty: g.common.noData,
+        },
+        {
+            key: 'advice',
+            label: rp.advice,
+            icon: Lightbulb,
+            tone: 'amber',
+            rows: adviceRows,
+            columns: [
+                { id: 'level', header: rp.level, kind: 'status', value: (r: AdviceRow) => r.level, tone: (r: AdviceRow) => r.tone },
+                { id: 'text', header: rp.item, kind: 'name', value: (r: AdviceRow) => r.text },
+                { id: 'action', header: rp.action, kind: 'text', value: (r: AdviceRow) => r.action },
             ],
             empty: g.common.noData,
         },

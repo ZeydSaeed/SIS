@@ -24,6 +24,7 @@ use App\Application\Results\Queries\GetOfficialTermResultHandler;
 use App\Application\Results\Queries\GetOfficialTermResultQuery;
 use App\Application\Results\Queries\GetOfficialYearGpaHandler;
 use App\Application\Results\Queries\GetOfficialYearGpaQuery;
+use App\Application\Results\Queries\GetStudentSignInsHandler;
 use App\Application\Results\Queries\ListOfficialTermResultsHandler;
 use App\Application\Results\Queries\ListOfficialTermResultsQuery;
 use App\Application\Teachers\Queries\GetTeacherRosterHandler;
@@ -35,6 +36,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Results\EnterSheetMarkRequest;
 use App\Http\Requests\Results\SubmitSheetRequest;
 use App\Http\Support\AcademicYearContextResolver;
+use App\Http\Support\GradingShellData;
 use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
 use App\Infrastructure\Persistence\Eloquent\StudentGradeRecord;
 use App\Infrastructure\Persistence\Eloquent\TermResultRecord;
@@ -113,11 +115,71 @@ final class ResultsPageController extends Controller
         // Sign-in by teacher ID numbers is left for later (owner).
         return Inertia::render('results/links', [
             'links' => [
-                'teacher' => route('results.sheet'),
+                'teacher' => route('exams.transcript.sheet'),
                 'student' => route('portal.results'),
                 'admin' => route('results.index'),
             ],
         ]);
+    }
+
+    /**
+     * «دخول الطلاب وعرض النتائج» (owner's request, 2026-12-07): the year's figures — students, sign-in accounts, who
+     * signed in, who opened their results, IDs saved on a device or forgotten — each card opening its students.
+     */
+    public function studentAccess(Request $request, GetStudentSignInsHandler $handler): Response
+    {
+        [$academicYearId, $data] = $this->studentSignIns($request, $handler, 'results.web.student_access');
+
+        return Inertia::render('results/student-access', [
+            'summary' => $data['summary'],
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
+    }
+
+    /**
+     * The students behind a figure of «دخول الطلاب وعرض النتائج»: name, class and section, sign-ins, the last one,
+     * result views, and the ID's state (saved on a device / forgotten / not saved / never / no account).
+     */
+    public function studentAccessList(Request $request, GetStudentSignInsHandler $handler): Response
+    {
+        [$academicYearId, $data] = $this->studentSignIns($request, $handler, 'results.web.student_access.list');
+        $state = (string) $request->query('state', 'all');
+        $keep = match ($state) {
+            'signed_in' => static fn (array $s): bool => $s['sign_ins'] > 0,
+            'viewed' => static fn (array $s): bool => $s['views'] > 0,
+            'not_signed_in' => static fn (array $s): bool => $s['sign_ins'] === 0,
+            'saved', 'forgotten', 'not_saved', 'never', 'none' => static fn (array $s): bool => $s['state'] === $state,
+            default => static fn (array $s): bool => true,
+        };
+
+        return Inertia::render('results/student-access-list', [
+            'students' => array_values(array_filter($data['students'], $keep)),
+            'summary' => $data['summary'],
+            'state' => $state,
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
+    }
+
+    /**
+     * @return array{0: ?int, 1: array{students: list<array<string, mixed>>, summary: array<string, int>}}
+     */
+    private function studentSignIns(Request $request, GetStudentSignInsHandler $handler, string $action): array
+    {
+        $this->authorize('viewOfficial', TermResultRecord::class);
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+        // Student names only to who may view the enrollments (as on the section sheet).
+        abort_unless($user->can('viewAny', EnrollmentRecord::class), 403);
+        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+        $data = $academicYearId === null
+            ? ['students' => [], 'summary' => ['students' => 0, 'accounts' => 0, 'signed_in' => 0, 'viewed' => 0, 'saved' => 0, 'forgotten' => 0]]
+            : $handler->handle($schoolId, $academicYearId);
+        $this->securityAudit->record(SecurityEventType::ResultsDataAccess, $action, 'allowed', $user, 'student_sign_ins',
+            ['academic_year_id' => $academicYearId, 'students' => count($data['students'])]);
+
+        return [$academicYearId, $data];
     }
 
     /**
@@ -293,6 +355,7 @@ final class ResultsPageController extends Controller
         SectionEntryReadPort $entryReads,
         GradingAuthorityPort $grading,
         ResultsEntryGatePort $entryGate,
+        GradingShellData $gradingShell,
     ): Response {
         $schoolId = $this->schoolContext->requireId();
         $user = $request->user();
@@ -540,6 +603,9 @@ final class ResultsPageController extends Controller
 
                 return $entryReads->history($schoolId, $academicYearId, $historyGrade);
             },
+            // Served in «نظام الدرجات» › «نتائج الطلاب» (owner's request, 2026-12-07): its page shell and side panel.
+            'gradingShell' => $academicYearId !== null ? $gradingShell->build($request, $schoolId, (int) $user->id, $academicYearId) : null,
+            'yearId' => $academicYearId,
             'filters' => ['academic_year_id' => $academicYearId],
         ]);
     }
@@ -630,52 +696,6 @@ final class ResultsPageController extends Controller
         usort($stages, static fn (array $a, array $b): int => [$a['grade_level_id'], $a['id']] <=> [$b['grade_level_id'], $b['id']]);
 
         return ['stages' => $stages, 'teachers' => array_values($teachers)];
-    }
-
-    /**
-     * «التقارير الأكاديمية» (owner's request, 2026-11-30): the cyber_security academic reports in SIS — eight tabs
-     * (summary, results, subjects, teachers, students' sign-ins, appeals, marks' history, recommendations). As on
-     * «نسب إنجاز إدخال الدرجات» (the owner's choice for these pages): the structure, the teachers and the counts are
-     * read, marks are not, so every result figure is empty; no student is named. Teachers only for who may view them.
-     */
-    public function reports(
-        Request $request,
-        GetClassStructureHandler $structure,
-        GetTeacherRosterHandler $roster,
-        SectionEntryReadPort $entryReads,
-    ): Response {
-        $this->authorize('viewOfficial', TermResultRecord::class);
-        $schoolId = $this->schoolContext->requireId();
-        $user = $request->user();
-        assert($user !== null);
-
-        $requestedYear = $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null;
-        $academicYearId = $this->academicYears->resolve($requestedYear);
-        $canViewTeachers = $user->can('viewTeachers');
-
-        $progress = $academicYearId !== null
-            ? $this->schoolProgress($schoolId, $academicYearId, $canViewTeachers, $structure, $roster)
-            : ['stages' => [], 'teachers' => []];
-
-        // One source with «نظام الدرجات» (DEC-077, phase 3): the figures come from the calculated results and the
-        // gradebook's marks — the same rows /exams/results and /exams/transcript read.
-        $figures = $academicYearId !== null ? $entryReads->figures($schoolId, $academicYearId) : null;
-        if ($figures !== null) {
-            $this->securityAudit->record(SecurityEventType::GradeDataAccess, 'results.web.reports', 'allowed', $user, 'subject_results',
-                ['academic_year_id' => $academicYearId]);
-            if (! $canViewTeachers) {
-                $figures['teachers'] = [];
-            }
-        }
-
-        return Inertia::render('results/reports', [
-            'stages' => $progress['stages'],
-            'teachers' => $progress['teachers'],
-            'figures' => $figures,
-            'can_view_teachers' => $canViewTeachers,
-            'generated_at' => now()->toIso8601String(),
-            'filters' => ['academic_year_id' => $academicYearId],
-        ]);
     }
 
     /**
