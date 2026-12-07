@@ -532,6 +532,24 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
     }
 
     #[Test]
+    public function the_review_list_names_the_teachers_of_each_sheet(): void
+    {
+        $s = $this->scene();
+        $manager = $this->manager($s['school']);
+        $this->enter($s, $manager, [['enrollment_id' => $s['students'][0], 'item_id' => $s['theory'], 'value' => '10']], 'rv-teacher')->assertSessionHas('success');
+        $teacher = (string) DB::table(SchemaHelper::qualified('teachers', 'teaching_assignments').' as ta')
+            ->join(SchemaHelper::qualified('teachers', 'teachers').' as t', 't.id', '=', 'ta.teacher_id')
+            ->where('ta.subject_id', $s['subject'])->value('t.full_name');
+
+        // «المدرس» after «المادة» (owner's request, 2026-12-07): the subject's teacher of the sheet's class.
+        $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])
+            ->get('/exams/review?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
+            ->component('exams/review')
+            ->where('sheets.0.subject_id', $s['subject'])
+            ->where('sheets.0.teacher_names', $teacher));
+    }
+
+    #[Test]
     public function the_entry_window_lists_only_the_places_that_hold_students(): void
     {
         $schoolId = $this->createSchool('SCH-RS-M', 'Results sheet marks');

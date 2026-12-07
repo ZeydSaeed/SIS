@@ -265,14 +265,14 @@ final class EloquentGradingReadRepository implements GradingReadPort
         return $this->filteredSheets($schoolId, $academicYearId, $filters)
             ->orderByDesc('g.updated_at')->orderByDesc('g.id')
             ->limit(500)
-            ->get(self::SHEET_COLUMNS)
+            ->get([...self::SHEET_COLUMNS, DB::raw(self::SHEET_TEACHERS)])
             ->map(static fn (object $r): array => self::sheetRow($r))
             ->all();
     }
 
     public function sheet(int $schoolId, int $sheetId): ?array
     {
-        $row = $this->sheetQuery($schoolId)->where('g.id', $sheetId)->first(self::SHEET_COLUMNS);
+        $row = $this->sheetQuery($schoolId)->where('g.id', $sheetId)->first([...self::SHEET_COLUMNS, DB::raw(self::SHEET_TEACHERS)]);
 
         return $row === null ? null : self::sheetRow($row);
     }
@@ -718,6 +718,18 @@ final class EloquentGradingReadRepository implements GradingReadPort
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /**
+     * «المدرس» of a sheet (owner's request, 2026-12-07): the teachers assigned to its subject in its section — or in its
+     * class, or the whole school, without a section — the same rule as the «اسم المدرس» filter; names in order.
+     */
+    private const SHEET_TEACHERS = <<<'SQL'
+        (SELECT string_agg(DISTINCT t.full_name, '، ' ORDER BY t.full_name)
+            FROM teachers.teaching_assignments ta JOIN teachers.teachers t ON t.id = ta.teacher_id
+            WHERE ta.subject_id = g.subject_id AND ta.school_id = g.school_id AND ta.academic_year_id = g.academic_year_id
+                AND ta.status = 1
+                AND (ta.section_id = g.section_id OR (ta.section_id IS NULL AND (ta.class_id = c.id OR ta.class_id IS NULL)))) AS teacher_names
+        SQL;
+
     private const SHEET_COLUMNS = [
         'g.id', 'g.status', 'g.lock_version', 'g.academic_year_id', 'g.plan_id', 'g.item_id', 'g.subject_id', 'g.section_id',
         'g.submitted_at', 'g.approved_at', 'g.updated_at', 'g.last_note',
@@ -814,6 +826,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             'section_id' => (int) $r->section_id,
             'item_title' => (string) $r->item_title,
             'subject_name' => (string) $r->subject_name,
+            'teacher_names' => isset($r->teacher_names) ? (string) $r->teacher_names : null,
             'section_name' => (string) $r->section_name,
             'class_name' => (string) $r->class_name,
             'plan_name' => (string) $r->plan_name,

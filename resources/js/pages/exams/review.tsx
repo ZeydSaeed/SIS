@@ -28,6 +28,8 @@ type SheetRow = {
     section_id: number;
     item_title: string;
     subject_name: string;
+    /** The teachers of the sheet's subject there (2026-12-07). */
+    teacher_names: string | null;
     section_name: string;
     class_name: string;
     plan_name: string;
@@ -78,6 +80,8 @@ function ReviewContent({ yearId, filters, sheets }: Props) {
     const selection = useAttendanceSelection(sheets, (row) => row.id, 'grading-review');
     const columns: AttendanceColumn<SheetRow>[] = [
         { id: 'subject', header: g.common.subject, kind: 'name', cell: (row) => row.subject_name },
+        // «المدرس» right after the subject (owner's request, 2026-12-07).
+        { id: 'teacher', header: g.panel.teacher, kind: 'text', cell: (row) => row.teacher_names ?? '—', text: (row) => row.teacher_names ?? '' },
         { id: 'period', header: g.common.period, kind: 'text', cell: (row) => row.item_title },
         { id: 'class', header: g.common.className, kind: 'text', cell: (row) => row.class_name },
         { id: 'section', header: g.common.sectionName, kind: 'num', cell: (row) => <span dir="ltr">{row.section_name}</span>, text: (row) => row.section_name },
