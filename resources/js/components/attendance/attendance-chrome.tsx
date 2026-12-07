@@ -956,6 +956,7 @@ export function AttendanceTable<T>({
     pageSize = 10,
     emptyAsDialog = false,
     columnsPanel = true,
+    after = null,
 }: {
     caption: string;
     /** Saved column widths / row height key. */
@@ -989,6 +990,8 @@ export function AttendanceTable<T>({
     emptyAsDialog?: boolean;
     /** Listed in the frame's «الأعمدة» panel (default); false = the page shows / hides its columns itself. */
     columnsPanel?: boolean;
+    /** Drawn under the table and its pages, inside the table's frame, so the rows fit above it (sheet tabs, 2026-12-07). */
+    after?: ReactNode;
 }) {
     const columnsApi = useContext(TableColumnsContext);
     const columnsShared = columnsPanel ? columnsApi : null;
@@ -1766,6 +1769,7 @@ export function AttendanceTable<T>({
                     label={i18n.common.page}
                 />
             ) : null}
+            {after}
             {menuItems ? (
                 <SisContextMenu
                     controller={menu}

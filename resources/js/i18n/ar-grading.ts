@@ -724,7 +724,7 @@ export const arGrading = {
         // «تحديد الكل» / «إلغاء التحديد» in each filter group (owner's request, 2026-12-07).
         selectAll: 'تحديد الكل',
         selectAllHint: 'يحدّد كل خيارات المجموعة؛ ثم يمكن إلغاء واحد أو أكثر.',
-        clearSelection: 'إلغاء',
+        clearSelection: 'إلغاء التحديد',
         clearHint: 'يلغي التحديد في هذه المجموعة (بلا تصفية بها).',
         sections: 'أقسام نظام الدرجات',
         year: 'السنة الدراسية',

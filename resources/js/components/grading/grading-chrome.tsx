@@ -1,6 +1,8 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
     Building2,
+    Eraser,
+    CheckCheck,
     CalendarDays,
     CircleDot,
     Eye,
@@ -338,7 +340,9 @@ export function useGradingColumns(): { api: TableColumnsApi; groups: PanelGroup[
                         icon: Columns3,
                         tone: 'steel',
                         count: off.length,
-                        onClear: off.length === 0 ? undefined : () => setHidden(key, []),
+                        // «تحديد الكل» shows every column; «إلغاء التحديد» keeps the first one only (one always stays).
+                        onSelectAll: off.length === 0 ? undefined : () => setHidden(key, []),
+                        onClear: off.length >= table.columns.length - 1 ? undefined : () => setHidden(key, table.columns.slice(1).map((c) => c.id)),
                         items: table.columns.map((c) => {
                             const shown = !off.includes(c.id);
 
@@ -1107,37 +1111,46 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             const twice = (name: string) => plans.filter((x) => x.name === name).length > 1;
             out.push(group('plan', p.plan, ClipboardList, 'violet', plans.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (v${x.version})` : x.name }))));
         } else if (k === 'period') {
-            // Laid out under the scheme's headings (owner's request, 2026-12-05): «الفصل الاول» a bar (it picks all its
-            // periods), its months under it, then «نصف السنة» … One button per title, standing for it in every scheme shown.
-            // In the scheme's order: a heading's block where its first period is, a period outside any heading in its place.
-            const blocks: Array<{ head: string; titles: Map<string, number[]> }> = [];
-            (lookups.periods ?? []).filter((x) => allowed.period.has(x.id)).forEach((x) => {
-                const head = x.heading ?? '';
-                let block = blocks.find((b) => b.head === head && (head !== '' || b.titles.has(x.title)));
-                if (!block) {
-                    block = { head, titles: new Map<string, number[]>() };
-                    blocks.push(block);
-                }
-                block.titles.set(x.title, [...(block.titles.get(x.title) ?? []), x.id]);
-            });
+            // Each scheme with its own periods (owner's request, 2026-12-07): the scheme a bar (it picks all its periods),
+            // its headings («الفصل الاول» …) under it, their periods under those — only the chosen schemes when one is.
+            const plans = (lookups.plans ?? []).filter((x) => sel.plan.length === 0 || sel.plan.includes(x.id));
+            const twice = (name: string) => (lookups.plans ?? []).filter((x) => x.name === name).length > 1;
+            const periods = (lookups.periods ?? []).filter((x) => allowed.period.has(x.id));
             const base = group('period', p.period, CalendarClock, 'teal', []);
             const chosen = sel.period;
             const flip = (ids: number[], on: boolean) => go('period', on ? chosen.filter((x) => !ids.includes(x)) : [...chosen, ...ids.filter((x) => !chosen.includes(x))]);
-            base.items = blocks.flatMap(({ head, titles }) => {
-                const all = [...titles.values()].flat();
-                const rows: PanelItem[] = [...titles.entries()].map(([title, ids]) => {
-                    const on = ids.some((x) => chosen.includes(x));
-
-                    return { key: `period-${ids.join('-')}`, label: title, active: on, level: head === '' ? 0 : 1, onSelect: () => flip(ids, on) };
-                });
-                if (head === '') {
-                    return rows;
+            const allIn = (ids: number[]) => ids.length > 0 && ids.every((x) => chosen.includes(x));
+            base.items = plans.flatMap((plan) => {
+                const own = periods.filter((x) => x.plan_id === plan.id);
+                if (own.length === 0) {
+                    return [];
                 }
-                const allOn = all.every((x) => chosen.includes(x));
+                const planIds = own.map((x) => x.id);
+                const rows: PanelItem[] = [
+                    {
+                        key: `period-plan-${plan.id}`,
+                        label: twice(plan.name) ? `${plan.name} (v${plan.version})` : plan.name,
+                        heading: true,
+                        active: allIn(planIds),
+                        hint: plan.name,
+                        onSelect: () => flip(planIds, allIn(planIds)),
+                    },
+                ];
+                let lastHead: string | null = null;
+                own.forEach((x) => {
+                    const head = x.heading ?? '';
+                    if (head !== '' && head !== lastHead) {
+                        const headIds = own.filter((y) => (y.heading ?? '') === head).map((y) => y.id);
+                        rows.push({ key: `period-head-${plan.id}-${head}`, label: head, level: 1, active: allIn(headIds), hint: head, onSelect: () => flip(headIds, allIn(headIds)) });
+                    }
+                    lastHead = head;
+                    const on = chosen.includes(x.id);
+                    rows.push({ key: `period-${x.id}`, label: x.title, level: head === '' ? 1 : 2, active: on, onSelect: () => flip([x.id], on) });
+                });
 
-                return [{ key: `period-head-${head}`, label: head, heading: true, active: allOn, hint: head, onSelect: () => flip(all, allOn) }, ...rows];
+                return rows;
             });
-            const everyPeriod = blocks.flatMap((b) => [...b.titles.values()].flat());
+            const everyPeriod = plans.flatMap((plan) => periods.filter((x) => x.plan_id === plan.id).map((x) => x.id));
             base.onSelectAll = everyPeriod.length < 2 ? undefined : () => go('period', everyPeriod);
             out.push(base);
         } else {
@@ -1239,10 +1252,12 @@ export function SystemSidePanel({
                 <div className="sis-grading-panel">
                     {anyChosen ? (
                         // «إلغاء التصفية» (owner's request, 2026-12-05): every group back to «الكل» at once; the year stays.
-                        <button type="button" className="sis-grading-panel__reset" onClick={clearAll}>
-                            <FilterX className="size-4" aria-hidden />
-                            {p.clearAll}
-                        </button>
+                        // An icon (owner's request, 2026-12-07): the crossed filter in red, its name in the tooltip.
+                        <div className="sis-grading-panel__reset-row">
+                            <button type="button" className="sis-grading-icon-btn" data-kind="reset" onClick={clearAll} title={p.clearAll} aria-label={p.clearAll}>
+                                <FilterX className="size-4" aria-hidden />
+                            </button>
+                        </div>
                     ) : null}
                     {list.map((g) => (
                         <section key={g.id} className={`sis-grading-panel__group${g.single ? ' is-single' : ''}`} data-tone={g.tone} data-group={g.id} aria-label={g.title}>
@@ -1256,13 +1271,13 @@ export function SystemSidePanel({
                                 ) : null}
                                 {g.onSelectAll && !g.items.filter((i) => !i.heading).every((i) => i.active) ? (
                                     // «تحديد الكل»: every choice of the group (then one or several can be taken off again).
-                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onSelectAll} title={p.selectAllHint}>
-                                        {p.selectAll}
+                                    <button type="button" className="sis-grading-icon-btn" data-kind="all" onClick={g.onSelectAll} title={`${p.selectAll} — ${p.selectAllHint}`} aria-label={p.selectAll}>
+                                        <CheckCheck className="size-3.5" aria-hidden />
                                     </button>
                                 ) : null}
                                 {g.onClear ? (
-                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onClear} title={p.clearHint}>
-                                        {p.clearSelection}
+                                    <button type="button" className="sis-grading-icon-btn" data-kind="clear" onClick={g.onClear} title={`${p.clearSelection} — ${p.clearHint}`} aria-label={p.clearSelection}>
+                                        <Eraser className="size-3.5" aria-hidden />
                                     </button>
                                 ) : null}
                             </header>

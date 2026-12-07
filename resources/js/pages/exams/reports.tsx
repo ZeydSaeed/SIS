@@ -589,7 +589,9 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             icon: Columns3,
             tone: 'sky',
             count: shownColumns.length,
-            onClear: hiddenHere.length === 0 ? undefined : showAll,
+            // «تحديد الكل» shows every column; «إلغاء التحديد» keeps the first one only (2026-12-07).
+            onSelectAll: hiddenHere.length === 0 ? undefined : showAll,
+            onClear: shownColumns.length <= 1 ? undefined : () => setHidden({ ...hidden, [report.key]: report.columns.slice(1).map((c) => c.id) }),
             items: report.columns.map((c) => ({ key: `col-${c.id}`, label: c.header, active: !hiddenHere.includes(c.id), onSelect: () => toggleColumn(c.id) })),
         },
     ];

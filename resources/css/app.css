@@ -22449,16 +22449,62 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
     white-space: nowrap;
 }
 
-/* «سجل الدرجات» with several subjects (2026-12-07): the sheet tabs (as in Excel), right above the table. */
+/* The side panel's actions as coloured icons (owner's request, 2026-12-07): select all, clear, clear every filter. */
+.sis-grading-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 1.625rem;
+    height: 1.625rem;
+    padding: 0;
+    border-radius: 999px;
+    border: 1.5px solid currentColor;
+    background: #ffffff;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sis-grading-icon-btn:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.sis-grading-icon-btn:focus-visible {
+    outline: 2px solid var(--sis-oxford);
+    outline-offset: 2px;
+}
+
+.sis-grading-icon-btn[data-kind='all'] {
+    color: var(--sis-admission-status-4);
+}
+
+.sis-grading-icon-btn[data-kind='clear'] {
+    color: var(--sis-admission-status-7);
+}
+
+.sis-grading-icon-btn[data-kind='reset'] {
+    color: var(--sis-admission-status-7);
+    width: 2rem;
+    height: 2rem;
+}
+
+.sis-grading-panel__reset-row {
+    display: flex;
+    justify-content: flex-start;
+    margin-bottom: 0.375rem;
+}
+
+/* «سجل الدرجات» with several subjects (2026-12-07): the sheet tabs under the table, as in Excel. */
 .sis-sheet-tabs {
     /* Its own height under the table: the table fits its rows (and its pager) above it. */
     flex: 0 0 auto;
     display: flex;
     flex-wrap: wrap;
     gap: 0.125rem;
-    margin-bottom: 0.25rem;
+    margin-top: 0.375rem;
     padding: 0 0.5rem;
-    border-bottom: 2px solid var(--sis-oxford);
+    border-top: 2px solid var(--sis-oxford);
 }
 
 .sis-sheet-tabs__tab {
@@ -22467,8 +22513,8 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
     color: var(--sis-oxford);
     background: var(--sis-pearl);
     border: 1px solid var(--sis-mist);
-    border-bottom: none;
-    border-radius: 0.375rem 0.375rem 0 0;
+    border-top: none;
+    border-radius: 0 0 0.375rem 0.375rem;
     white-space: nowrap;
     cursor: pointer;
 }
@@ -22481,7 +22527,7 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
     background: #ffffff;
     font-weight: 700;
     border-color: var(--sis-oxford);
-    box-shadow: inset 0 3px 0 var(--sis-oxford);
+    box-shadow: inset 0 -3px 0 var(--sis-oxford);
 }
 
 /* One subject's register when several are chosen (2026-12-07): its name above its table. */

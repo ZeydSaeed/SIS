@@ -812,7 +812,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             sort: (row) => row.status,
         },
     ];
-    // The workbook's sheet tabs (as in Excel), right above the table — always in view (the table fits its rows under).
+    // The workbook's sheet tabs (as in Excel), under the table and its pages — the table fits its rows above them.
     const sheetTabs =
         registers.length > 1 ? (
                 // The workbook's sheet tabs (as in Excel): one per subject.
@@ -855,7 +855,6 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     />
                 ) : null
             ) : null}
-            {sheet === null ? sheetTabs : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 <AttendanceTable
                     caption={`${gb.preview} · ${gb.students}: ${register.rows.length}`}
@@ -870,6 +869,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     activeHeader={activeHead}
                     onHeaderSelect={setActiveHead}
                     onOpen={(row) => openHistory(row.enrollment_id)}
+                    after={sheetTabs}
                 />
             ) : null}
             {sheet !== null ? (
