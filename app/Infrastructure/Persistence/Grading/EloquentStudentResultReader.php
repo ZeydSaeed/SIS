@@ -165,6 +165,57 @@ final class EloquentStudentResultReader implements StudentResultReadPort
             ])->all();
     }
 
+    public function adjustments(int $schoolId, int $academicYearId, int $enrollmentId): array
+    {
+        return DB::table(self::t('grading', 'adjustments').' as x')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'x.subject_id')
+            ->leftJoin('users as ru', 'ru.id', '=', 'x.requested_by')
+            ->leftJoin('users as du', 'du.id', '=', 'x.decided_by')
+            ->leftJoin(self::t('grading', 'subject_results').' as sr', static fn ($j) => $j->on('sr.enrollment_id', '=', 'x.enrollment_id')
+                ->on('sr.subject_id', '=', 'x.subject_id')->on('sr.school_id', '=', 'x.school_id')->where('sr.is_current', true))
+            ->where('x.school_id', $schoolId)->where('x.academic_year_id', $academicYearId)->where('x.enrollment_id', $enrollmentId)
+            ->orderBy('su.name')->orderBy('x.id')
+            ->get(['x.id', 'x.subject_id', 'su.name as subject_name', 'x.adjustment_type', 'x.amount', 'x.status', 'x.reason', 'x.reference', 'x.authority',
+                'x.decision_note', 'ru.name as requested_name', 'du.name as decided_name', 'x.requested_at', 'x.decided_at',
+                DB::raw("COALESCE(EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(sr.trace->'adjustments', '[]'::jsonb)) a WHERE a->>'id' = x.id::text), false) AS applied")])
+            ->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'subject_id' => (int) $r->subject_id,
+                'subject_name' => (string) $r->subject_name,
+                'adjustment_type' => (int) $r->adjustment_type,
+                'amount' => (string) self::num($r->amount),
+                'status' => (int) $r->status,
+                'reason' => (string) $r->reason,
+                'reference' => $r->reference === null ? null : (string) $r->reference,
+                'authority' => $r->authority === null ? null : (string) $r->authority,
+                'decision_note' => $r->decision_note === null ? null : (string) $r->decision_note,
+                'requested_name' => $r->requested_name === null ? null : (string) $r->requested_name,
+                'decided_name' => $r->decided_name === null ? null : (string) $r->decided_name,
+                'requested_at' => $r->requested_at === null ? null : (string) $r->requested_at,
+                'decided_at' => $r->decided_at === null ? null : (string) $r->decided_at,
+                'applied' => (bool) $r->applied,
+            ])->all();
+    }
+
+    public function approvers(int $schoolId, int $academicYearId, int $sectionId, array $subjectIds): array
+    {
+        if ($subjectIds === []) {
+            return [];
+        }
+        $out = [];
+        DB::table(self::t('grading', 'gradebook_sheets').' as g')
+            ->join('users as u', 'u.id', '=', 'g.approved_by')
+            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)->where('g.section_id', $sectionId)
+            ->whereIn('g.subject_id', $subjectIds)->whereNotNull('g.approved_by')
+            ->distinct()->orderBy('u.name')
+            ->get(['g.subject_id', 'u.name'])
+            ->each(static function (object $r) use (&$out): void {
+                $out[(int) $r->subject_id][] = (string) $r->name;
+            });
+
+        return $out;
+    }
+
     /** @return list<array<string, mixed>> the trace's nodes (empty when there is no trace) */
     private static function nodes(mixed $json): array
     {

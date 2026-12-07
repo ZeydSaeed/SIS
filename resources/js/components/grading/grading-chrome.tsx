@@ -96,7 +96,7 @@ export const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIc
     { key: 'gradebook', href: '/exams/gradebook', icon: PenLine, tone: 'ok' },
     { key: 'review', href: '/exams/review', icon: ClipboardCheck, tone: 'amber' },
     { key: 'results', href: '/exams/results', icon: Sigma, tone: 'education' },
-    { key: 'adjustments', href: '/exams/adjustments', icon: Gavel, tone: 'rose' },
+    // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078): no entry of its own.
     { key: 'exemptions', href: '/exams/exemptions', icon: ShieldMinus, tone: 'growth' },
     { key: 'transcript', href: '/exams/transcript', icon: ScrollText, tone: 'forest' },
     { key: 'reports', href: '/exams/reports', icon: FileChartColumn, tone: 'steel' },
@@ -121,7 +121,7 @@ export type GradingShell = {
         /** The year's schemes, their entry periods and the teachers with an active assignment (side panel). */
         plans?: Array<{ id: number; name: string; version: number; status: number }>;
         periods?: Array<{ id: number; plan_id: number; title: string; heading: string | null }>;
-        teachers?: Array<{ id: number; name: string }>;
+        teachers?: Array<{ id: number; name: string; subject_ids?: number[] }>;
     };
     formatting?: { settings: Record<string, unknown>; version: number } | null;
 };
@@ -1029,6 +1029,11 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
     const allowed = allowedFor(sel);
     // A change keeps the narrower choices that still fit and drops the rest (the year clears them all).
     const NARROWER: Record<string, string[]> = { branch: ['department', 'class', 'section', 'subject'], department: ['class', 'section', 'subject'], class: ['section', 'subject'], section: ['subject'], plan: ['period'] };
+    // «المادة» ↔ «اسم المدرس» (owner's request, 2026-12-07): each narrows the other — a subject shows its teachers, a
+    // teacher their subjects, both together only the pairs that teach.
+    const teacherList = lookups.teachers ?? [];
+    const teaches = (teacherId: number, subjectIds: number[]) =>
+        (teacherList.find((x) => x.id === teacherId)?.subject_ids ?? []).some((s) => subjectIds.includes(s));
     const go = (key: string, ids: number[]) => {
         const next: Record<string, number[]> = { ...sel, [key]: ids };
         const fit = allowedFor(next);
@@ -1036,6 +1041,13 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             const ok = fit[k as keyof typeof fit];
             next[k] = next[k].filter((id) => ok.has(id));
         });
+        if (keys.includes('teacher') && next.subject.length > 0 && next.teacher.length > 0) {
+            if (key === 'teacher') {
+                next.subject = next.subject.filter((s) => next.teacher.some((t) => teaches(t, [s])));
+            } else {
+                next.teacher = next.teacher.filter((t) => teaches(t, next.subject));
+            }
+        }
         const params: Record<string, unknown> = { ...values };
         Object.entries(next).forEach(([k, list]) => {
             if (`${k}_id` in values || list.length > 0 || k === key) {
@@ -1105,7 +1117,9 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             // A section by its letter (A, B …) once a class is chosen; with several classes, the class too.
             out.push(group('section', p.section, Rows3, 'amber', lookups.sections.filter((x) => allowed.section.has(x.id)).map((x) => ({ id: x.id, name: manyClasses ? `${x.class_name} ${x.name}` : x.name }))));
         } else if (k === 'subject') {
-            out.push(group('subject', p.subject, BookOpen, 'rose', lookups.subjects.filter((x) => allowed.subject.has(x.id))));
+            // With teachers chosen, only their subjects.
+            out.push(group('subject', p.subject, BookOpen, 'rose', lookups.subjects.filter((x) => allowed.subject.has(x.id)
+                && (!keys.includes('teacher') || sel.teacher.length === 0 || sel.teacher.some((t) => teaches(t, [x.id]))))));
         } else if (k === 'plan') {
             const plans = lookups.plans ?? [];
             const twice = (name: string) => plans.filter((x) => x.name === name).length > 1;
@@ -1154,7 +1168,11 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             base.onSelectAll = everyPeriod.length < 2 ? undefined : () => go('period', everyPeriod);
             out.push(base);
         } else {
-            out.push(group('teacher', p.teacher, UserRound, 'steel', (lookups.teachers ?? []).map((x) => ({ id: x.id, name: x.name }))));
+            // The teachers of the chosen subjects — else of the subjects the chosen places hold.
+            const subjectsHere = sel.subject.length > 0 ? sel.subject : [...allowed.subject];
+            out.push(group('teacher', p.teacher, UserRound, 'steel', teacherList
+                .filter((x) => x.subject_ids === undefined || x.subject_ids.some((s) => subjectsHere.includes(s)))
+                .map((x) => ({ id: x.id, name: x.name }))));
         }
     }
 
@@ -1398,7 +1416,7 @@ export function useGradingRibbon(
                 : []),
             ...(abilities.propose
                 ? [
-                      { id: 'grading-add-adjustment', label: g.decisions.newAdjustment, icon: Gavel, iconTone: 'rose' as const, onSelect: () => router.visit('/exams/adjustments?new=1') },
+                      { id: 'grading-add-adjustment', label: g.decisions.newAdjustment, icon: Gavel, iconTone: 'rose' as const, onSelect: () => router.visit('/exams/results?sheet=decisions&new=1') },
                       { id: 'grading-add-exemption', label: g.decisions.newExemption, icon: ShieldMinus, iconTone: 'growth' as const, onSelect: () => router.visit('/exams/exemptions?new=1') },
                   ]
                 : []),

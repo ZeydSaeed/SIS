@@ -6,6 +6,7 @@ use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
 use App\Application\Grading\Contracts\GradingReadPort;
 use App\Application\Grading\Contracts\TeachingAssignmentsPort;
+use App\Application\Grading\Support\DecisionMarksService;
 use App\Application\Grading\Support\GradebookService;
 use App\Application\Grading\Support\GradingPlans;
 use App\Application\Grading\Support\ResultsService;
@@ -22,6 +23,8 @@ use App\Domain\Grading\ValueObjects\ExemptionMethod;
 use App\Domain\Grading\ValueObjects\GradebookSheetStatus;
 use App\Domain\Grading\ValueObjects\GradingAbility;
 use App\Domain\Grading\ValueObjects\SheetAction;
+use App\Domain\Grading\ValueObjects\StudentVerdict;
+use App\Domain\Grading\ValueObjects\SubjectResultStatus;
 
 /** Page read models of «نظام الدرجات» (the controllers stay thin: they call these and render). */
 final class GradingQueries
@@ -34,6 +37,7 @@ final class GradingQueries
         private readonly ResultsService $results,
         private readonly GradingAuthorityPort $authority,
         private readonly TeachingAssignmentsPort $assignments,
+        private readonly DecisionMarksService $decisionMarks,
     ) {}
 
     /** @return array<string, bool> */
@@ -402,6 +406,63 @@ final class GradingQueries
 
             return [...$r, 'mark_before' => $effect['before'], 'mark_after' => $effect['after'], 'mark_expected' => $effect['expected'], 'mark_excluded' => $effect['excluded'], 'mark_max' => $num($r['result_max'])];
         }, $this->reads->decisions($table, $schoolId, $academicYearId, $status, $place));
+    }
+
+    /** The most students on one page of «النتائج النهائية» (narrow the filters for the rest). */
+    public const FINAL_RESULTS_LIMIT = 600;
+
+    /**
+     * «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078): one row per student with every subject's
+     * mark before the decisions (raw) and after them (final), the verdict (ناجح / مكمل / راسب / غير مكتمل), the
+     * subjects not passed with their marks, and who approved the marks («المدقق»).
+     *
+     * @param  array<string, mixed>  $filters  `verdict` = the chosen verdicts (none = all)
+     * @return array{students: list<array<string, mixed>>, more: bool}
+     */
+    public function finalResults(int $schoolId, int $academicYearId, array $filters): array
+    {
+        $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, self::FINAL_RESULTS_LIMIT);
+        $verdicts = array_map('intval', (array) ($filters['verdict'] ?? []));
+        $rows = [];
+        foreach ($out['students'] as $student) {
+            $failed = [];
+            $incomplete = false;
+            $names = [];
+            foreach ($student['subjects'] as $r) {
+                $status = SubjectResultStatus::tryFrom((int) $r['status']);
+                if ($status === SubjectResultStatus::Failed || $status === SubjectResultStatus::Absent) {
+                    $failed[] = ['subject_id' => $r['subject_id'], 'name' => $r['subject_name'], 'final' => $r['final_score'], 'max' => $r['max_score']];
+                }
+                $incomplete = $incomplete || $status === SubjectResultStatus::Incomplete;
+                foreach ($out['approvers'][$student['section_id']][$r['subject_id']] ?? [] as $name) {
+                    $names[$name] = true;
+                }
+            }
+            $verdict = StudentVerdict::of(count($failed), $incomplete);
+            if ($verdicts !== [] && ! in_array($verdict->value, $verdicts, true)) {
+                continue;
+            }
+            $rows[] = [...$student, 'verdict' => $verdict->value, 'failed' => $failed, 'approvers' => array_keys($names)];
+        }
+
+        return ['students' => $rows, 'more' => $out['more']];
+    }
+
+    /**
+     * «توزيع درجات القرار» — the window's preview: what the budget and priorities would give, written nowhere.
+     *
+     * @param  list<array{kind: string, id: int}>|null  $priorities
+     * @return array<string, mixed>
+     */
+    public function decisionPreview(int $schoolId, int $academicYearId, int $sectionId, int $userId, ?string $budget, ?array $priorities): array
+    {
+        return $this->decisionMarks->preview($schoolId, $academicYearId, $sectionId, $userId, $budget, $priorities);
+    }
+
+    /** @return array{budget: ?string, priorities: list<array{kind: string, id: int}>} */
+    public function decisionSettings(int $schoolId, int $academicYearId): array
+    {
+        return $this->decisionMarks->settings($schoolId, $academicYearId);
     }
 
     public function reads(): GradingReadPort

@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Grading;
 
-/** «تطبيق قرار الدرجات» on a section. */
+/** «توزيع درجات القرار» on a section: the budget and the priorities of the window (DEC-078). */
 final class ApplyDecisionsRequest extends GradingWriteRequest
 {
     protected function writeRules(): array
@@ -10,6 +10,10 @@ final class ApplyDecisionsRequest extends GradingWriteRequest
         return [
             'academic_year_id' => ['required', 'integer', 'min:1'],
             'section_id' => ['required', 'integer', 'min:1'],
+            'budget' => ['nullable', 'string', 'regex:/^\d{1,3}(\.\d{1,2})?$/'],
+            'priorities' => ['nullable', 'array', 'min:1', 'max:12'],
+            'priorities.*.kind' => ['required', 'string', 'in:type,subject'],
+            'priorities.*.id' => ['required', 'integer', 'min:1'],
         ];
     }
 }

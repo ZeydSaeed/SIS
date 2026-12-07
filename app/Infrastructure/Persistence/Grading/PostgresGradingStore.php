@@ -85,6 +85,25 @@ final class PostgresGradingStore implements DecisionStorePort, GradebookStorePor
             ->distinct()->orderBy('subject_id')->pluck('subject_id')->map(static fn (mixed $v): int => (int) $v)->all();
     }
 
+    public function subjectTypes(array $subjectIds): array
+    {
+        if ($subjectIds === []) {
+            return [];
+        }
+        $out = [];
+        // The normalized types, plus the subject's primary type (a subject without rows in subject_types keeps it).
+        DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->whereIn('id', $subjectIds)->get(['id', 'subject_type'])
+            ->each(static function (object $r) use (&$out): void {
+                $out[(int) $r->id][] = (int) $r->subject_type;
+            });
+        DB::table(SchemaHelper::qualified('curriculum', 'subject_types'))->whereIn('subject_id', $subjectIds)->get(['subject_id', 'subject_type'])
+            ->each(static function (object $r) use (&$out): void {
+                $out[(int) $r->subject_id][] = (int) $r->subject_type;
+            });
+
+        return array_map(static fn (array $types): array => array_values(array_unique($types)), $out);
+    }
+
     public function subjectExists(int $subjectId): bool
     {
         return DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->where('id', $subjectId)->exists();

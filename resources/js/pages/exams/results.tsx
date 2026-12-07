@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { Calculator, CheckCheck, LayoutGrid, Route, Sigma } from 'lucide-react';
-import { useMemo } from 'react';
+import { ArrowRight, Calculator, CheckCheck, ChevronLeft, ChevronRight, Gavel, LayoutGrid, Printer, Route, ScrollText, Sigma } from 'lucide-react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
     AttendanceTable,
     selectionGroup,
@@ -11,8 +11,11 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters } from '@/components/grading/grading-chrome';
-import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useAdjustmentsSheet, type Adjustment, type DecisionStudent } from '@/components/grading/adjustments-sheet';
+import { DecisionDistributionWindow, type DecisionPreview, type DecisionSettings } from '@/components/grading/decision-distribution-window';
+import { FinalStudentSheet, printStudentSheet, type FinalStudentResult } from '@/components/grading/final-student-sheet';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters } from '@/components/grading/grading-chrome';
+import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import { resolveUiMessage } from '@/lib/resolve-ui-message';
@@ -21,6 +24,7 @@ import type { BreadcrumbItem } from '@/types';
 type Result = {
     id: number;
     enrollment_id: number;
+    subject_id: number;
     student_name: string;
     student_code: string | null;
     subject_name: string;
@@ -33,6 +37,18 @@ type Result = {
     pass_score: string;
     status: number;
     calculated_at: string;
+};
+type FinalStudent = {
+    enrollment_id: number;
+    student_name: string;
+    student_code: string | null;
+    class_name: string;
+    section_name: string;
+    section_id: number;
+    subjects: Result[];
+    verdict: number;
+    failed: Array<{ subject_id: number; name: string; final: string | null; max: string }>;
+    approvers: string[];
 };
 type PreviewRow = {
     enrollment_id: number;
@@ -49,21 +65,46 @@ type PreviewRow = {
 type TraceNode = { id: number; title: string; kind: number; aggregation: number | null; weight: string | null; max: string; score: string | null; state: string; pass: string | null };
 type Detail = Result & { trace: { nodes: TraceNode[] }; fingerprint: string; run_id: number };
 type Lookups = { sections: Array<{ id: number; name: string; class_name: string }>; subjects: Array<{ id: number; name: string }> };
+type Sheet = 'students' | 'subjects' | 'decisions';
+type Filters = {
+    section_id: number[] | null;
+    subject_id: number[] | null;
+    status: number[] | null;
+    verdict?: number[] | null;
+    branch_id?: number[] | null;
+    department_id?: number[] | null;
+    class_id?: number[] | null;
+    plan_id?: number[] | null;
+};
 type Props = {
     yearId: number;
+    sheet: Sheet;
     /** Each side-panel filter: the chosen ids (one or several), or null for all. */
-    filters: { section_id: number[] | null; subject_id: number[] | null; status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; plan_id?: number[] | null };
+    filters: Filters;
+    final: { students: FinalStudent[]; more: boolean } | null;
     results: Result[];
     preview: { rows: PreviewRow[]; counts: Record<string, number>; not_final: number } | null;
     previewError: string | null;
     detail: Detail | null;
+    decisions: Adjustment[];
     lookups: Lookups;
+    students?: DecisionStudent[];
+    decisionSettings: DecisionSettings;
+    decisionPreview?: DecisionPreview;
     yearCalculation: { status: 'queued' | 'running' | 'done'; sections?: number; done?: number; skipped?: number; written?: number } | null;
+    /** A student opened by a double-click: their result shown in this page (`student=` in the address). */
+    student: FinalStudentResult | null;
 };
+
+const SHEETS: Sheet[] = ['students', 'subjects', 'decisions'];
+/** ناجح green, مكمل amber, راسب rose, غير مكتمل neutral (the shared status palette). */
+const VERDICT_TONE: Record<number, number> = { 1: 1, 2: 3, 3: 2, 4: 0 };
+const FAILED = new Set([2, 5]);
+const FINAL_LIMIT = 600;
 
 const num = (v: string | null) => <span dir="ltr">{v ?? '—'}</span>;
 
-/** «النتائج والاحتساب» — preview (writes nothing), commit (approved marks only), and the recorded subject results. */
+/** «النتائج النهائية ومعالجتها» (DEC-078) — «النتائج والاحتساب» and «القرارات والإضافات» in one page, three sheets. */
 export default function GradingResults(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },
@@ -77,18 +118,133 @@ export default function GradingResults(props: Props) {
     );
 }
 
-function ResultsContent({ yearId, filters, results, preview, previewError, detail, yearCalculation }: Props) {
+/** One subject's mark of a student: before the decisions → after them, the difference, red when not passed. */
+function SubjectMark({ row }: { row: Result | undefined }) {
+    const g = t().grading;
+    if (row === undefined) {
+        return <span className="sis-decision-mark">—</span>;
+    }
+    if (row.status === 3 || row.status === 4) {
+        return <span>{g.resultStatus[row.status]}</span>;
+    }
+    const delta = row.adjustment_total === null ? 0 : Number(row.adjustment_total);
+    const after = FAILED.has(row.status) ? (
+        <span dir="ltr" className="sis-decision-delta is-down">
+            {row.final_score ?? '—'}
+        </span>
+    ) : (
+        <FormattedMark value={row.final_score} max={row.max_score} />
+    );
+
+    return delta === 0 ? (
+        after
+    ) : (
+        <span className="sis-decision-after" title={g.final.cellHelp}>
+            <span dir="ltr" className="sis-decision-mark">{row.raw_score ?? '—'}</span>
+            <span aria-hidden>←</span>
+            {after}
+            <span dir="ltr" className={`sis-decision-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>
+                {delta > 0 ? '+' : '−'}
+                {Math.abs(delta).toFixed(2)}
+            </span>
+        </span>
+    );
+}
+
+const markText = (row: Result | undefined): string => {
+    if (row === undefined) {
+        return '';
+    }
+    if (row.status === 3 || row.status === 4) {
+        return t().grading.resultStatus[row.status];
+    }
+    const delta = row.adjustment_total === null ? 0 : Number(row.adjustment_total);
+
+    return delta === 0 ? (row.final_score ?? '') : `${row.raw_score ?? '—'} ← ${row.final_score ?? '—'}`;
+};
+
+function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student }: Props) {
     const g = t().grading;
     const r = g.results;
+    const f = g.final;
     const canCalculate = useGradingAbility('calculate');
+    const canDecide = useGradingAbility('decide');
+    const pendingDecisions = useGradingShell()?.counts.adjustments;
     // A preview / commit is one section's subject: only when exactly one of each is chosen.
     const oneSection = oneId(filters.section_id);
     const oneSubject = oneId(filters.subject_id);
     const scoped = oneSection !== null && oneSubject !== null;
     const statuses = chosenIds(filters.status);
-    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, filters, next);
-    const selection = useAttendanceSelection(results, (row) => row.id, 'grading-results');
+    const verdicts = chosenIds(filters.verdict);
+    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, { ...filters, sheet }, next);
+    // Another sheet: its own status filter (the subjects' result states ≠ the decisions' states).
+    const toSheet = (next: Sheet) => next !== sheet && visitFilters('/exams/results', yearId, { ...filters, status: null, verdict: null }, { sheet: next });
+    const [distributing, setDistributing] = useState(false);
 
+    // ── «النتائج النهائية»: one row per student, a column per subject ─────────────────────────────────────────────
+    const finalRows = useMemo(() => final?.students ?? [], [final]);
+    const finalSelection = useAttendanceSelection(finalRows, (row) => row.enrollment_id, 'grading-final');
+    const subjectColumns = useMemo(() => {
+        const seen = new Map<number, string>();
+        finalRows.forEach((s) => s.subjects.forEach((x) => seen.set(x.subject_id, x.subject_name)));
+
+        return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], 'ar'));
+    }, [finalRows]);
+    const finalColumns: AttendanceColumn<FinalStudent>[] = [
+        { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
+        { id: 'code', header: f.code, kind: 'text', cell: (row) => <span dir="ltr">{row.student_code ?? '—'}</span>, text: (row) => row.student_code ?? '' },
+        { id: 'place', header: f.place, kind: 'text', cell: (row) => `${row.class_name} — ${row.section_name}` },
+        ...subjectColumns.map(
+            ([id, name]): AttendanceColumn<FinalStudent> => ({
+                id: `subject-${id}`,
+                header: name,
+                kind: 'plain',
+                className: 'sis-decision-mark-col',
+                cell: (row) => <SubjectMark row={row.subjects.find((x) => x.subject_id === id)} />,
+                text: (row) => markText(row.subjects.find((x) => x.subject_id === id)),
+                sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.final_score ?? -1),
+            }),
+        ),
+        { id: 'verdict', header: f.verdict, kind: 'status', tone: (row) => VERDICT_TONE[row.verdict] ?? 0, cell: (row) => f.verdicts[row.verdict], sort: (row) => row.verdict },
+        { id: 'failed-count', header: f.notPassedCount, kind: 'num', cell: (row) => num(String(row.failed.length)), sort: (row) => row.failed.length },
+        {
+            id: 'failed',
+            header: f.notPassed,
+            kind: 'plain',
+            cell: (row) =>
+                row.failed.length === 0 ? (
+                    '—'
+                ) : (
+                    <span className="sis-decision-after">
+                        {row.failed.map((x) => (
+                            <span key={x.subject_id} className="sis-decision-delta is-down">
+                                {x.name} <span dir="ltr">{x.final ?? '—'}</span>
+                            </span>
+                        ))}
+                    </span>
+                ),
+            text: (row) => row.failed.map((x) => `${x.name} ${x.final ?? '—'}`).join('، '),
+            sort: (row) => row.failed.length,
+        },
+        { id: 'approvers', header: f.approvers, kind: 'text', cell: (row) => (row.approvers.length > 0 ? row.approvers.join('، ') : '—') },
+    ];
+    const finalViewer = useRowViewer(finalColumns, (row) => row.student_name);
+    // Double-click: the student's result in this page (owner's request, 2026-12-08); the list's filters stay.
+    const openStudent = (enrollmentId: number | null) => go({ student: enrollmentId });
+    const studentSheetRef = useRef<HTMLElement | null>(null);
+    const openedId = student?.result.student.enrollment_id ?? null;
+    const openedAt = openedId === null ? -1 : finalRows.findIndex((row) => row.enrollment_id === openedId);
+    const verdictCounts = useMemo(() => {
+        const out: Record<number, number> = {};
+        finalRows.forEach((row) => {
+            out[row.verdict] = (out[row.verdict] ?? 0) + 1;
+        });
+
+        return out;
+    }, [finalRows]);
+
+    // ── «نتائج المواد والاحتساب»: the subject results (preview, commit, trace) ───────────────────────────────────
+    const selection = useAttendanceSelection(results, (row) => row.id, 'grading-results');
     const columns: AttendanceColumn<Result>[] = [
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
@@ -121,7 +277,6 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
         { id: 'pass', header: g.common.pass, kind: 'num', cell: (n) => num(n.pass) },
         { id: 'state', header: r.state, kind: 'text', cell: (n) => n.state },
     ];
-
     const counts = useMemo(() => {
         const out: Record<number, number> = {};
         results.forEach((row) => {
@@ -130,69 +285,148 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
 
         return out;
     }, [results]);
-    const edit = useMemo(
-        (): PageRibbonGroup[] => [
-            selectionGroup('grading-results-selection', selection.targets, viewer.open, null, {
+
+    // ── «القرارات والإضافات» ─────────────────────────────────────────────────────────────────────────────────────
+    const adjustments = useAdjustmentsSheet({
+        rows: decisions,
+        statuses: sheet === 'decisions' ? statuses : [],
+        subjects: lookups.subjects,
+        students,
+        onStatus: (codes) => go({ status: codes }),
+        refreshKey: `${sheet}|${JSON.stringify(filters)}`,
+    });
+
+    const commitButton = {
+        id: 'grading-results-commit',
+        label: r.commit,
+        icon: CheckCheck,
+        iconTone: 'ok' as const,
+        disabled: !scoped || !canCalculate,
+        title: scoped ? r.commitTitle : r.pickPreview,
+        onSelect: () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }),
+    };
+    const calculateAll = {
+        id: 'grading-results-calculate-all',
+        label: r.calculateAll,
+        icon: Sigma,
+        iconTone: 'education' as const,
+        disabled: !canCalculate || yearCalculation?.status === 'queued' || yearCalculation?.status === 'running',
+        title: r.calculateAllTitle,
+        onSelect: () => gradingPost('/exams/results/calculate-all', { academic_year_id: yearId }),
+    };
+    const distribute = {
+        id: 'grading-results-distribute',
+        label: f.addDecision,
+        icon: Gavel,
+        iconTone: 'rose' as const,
+        disabled: !canDecide,
+        title: f.addDecisionHelp,
+        onSelect: () => setDistributing(true),
+    };
+
+    const edit = useMemo((): PageRibbonGroup[] => {
+        if (sheet === 'decisions') {
+            return adjustments.edit;
+        }
+        if (sheet === 'subjects') {
+            return [
+                selectionGroup('grading-results-selection', selection.targets, viewer.open, null, {
+                    extra: [
+                        {
+                            id: 'grading-results-trace',
+                            label: r.trace,
+                            icon: Route,
+                            iconTone: 'education',
+                            disabled: selection.targets.length !== 1,
+                            title: selection.targets.length !== 1 ? g.common.chooseFirst : r.trace,
+                            onSelect: () => selection.targets[0] && go({ result: selection.targets[0].id }),
+                        },
+                    ],
+                }),
+                {
+                    id: 'grading-results-actions',
+                    label: g.common.actions,
+                    commands: [
+                        { id: 'grading-results-preview', label: r.preview, icon: Calculator, iconTone: 'sky', disabled: !scoped, title: scoped ? r.preview : r.pickPreview, onSelect: () => go({ preview: 1 }) },
+                        calculateAll,
+                        commitButton,
+                    ],
+                },
+                {
+                    id: 'grading-results-statuses',
+                    label: g.common.status,
+                    commands: [
+                        { id: 'grading-results-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: statuses.length === 0, count: results.length, onSelect: () => go({ status: null }) },
+                        ...[1, 2, 3, 4, 5].map((s) => ({
+                            id: `grading-results-status-${s}`,
+                            label: g.resultStatus[s],
+                            icon: LayoutGrid,
+                            iconTone: (s === 1 ? 'ok' : s === 2 || s === 5 ? 'danger' : 'amber') as 'ok' | 'danger' | 'amber',
+                            pressed: statuses.includes(s),
+                            count: counts[s],
+                            onSelect: () => go({ status: toggleId(statuses, s) }),
+                        })),
+                    ],
+                },
+            ];
+        }
+
+        if (student !== null) {
+            const sg = f.student;
+
+            return [
+                {
+                    id: 'grading-final-opened',
+                    label: sg.group,
+                    commands: [
+                        { id: 'grading-final-student-back', label: sg.back, icon: ArrowRight, iconTone: 'sky', onSelect: () => openStudent(null) },
+                        { id: 'grading-final-student-previous', label: sg.previous, icon: ChevronRight, iconTone: 'steel', disabled: openedAt <= 0, onSelect: () => openStudent(finalRows[openedAt - 1].enrollment_id) },
+                        { id: 'grading-final-student-next', label: sg.next, icon: ChevronLeft, iconTone: 'steel', disabled: openedAt < 0 || openedAt >= finalRows.length - 1, onSelect: () => openStudent(finalRows[openedAt + 1].enrollment_id) },
+                        { id: 'grading-final-student-print', label: sg.print, icon: Printer, iconTone: 'steel', onSelect: () => printStudentSheet(studentSheetRef.current, `${t().studentResult.title} — ${student.result.student.full_name}`) },
+                    ],
+                },
+                { id: 'grading-final-actions', label: g.common.actions, commands: [distribute, calculateAll] },
+            ];
+        }
+
+        return [
+            selectionGroup('grading-final-selection', finalSelection.targets, finalViewer.open, null, {
                 extra: [
                     {
-                        id: 'grading-results-trace',
-                        label: r.trace,
-                        icon: Route,
-                        iconTone: 'education',
-                        disabled: selection.targets.length !== 1,
-                        title: selection.targets.length !== 1 ? g.common.chooseFirst : r.trace,
-                        onSelect: () => selection.targets[0] && go({ result: selection.targets[0].id }),
+                        id: 'grading-final-student',
+                        label: f.openStudent,
+                        icon: ScrollText,
+                        iconTone: 'forest',
+                        disabled: finalSelection.targets.length !== 1,
+                        title: finalSelection.targets.length !== 1 ? g.common.chooseFirst : f.openStudent,
+                        onSelect: () => finalSelection.targets[0] && openStudent(finalSelection.targets[0].enrollment_id),
                     },
                 ],
             }),
+            { id: 'grading-final-actions', label: g.common.actions, commands: [distribute, calculateAll] },
             {
-                id: 'grading-results-actions',
-                label: g.common.actions,
+                id: 'grading-final-verdicts',
+                label: f.verdict,
                 commands: [
-                    { id: 'grading-results-preview', label: r.preview, icon: Calculator, iconTone: 'sky', disabled: !scoped, title: scoped ? r.preview : r.pickPreview, onSelect: () => go({ preview: 1 }) },
-                    {
-                        id: 'grading-results-calculate-all',
-                        label: r.calculateAll,
-                        icon: Sigma,
-                        iconTone: 'education',
-                        disabled: !canCalculate || yearCalculation?.status === 'queued' || yearCalculation?.status === 'running',
-                        title: r.calculateAllTitle,
-                        onSelect: () => gradingPost('/exams/results/calculate-all', { academic_year_id: yearId }),
-                    },
-                    {
-                        id: 'grading-results-commit',
-                        label: r.commit,
-                        icon: CheckCheck,
-                        iconTone: 'ok',
-                        disabled: !scoped || !canCalculate,
-                        title: r.commitTitle,
-                        onSelect: () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }),
-                    },
-                ],
-            },
-            {
-                id: 'grading-results-statuses',
-                label: g.common.status,
-                commands: [
-                    { id: 'grading-results-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: statuses.length === 0, count: results.length, onSelect: () => go({ status: null }) },
-                    ...[1, 2, 3, 4, 5].map((s) => ({
-                        id: `grading-results-status-${s}`,
-                        label: g.resultStatus[s],
+                    { id: 'grading-final-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: verdicts.length === 0, count: verdicts.length === 0 ? finalRows.length : undefined, onSelect: () => go({ verdict: null }) },
+                    ...[1, 2, 3, 4].map((v) => ({
+                        id: `grading-final-verdict-${v}`,
+                        label: f.verdicts[v],
                         icon: LayoutGrid,
-                        iconTone: (s === 1 ? 'ok' : s === 2 || s === 5 ? 'danger' : 'amber') as 'ok' | 'danger' | 'amber',
-                        pressed: statuses.includes(s),
-                        count: counts[s],
-                        onSelect: () => go({ status: toggleId(statuses, s) }),
+                        iconTone: (v === 1 ? 'ok' : v === 2 ? 'amber' : v === 3 ? 'danger' : 'steel') as 'ok' | 'amber' | 'danger' | 'steel',
+                        pressed: verdicts.includes(v),
+                        count: verdicts.length === 0 ? verdictCounts[v] : undefined,
+                        onSelect: () => go({ verdict: toggleId(verdicts, v) }),
                     })),
                 ],
             },
-        ],
+        ];
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [selection.targets, filters, results, canCalculate],
-    );
-    const exportUrl = `/exams/results/export?academic_year_id=${yearId}${filtersQuery(filters)}`;
-    useGradingRibbon('results', { edit, exportUrl });
-    const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/results', { academic_year_id: year }));
+    }, [sheet, selection.targets, finalSelection.targets, adjustments.edit, filters, results, finalRows, canCalculate, canDecide, yearCalculation, openedId]);
+    const add: PageRibbonCommand[] = [...(canDecide ? [distribute] : []), ...(adjustments.add ? [adjustments.add] : [])];
+    const exportUrl = sheet === 'subjects' ? `/exams/results/export?academic_year_id=${yearId}${filtersQuery(filters)}` : null;
+    useGradingRibbon('results', { edit, add, exportUrl });
+    const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/results', { academic_year_id: year, sheet }));
     // The place, subject and scheme are chosen in the side panel («التصفية»), several at a time.
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
     const yearText = (template: string) =>
@@ -212,27 +446,76 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
             ? [{ key: `res-err-${previewError}`, text: resolveUiMessage(previewError), tone: 'error' }]
             : preview !== null && preview.not_final > 0
               ? [{ key: `res-not-final-${preview.not_final}`, text: r.notFinal.replace(':count', String(preview.not_final)), tone: 'warning' }]
-              : [],
+              : final?.more
+                ? [{ key: 'res-final-more', text: f.more.replace(':count', String(FINAL_LIMIT)), tone: 'warning' }]
+                : [],
         r.title,
     );
 
     const panel = [
-        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
-        statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v })),
+        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        ...(sheet === 'students'
+            ? [statusGroup(f.verdict, f.verdicts, [1, 2, 3, 4], verdicts, (v) => go({ verdict: v }))]
+            : sheet === 'subjects'
+              ? [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v }))]
+              : [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]),
     ];
+
+    // The page's sheet tabs (as in Excel), under the table — the same strip as «سجل الدرجات».
+    const sheetTabs = (
+        <nav className="sis-sheet-tabs" role="tablist" aria-label={f.sheetTabs}>
+            {SHEETS.map((s) => (
+                <button key={s} type="button" role="tab" aria-selected={s === sheet} className="sis-sheet-tabs__tab" onClick={() => toSheet(s)}>
+                    {f.sheets[s]}
+                    {s === 'decisions' && pendingDecisions ? ` (${pendingDecisions})` : ''}
+                </button>
+            ))}
+        </nav>
+    );
+
+    let table: ReactNode;
+    if (sheet === 'decisions') {
+        table = adjustments.table;
+    } else if (sheet === 'subjects') {
+        table = (
+            <AttendanceTable caption={f.sheets.subjects} storageKey="grading-results" rows={results} rowKey={(row) => row.id} columns={columns} emptyText={r.empty} selection={selection} onOpen={(row) => go({ result: row.id })} />
+        );
+    } else if (student !== null) {
+        table = <FinalStudentSheet ref={studentSheetRef} data={student} />;
+    } else {
+        table = (
+            <AttendanceTable
+                caption={f.sheets.students}
+                storageKey="grading-final"
+                rows={finalRows}
+                rowKey={(row) => row.enrollment_id}
+                columns={finalColumns}
+                emptyText={f.empty}
+                selection={finalSelection}
+                onOpen={(row) => openStudent(row.enrollment_id)}
+            />
+        );
+    }
+
     return (
         <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel}>
-            <AttendanceTable
-                caption={r.title}
-                storageKey="grading-results"
-                rows={results}
-                rowKey={(row) => row.id}
-                columns={columns}
-                emptyText={r.empty}
-                selection={selection}
-                onOpen={(row) => go({ result: row.id })}
-            />
+            {table}
+            {sheetTabs}
             {viewer.element}
+            {finalViewer.element}
+            {adjustments.windows}
+
+            {distributing ? (
+                <DecisionDistributionWindow
+                    yearId={yearId}
+                    sections={lookups.sections}
+                    subjects={lookups.subjects}
+                    settings={decisionSettings}
+                    preview={decisionPreview}
+                    defaultSection={oneSection}
+                    onClose={() => setDistributing(false)}
+                />
+            ) : null}
 
             {preview !== null ? (
                 <GradingWindow
@@ -242,7 +525,7 @@ function ResultsContent({ yearId, filters, results, preview, previewError, detai
                     confirmLabel={canCalculate ? r.commit : undefined}
                     onConfirm={
                         canCalculate
-                            ? () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }, { onSuccess: () => router.visit(window.location.pathname + `?academic_year_id=${yearId}&section_id=${oneSection}&subject_id=${oneSubject}`) })
+                            ? () => gradingPost('/exams/results/commit', { academic_year_id: yearId, section_id: oneSection, subject_id: oneSubject }, { onSuccess: () => router.visit(window.location.pathname + `?academic_year_id=${yearId}&sheet=subjects&section_id=${oneSection}&subject_id=${oneSubject}`) })
                             : undefined
                     }
                     sections={[

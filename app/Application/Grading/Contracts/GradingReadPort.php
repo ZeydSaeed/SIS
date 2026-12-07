@@ -62,6 +62,15 @@ interface GradingReadPort
      */
     public function results(int $schoolId, int $academicYearId, array $filters): array;
 
+    /**
+     * «النتائج النهائية ومعالجتها» (DEC-078): the current subject results of the students at the filters, grouped by
+     * student (at most `$limit` students, ordered by class, section and name), with who approved each section's sheets.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{students: list<array<string, mixed>>, more: bool, approvers: array<int, array<int, list<string>>>}
+     */
+    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit): array;
+
     /** @return array<string, mixed>|null */
     public function result(int $schoolId, int $resultId): ?array;
 

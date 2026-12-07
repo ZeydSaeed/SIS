@@ -22,8 +22,8 @@ final class ApplyDecisionMarksHandler implements CommandHandler
         assert($command instanceof ApplyDecisionMarksCommand);
 
         return ApplyDecisionMarksResult::fromPayload($this->runner->run(self::COMMAND_NAME, $command->schoolId, $command->actorUserId, $command->idempotencyKey,
-            [$command->academicYearId, $command->sectionId],
-            fn (): array => $this->decisions->apply($command->schoolId, $command->academicYearId, $command->sectionId, $command->actorUserId),
+            [$command->academicYearId, $command->sectionId, $command->budget, $command->priorities, $command->commit],
+            fn (): array => $this->decisions->apply($command->schoolId, $command->academicYearId, $command->sectionId, $command->actorUserId, $command->budget, $command->priorities, $command->commit),
         ));
     }
 }

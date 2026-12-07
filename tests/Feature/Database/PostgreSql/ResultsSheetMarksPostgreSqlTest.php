@@ -537,16 +537,23 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         $s = $this->scene();
         $manager = $this->manager($s['school']);
         $this->enter($s, $manager, [['enrollment_id' => $s['students'][0], 'item_id' => $s['theory'], 'value' => '10']], 'rv-teacher')->assertSessionHas('success');
-        $teacher = (string) DB::table(SchemaHelper::qualified('teachers', 'teaching_assignments').' as ta')
-            ->join(SchemaHelper::qualified('teachers', 'teachers').' as t', 't.id', '=', 'ta.teacher_id')
-            ->where('ta.subject_id', $s['subject'])->value('t.full_name');
+        $first = (int) DB::table(SchemaHelper::qualified('teachers', 'teaching_assignments'))->where('subject_id', $s['subject'])->value('teacher_id');
+        $firstName = (string) DB::table(SchemaHelper::qualified('teachers', 'teachers'))->where('id', $first)->value('full_name');
+        $second = $this->teacher($s, User::factory()->create());
+        $this->assign($s, $second, ['class_id' => $s['class']]);
+        $secondName = (string) DB::table(SchemaHelper::qualified('teachers', 'teachers'))->where('id', $second)->value('full_name');
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/review?academic_year_id='.$s['year'].$q);
 
-        // «المدرس» after «المادة» (owner's request, 2026-12-07): the subject's teacher of the sheet's class.
-        $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])
-            ->get('/exams/review?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
+        // «اسم المدرس» after «المادة» (owner's request, 2026-12-07): every teacher of the subject there …
+        $both = collect([$firstName, $secondName])->sort()->implode('، ');
+        $get('')->assertOk()->assertInertia(fn ($p) => $p
             ->component('exams/review')
             ->where('sheets.0.subject_id', $s['subject'])
-            ->where('sheets.0.teacher_names', $teacher));
+            ->where('sheets.0.teacher_names', $both)
+            // … and the side panel knows each teacher's subjects (subject ↔ teacher narrow each other).
+            ->where('gradingShell.lookups.teachers', fn ($list) => collect($list)->firstWhere('id', $second)['subject_ids'] === [$s['subject']]));
+        // … only the chosen teacher when one is chosen.
+        $get('&teacher_id='.$second)->assertOk()->assertInertia(fn ($p) => $p->where('sheets.0.teacher_names', $secondName));
     }
 
     #[Test]

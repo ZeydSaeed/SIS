@@ -6,7 +6,12 @@ use App\Application\Grading\Commands\SaveRegisterHeadingHandler;
 use App\Application\Grading\Contracts\GradingSettingsStorePort;
 use App\Application\Grading\Contracts\GradingStatusStore;
 use App\Application\Grading\Contracts\SectionEntryReadPort;
+use App\Application\Grading\Queries\GetStudentResultDetailsHandler;
+use App\Application\Grading\Queries\GetStudentResultHandler;
+use App\Application\Grading\Queries\GetStudentResultQuery;
+use App\Application\Grading\Support\DecisionMarksService;
 use App\Domain\Grading\Exceptions\GradingException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -112,36 +117,98 @@ final class GradingPageController extends GradingController
         ]);
     }
 
-    public function results(Request $request, GradingStatusStore $status): Response
+    /** The sheets of «النتائج النهائية ومعالجتها» (DEC-078), under its table. */
+    private const RESULT_SHEETS = ['students', 'subjects', 'decisions'];
+
+    /**
+     * «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078): «النتائج والاحتساب» and «القرارات
+     * والإضافات» in one page. Three sheets: the students with every subject's mark before and after the decisions and
+     * their verdict; the subject results (preview, commit, trace); the decisions (propose, decide). Only the shown
+     * sheet's data is read.
+     */
+    public function results(Request $request, GradingStatusStore $status, GetStudentResultHandler $studentResult, GetStudentResultDetailsHandler $studentDetails): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id']);
+        // A link of the old page (a preview or a result's trace) opens the subjects' sheet.
+        $sheet = in_array($request->query('sheet'), self::RESULT_SHEETS, true)
+            ? (string) $request->query('sheet')
+            : ($request->has('preview') || $request->has('result') ? 'subjects' : 'students');
+        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'verdict']);
+        $school = $this->schoolId();
         // «معاينة الاحتساب» is one section's subject: only when exactly one of each is chosen.
         $sectionId = $filters['section_id'] !== null && count($filters['section_id']) === 1 ? $filters['section_id'][0] : null;
         $subjectId = $filters['subject_id'] !== null && count($filters['subject_id']) === 1 ? $filters['subject_id'][0] : null;
         $preview = null;
         $previewError = null;
-        if ($sectionId !== null && $subjectId !== null && $request->boolean('preview')) {
+        if ($sheet === 'subjects' && $sectionId !== null && $subjectId !== null && $request->boolean('preview')) {
             try {
-                $preview = $this->queries->preview($this->schoolId(), $yearId, $sectionId, $subjectId);
+                $preview = $this->queries->preview($school, $yearId, $sectionId, $subjectId);
             } catch (GradingException $e) {
                 $previewError = $e->errorCode();
             }
         }
         $resultId = self::optionalInt($request, 'result');
+        $place = ['branch_id' => $filters['branch_id'], 'department_id' => $filters['department_id'], 'class_id' => $filters['class_id'],
+            'section_id' => $filters['section_id'], 'subject_id' => $filters['subject_id'], 'plan_id' => $filters['plan_id']];
 
         return Inertia::render('exams/results', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
+            'sheet' => $sheet,
             'filters' => $filters,
-            'results' => $this->queries->reads()->results($this->schoolId(), $yearId, $filters),
+            'final' => $sheet === 'students' ? $this->queries->finalResults($school, $yearId, $filters) : null,
+            'results' => $sheet === 'subjects' ? $this->queries->reads()->results($school, $yearId, $filters) : [],
             'preview' => $preview,
             'previewError' => $previewError,
-            'detail' => $resultId === null ? null : $this->queries->reads()->result($this->schoolId(), $resultId),
-            'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
-            'yearCalculation' => $status->yearCalculation($this->schoolId(), $yearId),
+            'detail' => $sheet === 'subjects' && $resultId !== null ? $this->queries->reads()->result($school, $resultId) : null,
+            'decisions' => $sheet === 'decisions' ? $this->queries->decisions('adjustments', $school, $yearId, $filters['status'], $place) : [],
+            'lookups' => $this->queries->reads()->lookups($school, $yearId),
+            // The students of the proposal form: read when the form opens (a partial reload), not with every page.
+            'students' => Inertia::optional(fn (): array => $this->queries->reads()->students($school, $yearId, '', 2000)),
+            'decisionSettings' => $this->queries->decisionSettings($school, $yearId),
+            'decisionPreview' => Inertia::optional(fn (): array => $this->decisionPreview($request, $school, $yearId)),
+            'yearCalculation' => $status->yearCalculation($school, $yearId),
+            // A student opened from «النتائج النهائية» (double-click, owner's request 2026-12-08): their result in this
+            // page — the same sheet as «نتيجة الطالب» with the verdict, the resit subjects, the approver and the decisions.
+            'student' => $this->openedStudent($request, $school, $yearId, $sheet, $studentResult, $studentDetails),
         ]);
+    }
+
+    /** @return array{result: array<string, mixed>, details: array<string, mixed>}|null */
+    private function openedStudent(Request $request, int $schoolId, int $yearId, string $sheet, GetStudentResultHandler $results, GetStudentResultDetailsHandler $details): ?array
+    {
+        $enrollmentId = self::optionalInt($request, 'student');
+        if ($sheet !== 'students' || $enrollmentId === null) {
+            return null;
+        }
+        $result = $results->handle(new GetStudentResultQuery($schoolId, $yearId, $enrollmentId));
+
+        return $result === null ? null : ['result' => $result, 'details' => $details->handle($schoolId, $yearId, $result)];
+    }
+
+    /**
+     * «توزيع درجات القرار» › «معاينة»: dp_section, dp_budget and dp_priorities (JSON) of the window; nothing is written.
+     *
+     * @return array<string, mixed>
+     */
+    private function decisionPreview(Request $request, int $schoolId, int $yearId): array
+    {
+        $sectionId = self::optionalInt($request, 'dp_section');
+        $budget = trim((string) $request->query('dp_budget', ''));
+        $raw = json_decode((string) $request->query('dp_priorities', ''), true);
+        if ($sectionId === null || ($budget !== '' && preg_match('/^\d{1,3}(\.\d{1,2})?$/', $budget) !== 1)) {
+            return ['error' => 'grading.invalid_input'];
+        }
+        $priorities = $raw === null ? null : DecisionMarksService::normalizePriorities($raw);
+        if ($raw !== null && $priorities === null) {
+            return ['error' => 'grading.invalid_input'];
+        }
+        try {
+            return $this->queries->decisionPreview($schoolId, $yearId, $sectionId, $this->userId($request), $budget === '' ? null : $budget, $priorities);
+        } catch (GradingException $e) {
+            return ['error' => $e->errorCode()];
+        }
     }
 
     public function transcript(Request $request): Response
@@ -160,8 +227,12 @@ final class GradingPageController extends GradingController
         ]);
     }
 
-    public function decisions(Request $request, string $kind): Response
+    public function decisions(Request $request, string $kind): Response|RedirectResponse
     {
+        // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078); «الإعفاءات» stays as it is.
+        if ($kind === 'adjustments') {
+            return redirect()->route('exams.results', [...$request->query(), 'sheet' => 'decisions']);
+        }
         $this->assertView($request);
         $yearId = $this->yearId($request);
         $table = $kind === 'exemptions' ? 'exemptions' : 'adjustments';

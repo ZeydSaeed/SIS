@@ -29,6 +29,14 @@ interface GradebookStorePort
     /** @return list<int> the subjects that have a gradebook sheet in this section and year */
     public function sectionSubjects(int $schoolId, int $academicYearId, int $sectionId): array;
 
+    /**
+     * The curriculum types of each subject (أساسي 1، اختصاص 2، عملي 3، نظري 4 — «أولويات القرار»).
+     *
+     * @param  list<int>  $subjectIds
+     * @return array<int, list<int>> subject id → its types
+     */
+    public function subjectTypes(array $subjectIds): array;
+
     public function lockSheet(int $schoolId, int $academicYearId, int $itemId, int $subjectId, int $sectionId): ?SheetRecord;
 
     public function lockSheetById(int $sheetId, int $schoolId): ?SheetRecord;

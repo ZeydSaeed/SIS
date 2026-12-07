@@ -178,9 +178,12 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
 
         // «القرارات والإضافات»: each decision with the mark before and after it, read from the current result.
         $page = fn (string $kind) => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/{$kind}?academic_year_id={$p['year']}");
-        $page('adjustments')->assertOk()->assertInertia(fn ($x) => $x
-            ->where('rows', fn ($rows) => collect($rows)->every(fn ($r) => $r['mark_after'] === '51.00' && $r['mark_expected'] === false))
-            ->where('rows', fn ($rows) => collect($rows)->pluck('mark_before')->sort()->values()->all() === ['47.00', '48.00']));
+        // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078): the old link leads there.
+        $page('adjustments')->assertRedirect("/exams/results?academic_year_id={$p['year']}&sheet=decisions");
+        $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/results?academic_year_id={$p['year']}&sheet=decisions")->assertOk()->assertInertia(fn ($x) => $x
+            ->where('sheet', 'decisions')
+            ->where('decisions', fn ($rows) => collect($rows)->every(fn ($r) => $r['mark_after'] === '51.00' && $r['mark_expected'] === false))
+            ->where('decisions', fn ($rows) => collect($rows)->pluck('mark_before')->sort()->values()->all() === ['47.00', '48.00']));
         $page('exemptions')->assertOk()->assertInertia(fn ($x) => $x
             ->where('rows.0.mark_before', '30.00')->where('rows.0.mark_after', '55.00')->where('rows.0.mark_expected', false));
 
@@ -216,7 +219,7 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->send($entry, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'submit'], 'ap-submit')->assertSessionHas('success');
         $this->send($approver, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'approve'], 'ap-approve')->assertSessionHas('success');
 
-        $apply('ap-1')->assertSessionHas('success', 'grading.flash.decisions_applied?helped=1&given=1&marks=4.00');
+        $apply('ap-1')->assertSessionHas('success', fn (string $v): bool => str_starts_with($v, 'grading.flash.decisions_') && str_contains($v, '?helped=1&given=1&marks=4.00&written='));
         $rows = DB::table(SchemaHelper::qualified('grading', 'adjustments'))->where('status', 2)->get();
         $this->assertCount(1, $rows, '44 needs 6 > 5: nothing');
         $this->assertSame($a, (int) $rows[0]->enrollment_id);
@@ -230,6 +233,93 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->send($this->user('ResultsManager', $p['school']), $p['school'], '/exams/results/commit', ['academic_year_id' => $p['year'], 'section_id' => $p['section'], 'subject_id' => $p['subject']], 'ap-commit')->assertSessionHas('success');
         $this->assertSame('50.00', (string) DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('enrollment_id', $a)->where('is_current', true)->value('final_score'));
         $this->assertSame(1, (int) DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('enrollment_id', $a)->where('is_current', true)->value('status'));
+    }
+
+    #[Test]
+    public function final_results_distribute_decision_marks_by_priority_and_show_each_students_verdict(): void
+    {
+        // DEC-078: three subjects (أساسي، اختصاص، أساسي); student a fails three, b fails one.
+        $p = $this->place();
+        $s = $this->simpleScheme($p);
+        $entry = $this->user('GradesManager', $p['school']);
+        $approver = $this->user('GradesManager', $p['school']);
+        [$a, $b] = $p['students'];
+        $math = $p['subject'];
+        $spec = (int) DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->insertGetId([
+            'code' => 'GRS'.substr(uniqid(), -4), 'name' => 'تخصص', 'subject_type' => 2, 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $arabic = (int) DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->insertGetId([
+            'code' => 'GRA'.substr(uniqid(), -4), 'name' => 'عربي', 'subject_type' => 1, 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $marks = [$math => [$a => '47', $b => '60'], $spec => [$a => '46', $b => '60'], $arabic => [$a => '30', $b => '40']];
+        foreach ($marks as $subject => $values) {
+            $this->send($entry, $p['school'], '/exams/gradebook/save', [
+                'academic_year_id' => $p['year'], 'section_id' => $p['section'], 'subject_id' => $subject, 'item_id' => $s['item'],
+                'rows' => array_map(fn (int $e): array => ['enrollment_id' => $e, 'item_id' => $s['item'], 'value' => $values[$e]], [$a, $b]),
+            ], 'fr-save-'.$subject)->assertSessionHas('success');
+            $sheet = (int) DB::table(SchemaHelper::qualified('grading', 'gradebook_sheets'))->where('subject_id', $subject)->value('id');
+            $this->send($entry, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'submit'], 'fr-submit-'.$subject)->assertSessionHas('success');
+            $this->send($approver, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'approve'], 'fr-approve-'.$subject)->assertSessionHas('success');
+        }
+        $priorities = [['kind' => 'type', 'id' => 2], ['kind' => 'type', 'id' => 1]];
+        $view = fn (string $query) => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/results?academic_year_id={$p['year']}{$query}");
+
+        // The preview writes nothing: a (راسب in three) — the specialization first gets 4 (47 → still failed
+        // in maths and arabic → مكمل); b needs 10 in arabic > 5: nothing.
+        $view('&dp_section='.$p['section'].'&dp_budget=5&dp_priorities='.urlencode((string) json_encode($priorities)))->assertOk()
+            ->assertInertia(fn ($x) => $x->reloadOnly('decisionPreview', fn ($r) => $r
+                ->where('decisionPreview.helped', 1)->where('decisionPreview.given', 1)->where('decisionPreview.marks', '4.00')
+                ->where('decisionPreview.before.3', 1)->where('decisionPreview.after.2', 2)));
+        $this->assertSame(0, DB::table(SchemaHelper::qualified('grading', 'adjustments'))->count(), 'a preview writes nothing');
+
+        // A budget above the scheme's cap (5) is held to it; a bad priority list is refused.
+        $apply = fn (array $body, string $key) => $this->send($approver, $p['school'], '/exams/adjustments/apply', ['academic_year_id' => $p['year'], 'section_id' => $p['section'], ...$body], $key);
+        $apply(['budget' => '9', 'priorities' => [['kind' => 'type', 'id' => 7]]], 'fr-bad')->assertSessionHas('error');
+        $apply(['budget' => '9', 'priorities' => $priorities], 'fr-apply')->assertSessionHas('success', fn (string $v): bool => str_contains($v, '?helped=1&given=1&marks=4.00'));
+        $given = DB::table(SchemaHelper::qualified('grading', 'adjustments'))->where('status', 2)->get();
+        $this->assertCount(1, $given);
+        $this->assertSame($spec, (int) $given[0]->subject_id, 'the first priority (specialization) before the nearer maths');
+        $this->assertSame('4.00', (string) $given[0]->amount);
+        $this->assertStringContainsString('الأولوية 1 (اختصاص)', (string) $given[0]->reason);
+        $kept = json_decode((string) DB::table(SchemaHelper::qualified('grading', 'page_settings'))->where('key', 'decision_marks')->value('settings'), true);
+        $this->assertEquals(['budget' => '9.00', 'priorities' => $priorities], $kept, 'the window\'s budget and priorities are kept for the year');
+
+        // The results are committed at once (whoever may calculate) — or by hand here when the role may not.
+        if (DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('is_current', true)->count() === 0) {
+            foreach (array_keys($marks) as $subject) {
+                $this->send($this->user('ResultsManager', $p['school']), $p['school'], '/exams/results/commit', ['academic_year_id' => $p['year'], 'section_id' => $p['section'], 'subject_id' => $subject], 'fr-commit-'.$subject)->assertSessionHas('success');
+            }
+        }
+
+        // «النتائج النهائية»: a row per student, every subject before → after, the verdict, the subjects not passed, the approver.
+        $approverName = (string) $approver->name;
+        $view('&sheet=students')->assertOk()->assertInertia(fn ($x) => $x
+            ->where('sheet', 'students')
+            ->where('final.students', function ($rows) use ($a, $b, $spec, $approverName): bool {
+                $rows = collect($rows)->keyBy('enrollment_id');
+                $specOfA = collect($rows[$a]['subjects'])->firstWhere('subject_id', $spec);
+
+                return count($rows) === 2
+                    && $rows[$a]['verdict'] === 2 && count($rows[$a]['failed']) === 2
+                    && collect($rows[$a]['failed'])->pluck('name')->sort()->values()->all() === ['رياضيات', 'عربي']
+                    && $specOfA['raw_score'] === '46.00' && $specOfA['final_score'] === '50.00' && $specOfA['adjustment_total'] === '4.00'
+                    && $rows[$b]['verdict'] === 2 && $rows[$b]['failed'][0]['final'] === '40.00'
+                    && $rows[$a]['approvers'] === [$approverName];
+            }));
+        $view('&sheet=students&verdict=1')->assertOk()->assertInertia(fn ($x) => $x->where('final.students', []));
+
+        // Double-click → the student's result in this page, with the verdict, the resit subjects, the approver and the
+        // decision's details; «نتيجة الطالب» itself is not changed.
+        $view("&sheet=students&section_id={$p['section']}&student={$a}")->assertOk()->assertInertia(fn ($x) => $x
+            ->where('student.result.student.enrollment_id', $a)
+            ->where('student.details.verdict', 2)
+            ->where('student.details.failed', fn ($f) => collect($f)->pluck('subject_name')->sort()->values()->all() === ['رياضيات', 'عربي'])
+            ->where('student.details.approver_names', [$approverName])
+            ->where("student.details.approvers.{$spec}", [$approverName])
+            ->where('student.details.decisions', fn ($d) => count($d) === 1 && $d[0]['subject_id'] === $spec && $d[0]['amount'] === '4.00'
+                && $d[0]['status'] === 2 && $d[0]['applied'] === true && $d[0]['requested_name'] === null && $d[0]['decided_name'] === $approverName)
+            ->where('final.students', fn ($rows) => count($rows) === 2));
+        $view("&sheet=subjects&student={$a}")->assertOk()->assertInertia(fn ($x) => $x->where('student', null));
     }
 
     #[Test]

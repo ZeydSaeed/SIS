@@ -47,4 +47,20 @@ interface StudentResultReadPort
      * @return list<array{id: int, enrollment_id: ?int, department_id: ?int, class_id: ?int, section_id: ?int, subject_id: int, subject_name: string, method: int, score: ?string, reason: ?string, reference: ?string, decided_at: ?string}>
      */
     public function exemptions(int $schoolId, int $academicYearId, int $enrollmentId, ?int $departmentId, int $classId, int $sectionId): array;
+
+    /**
+     * Every decision / addition of the student this year (any state), with who proposed and decided it and whether the
+     * current result already counts it (its id in the result's trace) — «تفاصيل القرار» (DEC-078).
+     *
+     * @return list<array{id: int, subject_id: int, subject_name: string, adjustment_type: int, amount: string, status: int, reason: string, reference: ?string, authority: ?string, decision_note: ?string, requested_name: ?string, decided_name: ?string, requested_at: ?string, decided_at: ?string, applied: bool}>
+     */
+    public function adjustments(int $schoolId, int $academicYearId, int $enrollmentId): array;
+
+    /**
+     * Who approved the gradebook sheets of each subject in the section («المدقق»), names in order.
+     *
+     * @param  list<int>  $subjectIds
+     * @return array<int, list<string>> subject id → approvers
+     */
+    public function approvers(int $schoolId, int $academicYearId, int $sectionId, array $subjectIds): array;
 }

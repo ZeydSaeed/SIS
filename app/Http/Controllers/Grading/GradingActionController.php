@@ -139,7 +139,7 @@ final class GradingActionController extends GradingController
         return back()->with('success', 'grading.flash.committed?written='.($out['written'] ?? 0).'&unchanged='.($out['unchanged'] ?? 0));
     }
 
-    /** «تطبيق قرار الدرجات» on a section (step 6): the decision marks are worked out again from the approved marks. */
+    /** «توزيع درجات القرار» on a section (step 6): the decision marks again from the approved marks, then the results. */
     public function applyDecisions(ApplyDecisionsRequest $request, ApplyDecisionMarksHandler $handler, SecurityAuditLoggerInterface $audit): RedirectResponse
     {
         $out = $handler->handle(new ApplyDecisionMarksCommand(
@@ -148,11 +148,18 @@ final class GradingActionController extends GradingController
             sectionId: (int) $request->validated('section_id'),
             actorUserId: $this->userId($request),
             idempotencyKey: (string) $request->header('X-Idempotency-Key'),
+            budget: $request->validated('budget') === null ? null : (string) $request->validated('budget'),
+            priorities: $request->validated('priorities') === null
+                ? null
+                : array_values(array_map(static fn (array $p): array => ['kind' => (string) $p['kind'], 'id' => (int) $p['id']], (array) $request->validated('priorities'))),
+            commit: true,
         ))->data;
         $audit->record(SecurityEventType::GradeDataAccess, 'grading.web.apply_decisions', 'allowed', $request->user(), 'section:'.$request->validated('section_id'),
             ['given' => $out['given'] ?? 0, 'marks' => $out['marks'] ?? '0']);
 
-        return back()->with('success', 'grading.flash.decisions_applied?helped='.($out['helped'] ?? 0).'&given='.($out['given'] ?? 0).'&marks='.($out['marks'] ?? 0));
+        $flash = ($out['written'] ?? null) === null ? 'grading.flash.decisions_applied' : 'grading.flash.decisions_committed';
+
+        return back()->with('success', $flash.'?helped='.($out['helped'] ?? 0).'&given='.($out['given'] ?? 0).'&marks='.($out['marks'] ?? 0).'&written='.($out['written'] ?? 0));
     }
 
     /** «التنسيق الشرطي»: the colour rules of the marks, stored for the school and year (whoever configures grading). */
