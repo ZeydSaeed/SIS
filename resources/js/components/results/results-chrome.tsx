@@ -536,6 +536,8 @@ export function ResultsCellSelect({
 export function useResultsEditRibbon(
     current: ResultsSection | null,
     pageGroups: PageRibbonGroup[],
+    /** A page without the shell's data printing (the home board) prints itself. */
+    print: () => void = printGradingData,
 ): void {
     const zoom = useAttendanceZoom();
     const sectionCommands = (prefix: string): PageRibbonCommand[] =>
@@ -571,7 +573,7 @@ export function useResultsEditRibbon(
         icon: Printer,
         iconTone: "steel",
         title: g.printDataHelp,
-        onSelect: printGradingData,
+        onSelect: print,
     };
     const refresh: PageRibbonCommand = {
         id: "results-refresh",

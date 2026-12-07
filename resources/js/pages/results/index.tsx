@@ -13,7 +13,7 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ResultsPage, useResultsEditRibbon } from '@/components/results/results-chrome';
+import { useResultsEditRibbon } from '@/components/results/results-chrome';
 import { ModuleOverview, type OverviewCard } from '@/components/sis/module-overview';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -81,16 +81,15 @@ export default function ResultsIndex() {
     );
 }
 
+const NO_GROUPS: never[] = [];
+const printBoard = () => window.print();
+
 /**
- * The board inside the «النتائج» shell (owner's request, 2026-12-06): the side bar of «نظام الدرجات» (sections, summary),
- * the rail, and the ribbon tabs (الرئيسية، تحرير، ملف › طباعة البيانات …).
+ * The board's ribbon (owner's request, 2026-12-07): the tabs stay active (الرئيسية، تحرير، ملف › طباعة البيانات …);
+ * no side panel and no rail on the home page — the sections' pages keep them.
  */
 function ResultsBoard({ children }: { children: ReactNode }) {
-    useResultsEditRibbon(null, []);
+    useResultsEditRibbon(null, NO_GROUPS, printBoard);
 
-    return (
-        <ResultsPage title={t().modules.results} current={null}>
-            {children}
-        </ResultsPage>
-    );
+    return <>{children}</>;
 }

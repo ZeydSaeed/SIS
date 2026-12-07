@@ -87,7 +87,8 @@ export type GradingSection =
     | 'reports'
     | 'assignments';
 
-const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIcon; tone: IconTone }> = [
+/** The sections of «نظام الدرجات» in the rail's order (the home board draws them as cards, 2026-12-07). */
+export const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIcon; tone: IconTone }> = [
     { key: 'dashboard', href: '/exams', icon: LayoutDashboard, tone: 'sky' },
     { key: 'schemes', href: '/exams/schemes', icon: ListTree, tone: 'authority' },
     { key: 'gradebook', href: '/exams/gradebook', icon: PenLine, tone: 'ok' },

@@ -2,6 +2,11 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-07 (82 — جلسة 3ff71d2a) — الصفحتان الرئيسيتان لـ«النتائج» و«نظام الدرجات» بطاقات فقط
+
+- `/exams` صارت بتخطيط لوحة «النتائج»: شريط النسب ودليله ثم بطاقة لكل قسم (`ModuleOverview`، `SECTIONS` مُصدَّرة من `grading-chrome`)، والعدد من `gradingShell.counts`. حُذفت لوحة المؤشرات السابقة من الصفحة (الخادم يرسل بياناتها كما هي؛ اختبار اللوحة باقٍ).
+- `/results` و`/exams` بلا الشريط الجانبي ولا القائمة اليسرى؛ التبويبات باقية و«طباعة البيانات» تطبع اللوحة (`useResultsEditRibbon(…, print)`، `useGradingRibbon({print})`). `resultsShell` لم يعد يُرسل للوحة `/results`.
+
 ## 2026-12-07 (81 — جلسة 3ff71d2a) — «دخول الطلاب وعرض النتائج»
 
 - **التسجيل:** `RecordSignInAudit` (مستمع `Login` / `Failed`) يسجّل كل دخول ويب في `security.security_audit_logs` (`auth.web.sign_in`، `remembered` = «تذكّرني»)، وفشل حساب معروف؛ لا يُخزَّن الرقم أو كلمة المرور. لا migration.
