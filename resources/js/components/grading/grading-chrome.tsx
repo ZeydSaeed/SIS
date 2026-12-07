@@ -909,6 +909,7 @@ export function specGroup(spec: FilterSpec, years: YearRow[] = []): PanelGroup {
         tone: look.tone,
         count: spec.values.length,
         onClear: spec.values.length > 0 ? () => spec.onChange([]) : undefined,
+        onSelectAll: spec.options.length > 1 ? () => spec.onChange(spec.options.map((o) => o.value)) : undefined,
         items: spec.options.map((option) => {
             const on = spec.values.includes(option.value);
 
@@ -925,7 +926,18 @@ export function specGroup(spec: FilterSpec, years: YearRow[] = []): PanelGroup {
 }
 
 export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number; heading?: boolean; level?: number; hint?: string };
-export type PanelGroup = { id: string; title: string; icon: LucideIcon; tone: string; items: PanelItem[]; onClear?: () => void; count?: number; single?: boolean };
+export type PanelGroup = {
+    id: string;
+    title: string;
+    icon: LucideIcon;
+    tone: string;
+    items: PanelItem[];
+    onClear?: () => void;
+    /** «تحديد الكل» (owner's request, 2026-12-07): every choice of a several-choice group at once. */
+    onSelectAll?: () => void;
+    count?: number;
+    single?: boolean;
+};
 
 /** A filter's chosen ids: one id, several (array or «1,4»), or none. */
 export function chosenIds(value: unknown): number[] {
@@ -1032,6 +1044,8 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
         const chosen = sel[id];
         const one = single.includes(id);
 
+        const every = options.flatMap((o) => (Array.isArray(o.id) ? o.id : [o.id]));
+
         return {
             id,
             title,
@@ -1039,6 +1053,7 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             tone,
             count: chosen.length,
             onClear: chosen.length === 0 ? undefined : () => go(id, []),
+            onSelectAll: one || every.length < 2 ? undefined : () => go(id, every),
             items: options.map((o) => {
                 // An option may stand for several ids (a period of every scheme that has it).
                 const ids = Array.isArray(o.id) ? o.id : [o.id];
@@ -1122,6 +1137,8 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
 
                 return [{ key: `period-head-${head}`, label: head, heading: true, active: allOn, hint: head, onSelect: () => flip(all, allOn) }, ...rows];
             });
+            const everyPeriod = blocks.flatMap((b) => [...b.titles.values()].flat());
+            base.onSelectAll = everyPeriod.length < 2 ? undefined : () => go('period', everyPeriod);
             out.push(base);
         } else {
             out.push(group('teacher', p.teacher, UserRound, 'steel', (lookups.teachers ?? []).map((x) => ({ id: x.id, name: x.name }))));
@@ -1237,9 +1254,15 @@ export function SystemSidePanel({
                                         {g.count}
                                     </span>
                                 ) : null}
+                                {g.onSelectAll && !g.items.filter((i) => !i.heading).every((i) => i.active) ? (
+                                    // «تحديد الكل»: every choice of the group (then one or several can be taken off again).
+                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onSelectAll} title={p.selectAllHint}>
+                                        {p.selectAll}
+                                    </button>
+                                ) : null}
                                 {g.onClear ? (
-                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onClear}>
-                                        {p.all}
+                                    <button type="button" className="sis-grading-panel__clear" onClick={g.onClear} title={p.clearHint}>
+                                        {p.clearSelection}
                                     </button>
                                 ) : null}
                             </header>

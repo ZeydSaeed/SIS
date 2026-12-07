@@ -510,6 +510,28 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
     }
 
     #[Test]
+    public function the_gradebook_takes_one_several_or_all_subjects(): void
+    {
+        $s = $this->scene();
+        $manager = $this->manager($s['school']);
+        $other = (int) DB::table(SchemaHelper::qualified('curriculum', 'subjects'))->insertGetId([
+            'code' => 'RSG2'.substr(uniqid(), -4), 'name' => 'رسم', 'subject_type' => 1, 'status' => 1, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $get = fn (string $subjects) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])
+            ->get('/exams/gradebook?academic_year_id='.$s['year'].'&section_id='.$s['section'].'&subject_id='.$subjects);
+
+        // One subject: its register (and its entry), as before.
+        $get((string) $s['subject'])->assertOk()->assertInertia(fn ($p) => $p
+            ->where('subject_ids', [$s['subject']])->where('filters.subject_id', $s['subject'])
+            ->whereNot('register', null)->where('registers', []));
+        // Several (or all): each subject's register, read only; no single register, no entry.
+        $get($s['subject'].','.$other)->assertOk()->assertInertia(fn ($p) => $p
+            ->where('subject_ids', [$s['subject'], $other])->where('filters.subject_id', null)
+            ->where('register', null)->has('registers', 2)
+            ->where('registers.0.subject_id', $s['subject'])->where('registers.1.subject_id', $other));
+    }
+
+    #[Test]
     public function the_entry_window_lists_only_the_places_that_hold_students(): void
     {
         $schoolId = $this->createSchool('SCH-RS-M', 'Results sheet marks');

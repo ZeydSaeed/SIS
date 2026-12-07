@@ -32,6 +32,9 @@ final class GradingPageController extends GradingController
         ]);
     }
 
+    /** Several subjects' registers at once: at most this many (the rest by choosing fewer). */
+    private const MAX_REGISTERS = 30;
+
     public function gradebook(Request $request): Response
     {
         $this->assertView($request);
@@ -40,7 +43,10 @@ final class GradingPageController extends GradingController
         // The register is one subject's; the sections (and the other places) may be several.
         $sectionIds = self::idList($request, 'section_id');
         $sectionId = $sectionIds !== null && count($sectionIds) === 1 ? $sectionIds[0] : null;
-        $subjectId = self::optionalInt($request, 'subject_id');
+        // «المادة» one, several or all (owner's request, 2026-12-07): one subject opens its register and its entry;
+        // several are each shown as their own register (read only).
+        $subjectIds = self::idList($request, 'subject_id') ?? [];
+        $subjectId = count($subjectIds) === 1 ? $subjectIds[0] : null;
         $itemId = self::optionalInt($request, 'item_id');
 
         $sheet = null;
@@ -63,12 +69,22 @@ final class GradingPageController extends GradingController
             ? $this->queries->register($this->schoolId(), $yearId, $userId, $place, $subjectId, array_values(array_unique([...$items, ...$periods])), self::optionalInt($request, 'history'))
             : null;
 
+        $registers = [];
+        if (count($subjectIds) > 1) {
+            foreach (array_slice($subjectIds, 0, self::MAX_REGISTERS) as $one) {
+                $registers[] = ['subject_id' => $one, 'register' => $this->queries->register($this->schoolId(), $yearId, $userId, $place, $one,
+                    array_values(array_unique([...$items, ...$periods])), null)];
+            }
+        }
+
         return Inertia::render('exams/gradebook', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'filters' => ['section_id' => $sectionIds, 'subject_id' => $subjectId, 'item_id' => $itemId, 'items' => $items, 'plan_id' => self::idList($request, 'plan_id'), 'period_id' => self::idList($request, 'period_id'), ...self::place($request)],
             'picker' => $this->queries->picker($this->schoolId(), $yearId, $userId, $sectionId, $subjectId),
             'register' => $register,
+            'registers' => $registers,
+            'subject_ids' => $subjectIds,
             // «ترويسة سجل الدرجات»: the school's edited heading for the year (null = the default layout).
             'registerHeading' => app(GradingSettingsStorePort::class)->find($this->schoolId(), $yearId, SaveRegisterHeadingHandler::KEY)['settings'] ?? null,
             'sheet' => $sheet,

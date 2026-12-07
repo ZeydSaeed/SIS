@@ -111,6 +111,10 @@ type Props = {
     /** The register is one subject's; each place, the scheme and its periods one or several (null = all). */
     filters: { section_id: number[] | null; subject_id: number | null; item_id: number | null; items?: number[]; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; plan_id?: number[] | null; period_id?: number[] | null };
     register?: Register | null;
+    /** Several subjects chosen (owner's request, 2026-12-07): each one's register, read only. */
+    registers?: Array<{ subject_id: number; register: Register }>;
+    /** The chosen subjects (one, several or all). */
+    subject_ids?: number[];
     registerHeading?: HeadingTemplate | null;
     picker: Picker;
     sheet: Sheet | null;
@@ -150,7 +154,7 @@ export default function Gradebook(props: Props) {
     );
 }
 
-function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null, registerHeading = null }: Props) {
+function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register = null, registers = [], subject_ids: subjectIds = [], registerHeading = null }: Props) {
     // A sheet (entry of one period) is one section's: only when exactly one section is chosen.
     const oneSection = oneId(filters.section_id);
     const g = t().grading;
@@ -667,8 +671,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             : sheet === null
               ? [
                     {
-                        key: filters.subject_id === null ? 'gb-pick' : register !== null && register.columns.length === 0 ? 'gb-no-periods' : 'gb-preview',
-                        text: filters.subject_id === null ? gb.pickPanel : register !== null && register.columns.length === 0 ? gb.noPeriods : gb.previewHelp,
+                        key: registers.length > 0 ? 'gb-several' : filters.subject_id === null ? 'gb-pick' : register !== null && register.columns.length === 0 ? 'gb-no-periods' : 'gb-preview',
+                        text: registers.length > 0 ? gb.severalSubjects : filters.subject_id === null ? gb.pickPanel : register !== null && register.columns.length === 0 ? gb.noPeriods : gb.previewHelp,
                         tone: 'info',
                     },
                 ]
@@ -699,7 +703,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     // «التصفية»: the place and the subject, then «المخطط» — all of it or chosen parts (a heading brings what is under it).
     // One entered mark of one section opens its sheet for entry; any other choice shows the preview below.
-    const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: filters.subject_id, plan_id: filters.plan_id ?? null, period_id: filters.period_id ?? null };
+    const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: subjectIds.length > 0 ? subjectIds : filters.subject_id, plan_id: filters.plan_id ?? null, period_id: filters.period_id ?? null };
     const chosen = filters.items ?? [];
     const pickItems = (next: number[]) => {
         const one = next.length === 1 ? register?.tree.find((x) => x.id === next[0]) : undefined;
@@ -711,6 +715,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         icon: ListTree,
         tone: 'gold',
         onClear: chosen.length === 0 ? undefined : () => pickItems([]),
+        onSelectAll: register.tree.length < 2 ? undefined : () => pickItems(register.tree.map((x) => x.id)),
         // Laid out as the scheme: each heading a full-width bar, its items under it, their parts indented under those.
         items: register.tree.map((x) => ({
             key: `scheme-${x.id}`,
@@ -722,8 +727,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             onSelect: () => pickItems(chosen.includes(x.id) ? chosen.filter((c) => c !== x.id) : [...chosen, x.id]),
         })),
     }];
-    // The subject is one (the register is one subject's scheme); everything else one or several.
-    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period'], ['subject']), ...schemeGroup];
+    // Every group one, several or all (owner's request, 2026-12-07): several subjects show each one's register (read only).
+    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']), ...schemeGroup];
     // A light tint per block of columns: each heading's columns share one, each column outside a heading has its own.
     const tintOf: Record<number, string> = {};
     if (register !== null) {
@@ -802,6 +807,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
+            {sheet === null && register === null ? registers.map(({ subject_id: id, register: one }) => <SubjectRegister key={id} register={one} />) : null}
             {sheet === null && register !== null && register.columns.length > 0 ? (
                 headShown || headEditing ? (
                     <RegisterHeadingSheet
@@ -943,5 +949,55 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                 />
             ) : null}
         </GradingPage>
+    );
+}
+
+/**
+ * One subject's register when several subjects are chosen (owner's request, 2026-12-07): read only — the student, the
+ * code, the section, each chosen column of the subject's scheme and the decision. Entry opens with one subject.
+ */
+function SubjectRegister({ register }: { register: Register }) {
+    const g = t().grading;
+    const gb = g.gradebook;
+    const format = useGradeFormat();
+    const columns: AttendanceColumn<Register['rows'][number]>[] = [
+        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
+        { id: 'code', header: gb.studentCode, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
+        { id: 'section', header: g.common.section, kind: 'text', cell: (row) => row.section },
+        ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
+            id: `item-${c.id}`,
+            header: c.abbreviation ?? c.title,
+            kind: 'num',
+            cell: (row) => {
+                const value = row.cells[String(c.id)] ?? '';
+
+                return <span className={format.className(value, c.max ?? '100')}>{value === '' ? '—' : value}</span>;
+            },
+            text: (row) => row.cells[String(c.id)] ?? '',
+            sort: (row) => Number(row.cells[String(c.id)] || -1),
+        })),
+        {
+            id: 'decision',
+            header: gb.decision,
+            kind: 'text',
+            cell: (row) => (row.status === 4 ? gb.decisionPending : (g.resultStatus[row.status] ?? '—')),
+        },
+    ];
+    const caption = `${register.heading.subject ?? ''} · ${gb.students}: ${register.rows.length}`;
+
+    return (
+        <>
+            <h2 className="sis-grading-register-subject">{caption}</h2>
+            <AttendanceTable
+            caption={caption}
+            storageKey={`grading-register-subject`}
+            rows={register.rows}
+            rowKey={(row) => row.enrollment_id}
+            columns={columns}
+            emptyText={register.columns.length === 0 ? gb.noPeriods : g.common.noData}
+            columnGroups={Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]))}
+            className="sis-grading-register-table"
+            />
+        </>
     );
 }
