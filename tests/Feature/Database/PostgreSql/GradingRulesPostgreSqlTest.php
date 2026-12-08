@@ -567,12 +567,16 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('filters.class_id', [$p['class']])
             ->where('gradingShell.formatting.settings.rules.0.color', 'red')
             ->has('gradingShell.lookups.classes'));
+        // «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» (2026-12-08): the old address leads there with its filters.
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
             ->get('/exams/transcript?academic_year_id='.$p['year'].'&class_id='.$p['class'])
-            ->assertOk()->assertInertia(fn ($a) => $a->has('students', 2));
+            ->assertRedirect('/exams/results?academic_year_id='.$p['year'].'&class_id='.$p['class'].'&sheet=transcript');
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
-            ->get('/exams/transcript?academic_year_id='.$p['year'].'&branch_id=999999')
-            ->assertOk()->assertInertia(fn ($a) => $a->has('students', 0));
+            ->get('/exams/results?academic_year_id='.$p['year'].'&class_id='.$p['class'].'&sheet=transcript')
+            ->assertOk()->assertInertia(fn ($a) => $a->where('sheet', 'transcript')->has('roster', 2));
+        $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/results?academic_year_id='.$p['year'].'&branch_id=999999&sheet=transcript')
+            ->assertOk()->assertInertia(fn ($a) => $a->has('roster', 0));
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
             ->get('/exams/review?academic_year_id='.$p['year'].'&department_id=999999')->assertOk();
     }

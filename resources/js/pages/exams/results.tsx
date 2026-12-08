@@ -1,10 +1,11 @@
 import { router } from '@inertiajs/react';
-import { ArrowRight, Calculator, CheckCheck, ChevronLeft, ChevronRight, Gavel, LayoutGrid, Printer, Route, ScrollText, Sigma } from 'lucide-react';
+import { ArrowRight, Calculator, CheckCheck, ChevronLeft, ChevronRight, FolderOpen, Gavel, LayoutGrid, Printer, Route, ScrollText, Sigma, Table2 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
+    useAttendanceSearch,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
@@ -65,7 +66,9 @@ type PreviewRow = {
 type TraceNode = { id: number; title: string; kind: number; aggregation: number | null; weight: string | null; max: string; score: string | null; state: string; pass: string | null };
 type Detail = Result & { trace: { nodes: TraceNode[] }; fingerprint: string; run_id: number };
 type Lookups = { sections: Array<{ id: number; name: string; class_name: string }>; subjects: Array<{ id: number; name: string }> };
-type Sheet = 'students' | 'subjects' | 'decisions';
+type Sheet = 'students' | 'subjects' | 'decisions' | 'transcript';
+/** A student of the year («نتائج الطلاب», merged here 2026-12-08). */
+type RosterRow = { enrollment_id: number; name: string; code: string | null; class_name: string; section_name: string };
 type Filters = {
     section_id: number[] | null;
     subject_id: number[] | null;
@@ -94,9 +97,12 @@ type Props = {
     yearCalculation: { status: 'queued' | 'running' | 'done'; sections?: number; done?: number; skipped?: number; written?: number } | null;
     /** A student opened by a double-click: their result shown in this page (`student=` in the address). */
     student: FinalStudentResult | null;
+    /** «نتائج الطلاب»: the year's students (search `q`, the place filters). */
+    roster: RosterRow[];
+    q: string;
 };
 
-const SHEETS: Sheet[] = ['students', 'subjects', 'decisions'];
+const SHEETS: Sheet[] = ['students', 'subjects', 'decisions', 'transcript'];
 /** ناجح green, مكمل amber, راسب rose, غير مكتمل neutral (the shared status palette). */
 const VERDICT_TONE: Record<number, number> = { 1: 1, 2: 3, 3: 2, 4: 0 };
 const FAILED = new Set([2, 5]);
@@ -104,7 +110,10 @@ const FINAL_LIMIT = 600;
 
 const num = (v: string | null) => <span dir="ltr">{v ?? '—'}</span>;
 
-/** «النتائج النهائية ومعالجتها» (DEC-078) — «النتائج والاحتساب» and «القرارات والإضافات» in one page, three sheets. */
+/**
+ * «النتائج النهائية للطلاب» (DEC-078; renamed 2026-12-08) — «النتائج والاحتساب», «القرارات والإضافات» and «نتائج الطلاب»
+ * in one page, four sheets under the table.
+ */
 export default function GradingResults(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },
@@ -163,7 +172,14 @@ const markText = (row: Result | undefined): string => {
     return delta === 0 ? (row.final_score ?? '') : `${row.raw_score ?? '—'} ← ${row.final_score ?? '—'}`;
 };
 
-function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student }: Props) {
+/** «نتائج الطلاب»'s search (name or number, on the server) — only on that sheet; the other sheets keep the table's own. */
+function RosterSearch({ q, onCommit }: { q: string; onCommit: (q: string) => void }) {
+    useAttendanceSearch(q, t().grading.transcript.search, onCommit);
+
+    return null;
+}
+
+function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student, roster, q }: Props) {
     const g = t().grading;
     const r = g.results;
     const f = g.final;
@@ -176,7 +192,9 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     const scoped = oneSection !== null && oneSubject !== null;
     const statuses = chosenIds(filters.status);
     const verdicts = chosenIds(filters.verdict);
-    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, { ...filters, sheet }, next);
+    // «نتائج الطلاب» keeps its search with every filter; the other sheets have none.
+    const keep = sheet === 'transcript' && q !== '' ? { q } : {};
+    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, { ...filters, sheet, ...keep }, next);
     // Another sheet: its own status filter (the subjects' result states ≠ the decisions' states).
     const toSheet = (next: Sheet) => next !== sheet && visitFilters('/exams/results', yearId, { ...filters, status: null, verdict: null }, { sheet: next });
     const [distributing, setDistributing] = useState(false);
@@ -286,6 +304,18 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         return out;
     }, [results]);
 
+    // ── «نتائج الطلاب»: the year's students; a student opens «نتيجة الطالب» (its own page, as before) ──────────────
+    const rosterSelection = useAttendanceSelection(roster, (row) => row.enrollment_id, 'grading-transcript');
+    const rosterColumns: AttendanceColumn<RosterRow>[] = [
+        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
+        { id: 'code', header: g.common.code, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
+        { id: 'class', header: g.common.className, kind: 'text', cell: (row) => row.class_name },
+        { id: 'section', header: g.common.sectionName, kind: 'num', cell: (row) => <span dir="ltr">{row.section_name}</span>, text: (row) => row.section_name },
+    ];
+    const rosterViewer = useRowViewer(rosterColumns, (row) => row.name);
+    // «نتيجة الطالب» takes the list's filters and its «إغلاق» comes back to this sheet with them.
+    const openResultPage = (row: RosterRow) => router.visit(`/exams/transcript/${row.enrollment_id}?academic_year_id=${yearId}${filtersQuery({ q, branch_id: filters.branch_id, department_id: filters.department_id, class_id: filters.class_id, section_id: filters.section_id, plan_id: filters.plan_id })}`);
+
     // ── «القرارات والإضافات» ─────────────────────────────────────────────────────────────────────────────────────
     const adjustments = useAdjustmentsSheet({
         rows: decisions,
@@ -325,6 +355,30 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     };
 
     const edit = useMemo((): PageRibbonGroup[] => {
+        if (sheet === 'transcript') {
+            return [
+                selectionGroup('grading-transcript-selection', rosterSelection.targets, rosterViewer.open, null, {
+                    extra: [
+                        {
+                            id: 'grading-transcript-open',
+                            label: t().studentResult.title,
+                            icon: FolderOpen,
+                            iconTone: 'forest',
+                            disabled: rosterSelection.targets.length !== 1,
+                            onSelect: () => rosterSelection.targets[0] && openResultPage(rosterSelection.targets[0]),
+                        },
+                    ],
+                }),
+                // «كشف الشعبة» (2026-12-07), as it was on «نتائج الطلاب».
+                {
+                    id: 'grading-transcript-views',
+                    label: f.sheets.transcript,
+                    commands: [
+                        { id: 'grading-transcript-sheet', label: t().results.resultsSheet.sheetTitle, icon: Table2, iconTone: 'education', onSelect: () => router.visit(`/exams/transcript/sheet?academic_year_id=${yearId}`) },
+                    ],
+                },
+            ];
+        }
         if (sheet === 'decisions') {
             return adjustments.edit;
         }
@@ -422,7 +476,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
             },
         ];
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sheet, selection.targets, finalSelection.targets, adjustments.edit, filters, results, finalRows, canCalculate, canDecide, yearCalculation, openedId]);
+    }, [sheet, selection.targets, finalSelection.targets, adjustments.edit, filters, results, finalRows, canCalculate, canDecide, yearCalculation, openedId, rosterSelection.targets]);
     const add: PageRibbonCommand[] = [...(canDecide ? [distribute] : []), ...(adjustments.add ? [adjustments.add] : [])];
     const exportUrl = sheet === 'subjects' ? `/exams/results/export?academic_year_id=${yearId}${filtersQuery(filters)}` : null;
     useGradingRibbon('results', { edit, add, exportUrl });
@@ -453,12 +507,14 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     );
 
     const panel = [
-        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet, ...keep }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
         ...(sheet === 'students'
             ? [statusGroup(f.verdict, f.verdicts, [1, 2, 3, 4], verdicts, (v) => go({ verdict: v }))]
             : sheet === 'subjects'
               ? [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v }))]
-              : [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]),
+              : sheet === 'decisions'
+                ? [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]
+                : []),
     ];
 
     // The page's sheet tabs (as in Excel), under the table — the same strip as «سجل الدرجات».
@@ -474,7 +530,20 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     );
 
     let table: ReactNode;
-    if (sheet === 'decisions') {
+    if (sheet === 'transcript') {
+        table = (
+            <AttendanceTable
+                caption={f.sheets.transcript}
+                storageKey="grading-transcript-students"
+                rows={roster}
+                rowKey={(row) => row.enrollment_id}
+                columns={rosterColumns}
+                emptyText={g.common.noData}
+                selection={rosterSelection}
+                onOpen={openResultPage}
+            />
+        );
+    } else if (sheet === 'decisions') {
         table = adjustments.table;
     } else if (sheet === 'subjects') {
         table = (
@@ -503,6 +572,8 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
             {sheetTabs}
             {viewer.element}
             {finalViewer.element}
+            {rosterViewer.element}
+            {sheet === 'transcript' ? <RosterSearch q={q} onCommit={(next) => go({ q: next })} /> : null}
             {adjustments.windows}
 
             {distributing ? (

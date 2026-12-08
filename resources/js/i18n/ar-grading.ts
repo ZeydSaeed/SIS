@@ -10,7 +10,8 @@ export const arGrading = {
         gradebook: 'سجل الدرجات',
         review: 'المراجعة والاعتماد',
         // «النتائج والاحتساب» + «القرارات والإضافات» in one page (owner's request, 2026-12-07 — DEC-078).
-        results: 'النتائج النهائية ومعالجتها',
+        // Renamed «النتائج النهائية للطلاب» and «نتائج الطلاب» merged in (owner's request, 2026-12-08).
+        results: 'النتائج النهائية للطلاب',
         adjustments: 'القرارات والإضافات',
         exemptions: 'الإعفاءات',
         transcript: 'نتائج الطلاب',
@@ -328,7 +329,7 @@ export const arGrading = {
         empty: 'لا توجد كشوف بهذه الحالة.',
     },
     results: {
-        title: 'النتائج النهائية ومعالجتها',
+        title: 'النتائج النهائية للطلاب',
         preview: 'معاينة الاحتساب',
         commit: 'اعتماد الاحتساب',
         commitTitle: 'يُسجّل نتائج المواد من الدرجات المعتمدة فقط؛ لا يتغير شيء إن لم تتغير المدخلات.',
@@ -357,7 +358,7 @@ export const arGrading = {
     // «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078).
     final: {
         sheetTabs: 'أوراق الصفحة',
-        sheets: { students: 'النتائج النهائية', subjects: 'نتائج المواد والاحتساب', decisions: 'القرارات والإضافات' } as Record<string, string>,
+        sheets: { students: 'النتائج النهائية', subjects: 'نتائج المواد والاحتساب', decisions: 'القرارات والإضافات', transcript: 'نتائج الطلاب' } as Record<string, string>,
         code: 'الرقم',
         place: 'الصف والشعبة',
         verdict: 'النتيجة النهائية',

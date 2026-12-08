@@ -23,7 +23,6 @@ import {
     ListTree,
     Printer,
     RefreshCw,
-    ScrollText,
     ShieldMinus,
     Sigma,
     UserCheck,
@@ -98,7 +97,7 @@ export const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIc
     { key: 'results', href: '/exams/results', icon: Sigma, tone: 'education' },
     // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078): no entry of its own.
     { key: 'exemptions', href: '/exams/exemptions', icon: ShieldMinus, tone: 'growth' },
-    { key: 'transcript', href: '/exams/transcript', icon: ScrollText, tone: 'forest' },
+    // «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» now (owner's request, 2026-12-08): no entry of its own.
     { key: 'reports', href: '/exams/reports', icon: FileChartColumn, tone: 'steel' },
     { key: 'assignments', href: '/exams/assignments', icon: UserCheck, tone: 'warning' },
 ];
@@ -1495,7 +1494,7 @@ export function useGradingRibbon(
                         ? [{ id: 'grading-report-export', label: g.common.exportCsv, icon: FileDown, iconTone: 'ok' as const, onSelect: () => window.open(page.exportUrl ?? '', '_blank') }]
                         : []),
                     { id: 'grading-report-reports', label: g.sections.reports, icon: FileChartColumn, iconTone: 'steel', pressed: current === 'reports', onSelect: () => router.visit('/exams/reports') },
-                    { id: 'grading-report-transcript', label: g.sections.transcript, icon: BookOpenCheck, iconTone: 'forest', pressed: current === 'transcript', onSelect: () => router.visit('/exams/transcript') },
+                    { id: 'grading-report-transcript', label: g.sections.transcript, icon: BookOpenCheck, iconTone: 'forest', pressed: current === 'transcript', onSelect: () => router.visit('/exams/results?sheet=transcript') },
                     { id: 'grading-report-results', label: g.common.exportCsv + ' — ' + g.sections.results, icon: FileSpreadsheet, iconTone: 'education', onSelect: () => window.open('/exams/results/export', '_blank') },
                 ],
             },

@@ -118,7 +118,7 @@ final class GradingPageController extends GradingController
     }
 
     /** The sheets of «النتائج النهائية ومعالجتها» (DEC-078), under its table. */
-    private const RESULT_SHEETS = ['students', 'subjects', 'decisions'];
+    private const RESULT_SHEETS = ['students', 'subjects', 'decisions', 'transcript'];
 
     /**
      * «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078): «النتائج والاحتساب» and «القرارات
@@ -163,6 +163,11 @@ final class GradingPageController extends GradingController
             'previewError' => $previewError,
             'detail' => $sheet === 'subjects' && $resultId !== null ? $this->queries->reads()->result($school, $resultId) : null,
             'decisions' => $sheet === 'decisions' ? $this->queries->decisions('adjustments', $school, $yearId, $filters['status'], $place) : [],
+            // «نتائج الطلاب» merged here (owner's request, 2026-12-08): the year's students, searched by name or number.
+            'q' => mb_substr((string) $request->query('q', ''), 0, 100),
+            'roster' => $sheet === 'transcript'
+                ? $this->queries->reads()->students($school, $yearId, mb_substr((string) $request->query('q', ''), 0, 100), 200, self::lists($request, ['section_id', 'plan_id']))
+                : [],
             'lookups' => $this->queries->reads()->lookups($school, $yearId),
             // The students of the proposal form: read when the form opens (a partial reload), not with every page.
             'students' => Inertia::optional(fn (): array => $this->queries->reads()->students($school, $yearId, '', 2000)),
@@ -211,20 +216,21 @@ final class GradingPageController extends GradingController
         }
     }
 
-    public function transcript(Request $request): Response
+    /**
+     * «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» now (owner's request, 2026-12-08): the old address leads
+     * there with its filters; an old link naming a student opens «نتيجة الطالب».
+     */
+    public function transcript(Request $request): RedirectResponse
     {
         $this->assertView($request);
-        $yearId = $this->yearId($request);
         $enrollmentId = self::optionalInt($request, 'enrollment_id');
-        $search = (string) $request->query('q', '');
+        if ($enrollmentId !== null) {
+            return redirect('/exams/transcript/'.$enrollmentId.'?academic_year_id='.$this->yearId($request));
+        }
+        $query = $request->query();
+        unset($query['enrollment_id']);
 
-        return Inertia::render('exams/transcript', [
-            'gradingShell' => $this->shell($request, $yearId),
-            'yearId' => $yearId,
-            'filters' => ['enrollment_id' => $enrollmentId, 'q' => $search, ...self::lists($request, ['section_id', 'plan_id'])],
-            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, $search, 200, self::lists($request, ['section_id', 'plan_id'])),
-            'transcript' => $enrollmentId === null ? null : $this->queries->reads()->transcript($this->schoolId(), $yearId, $enrollmentId),
-        ]);
+        return redirect()->route('exams.results', [...$query, 'sheet' => 'transcript']);
     }
 
     public function decisions(Request $request, string $kind): Response|RedirectResponse
