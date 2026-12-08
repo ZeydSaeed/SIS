@@ -293,7 +293,10 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
 
         // «النتائج النهائية»: a row per student, every subject before → after, the verdict, the subjects not passed, the approver.
         $approverName = (string) $approver->name;
-        $view('&sheet=students')->assertOk()->assertInertia(fn ($x) => $x
+        // The table shows once the place is chosen (2026-12-08): the class and the section here (no branches here).
+        $view('&sheet=students')->assertOk()->assertInertia(fn ($x) => $x->where('final', null)->where('placeMissing', fn ($m) => in_array('section', collect($m)->all(), true)));
+        $at = "&class_id={$p['class']}&section_id={$p['section']}";
+        $view("&sheet=students{$at}")->assertOk()->assertInertia(fn ($x) => $x
             ->where('sheet', 'students')
             ->where('final.students', function ($rows) use ($a, $b, $spec, $approverName): bool {
                 $rows = collect($rows)->keyBy('enrollment_id');
@@ -306,11 +309,11 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
                     && $rows[$b]['verdict'] === 2 && $rows[$b]['failed'][0]['final'] === '40.00'
                     && $rows[$a]['approvers'] === [$approverName];
             }));
-        $view('&sheet=students&verdict=1')->assertOk()->assertInertia(fn ($x) => $x->where('final.students', []));
+        $view("&sheet=students{$at}&verdict=1")->assertOk()->assertInertia(fn ($x) => $x->where('final.students', []));
 
         // Double-click → the student's result in this page, with the verdict, the resit subjects, the approver and the
         // decision's details; «نتيجة الطالب» itself is not changed.
-        $view("&sheet=students&section_id={$p['section']}&student={$a}")->assertOk()->assertInertia(fn ($x) => $x
+        $view("&sheet=students{$at}&student={$a}")->assertOk()->assertInertia(fn ($x) => $x
             ->where('student.result.student.enrollment_id', $a)
             ->where('student.details.verdict', 2)
             ->where('student.details.failed', fn ($f) => collect($f)->pluck('subject_name')->sort()->values()->all() === ['رياضيات', 'عربي'])
@@ -318,7 +321,12 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where("student.details.approvers.{$spec}", [$approverName])
             ->where('student.details.decisions', fn ($d) => count($d) === 1 && $d[0]['subject_id'] === $spec && $d[0]['amount'] === '4.00'
                 && $d[0]['status'] === 2 && $d[0]['applied'] === true && $d[0]['requested_name'] === null && $d[0]['decided_name'] === $approverName)
-            ->where('final.students', fn ($rows) => count($rows) === 2));
+            ->where('final.students', fn ($rows) => count($rows) === 2)
+            // Attendance and guardians beside the marks (2026-12-08): none recorded here; the final view by default.
+            ->where('student.profile.attendance.decided', 0)->where('student.profile.open_alerts', 0)->has('student.profile.guardians', 0)
+            ->where('student.result.views.0.key', 'final'));
+        $view("&sheet=students&student={$a}&period[]=final&period[]=unknown")->assertOk()
+            ->assertInertia(fn ($x) => $x->has('student.result.views', 1)->where('student.result.views.0.key', 'final'));
         $view("&sheet=subjects&student={$a}")->assertOk()->assertInertia(fn ($x) => $x->where('student', null));
     }
 
@@ -567,16 +575,13 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('filters.class_id', [$p['class']])
             ->where('gradingShell.formatting.settings.rules.0.color', 'red')
             ->has('gradingShell.lookups.classes'));
-        // «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» (2026-12-08): the old address leads there with its filters.
+        // «نتائج الطلاب» removed (2026-12-08): the old address leads to «النتائج النهائية للطلاب» with its filters.
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
-            ->get('/exams/transcript?academic_year_id='.$p['year'].'&class_id='.$p['class'])
-            ->assertRedirect('/exams/results?academic_year_id='.$p['year'].'&class_id='.$p['class'].'&sheet=transcript');
+            ->get('/exams/transcript?academic_year_id='.$p['year'].'&class_id='.$p['class'].'&q=x')
+            ->assertRedirect('/exams/results?academic_year_id='.$p['year'].'&class_id='.$p['class']);
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
-            ->get('/exams/results?academic_year_id='.$p['year'].'&class_id='.$p['class'].'&sheet=transcript')
-            ->assertOk()->assertInertia(fn ($a) => $a->where('sheet', 'transcript')->has('roster', 2));
-        $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
-            ->get('/exams/results?academic_year_id='.$p['year'].'&branch_id=999999&sheet=transcript')
-            ->assertOk()->assertInertia(fn ($a) => $a->has('roster', 0));
+            ->get('/exams/results?academic_year_id='.$p['year'].'&sheet=transcript')
+            ->assertOk()->assertInertia(fn ($a) => $a->where('sheet', 'students')->missing('roster'));
         $this->actingAs($m)->withSession(['current_school_id' => $p['school']])
             ->get('/exams/review?academic_year_id='.$p['year'].'&department_id=999999')->assertOk();
     }

@@ -6,6 +6,7 @@ use App\Application\Grading\Commands\SaveRegisterHeadingHandler;
 use App\Application\Grading\Contracts\GradingSettingsStorePort;
 use App\Application\Grading\Contracts\GradingStatusStore;
 use App\Application\Grading\Contracts\SectionEntryReadPort;
+use App\Application\Grading\Queries\GetStudentProfileHandler;
 use App\Application\Grading\Queries\GetStudentResultDetailsHandler;
 use App\Application\Grading\Queries\GetStudentResultHandler;
 use App\Application\Grading\Queries\GetStudentResultQuery;
@@ -19,16 +20,25 @@ use Inertia\Response;
 /** «نظام الدرجات» pages (/exams/*): read only; every page checks grades.view; the data is built in the Application layer. */
 final class GradingPageController extends GradingController
 {
+    /** «نظام الدرجات» home (/exams, 2026-12-07): the section cards only — the counts come from the shell. */
+    public function index(Request $request): Response
+    {
+        $this->assertView($request);
+
+        return Inertia::render('exams/index', ['gradingShell' => $this->shell($request, $this->yearId($request))]);
+    }
+
     public function dashboard(Request $request): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
 
         // «لوحة الدرجات» with the side panel of the other pages (owner's request, 2026-12-05): the counts and the
-        // progress at the chosen places, subjects, schemes, periods, teachers and result states.
+        // progress at the chosen places, subjects, schemes, periods, teachers and result states. Its own page again
+        // at /exams/dashboard, opened from the home's card (owner's request, 2026-12-08).
         $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
 
-        return Inertia::render('exams/index', [
+        return Inertia::render('exams/dashboard', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'filters' => $filters,
@@ -53,6 +63,12 @@ final class GradingPageController extends GradingController
         $subjectIds = self::idList($request, 'subject_id') ?? [];
         $subjectId = count($subjectIds) === 1 ? $subjectIds[0] : null;
         $itemId = self::optionalInt($request, 'item_id');
+        // «أجزاء المخطط» is gone (owner's request, 2026-12-08): one period chosen in «الفترة» for one section and one
+        // subject opens that period's sheet, as choosing it there did.
+        $onePeriod = self::idList($request, 'period_id');
+        if ($itemId === null && $onePeriod !== null && count($onePeriod) === 1 && $sectionId !== null && $subjectId !== null) {
+            $itemId = $onePeriod[0];
+        }
 
         $sheet = null;
         $sheetError = null;
@@ -118,7 +134,7 @@ final class GradingPageController extends GradingController
     }
 
     /** The sheets of «النتائج النهائية ومعالجتها» (DEC-078), under its table. */
-    private const RESULT_SHEETS = ['students', 'subjects', 'decisions', 'transcript'];
+    private const RESULT_SHEETS = ['students', 'subjects', 'decisions'];
 
     /**
      * «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078): «النتائج والاحتساب» and «القرارات
@@ -126,7 +142,7 @@ final class GradingPageController extends GradingController
      * their verdict; the subject results (preview, commit, trace); the decisions (propose, decide). Only the shown
      * sheet's data is read.
      */
-    public function results(Request $request, GradingStatusStore $status, GetStudentResultHandler $studentResult, GetStudentResultDetailsHandler $studentDetails): Response
+    public function results(Request $request, GradingStatusStore $status, GetStudentResultHandler $studentResult, GetStudentResultDetailsHandler $studentDetails, GetStudentProfileHandler $studentProfile): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
@@ -151,24 +167,29 @@ final class GradingPageController extends GradingController
         $resultId = self::optionalInt($request, 'result');
         $place = ['branch_id' => $filters['branch_id'], 'department_id' => $filters['department_id'], 'class_id' => $filters['class_id'],
             'section_id' => $filters['section_id'], 'subject_id' => $filters['subject_id'], 'plan_id' => $filters['plan_id']];
+        $lookups = $this->queries->reads()->lookups($school, $yearId);
+        // «النتائج النهائية» shows its table once the place is chosen (owner's request, 2026-12-08): the branch and the
+        // specialization (where the school has them), the class and the section. Its students are not narrowed by subject.
+        $placeMissing = array_values(array_filter([
+            ($lookups['branches'] ?? []) !== [] && $filters['branch_id'] === null ? 'branch' : null,
+            ($lookups['departments'] ?? []) !== [] && $filters['department_id'] === null ? 'department' : null,
+            $filters['class_id'] === null ? 'class' : null,
+            $filters['section_id'] === null ? 'section' : null,
+        ]));
 
         return Inertia::render('exams/results', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'sheet' => $sheet,
             'filters' => $filters,
-            'final' => $sheet === 'students' ? $this->queries->finalResults($school, $yearId, $filters) : null,
+            'final' => $sheet === 'students' && $placeMissing === [] ? $this->queries->finalResults($school, $yearId, [...$filters, 'subject_id' => null]) : null,
+            'placeMissing' => $sheet === 'students' ? $placeMissing : [],
             'results' => $sheet === 'subjects' ? $this->queries->reads()->results($school, $yearId, $filters) : [],
             'preview' => $preview,
             'previewError' => $previewError,
             'detail' => $sheet === 'subjects' && $resultId !== null ? $this->queries->reads()->result($school, $resultId) : null,
             'decisions' => $sheet === 'decisions' ? $this->queries->decisions('adjustments', $school, $yearId, $filters['status'], $place) : [],
-            // «نتائج الطلاب» merged here (owner's request, 2026-12-08): the year's students, searched by name or number.
-            'q' => mb_substr((string) $request->query('q', ''), 0, 100),
-            'roster' => $sheet === 'transcript'
-                ? $this->queries->reads()->students($school, $yearId, mb_substr((string) $request->query('q', ''), 0, 100), 200, self::lists($request, ['section_id', 'plan_id']))
-                : [],
-            'lookups' => $this->queries->reads()->lookups($school, $yearId),
+            'lookups' => $lookups,
             // The students of the proposal form: read when the form opens (a partial reload), not with every page.
             'students' => Inertia::optional(fn (): array => $this->queries->reads()->students($school, $yearId, '', 2000)),
             'decisionSettings' => $this->queries->decisionSettings($school, $yearId),
@@ -176,20 +197,37 @@ final class GradingPageController extends GradingController
             'yearCalculation' => $status->yearCalculation($school, $yearId),
             // A student opened from «النتائج النهائية» (double-click, owner's request 2026-12-08): their result in this
             // page — the same sheet as «نتيجة الطالب» with the verdict, the resit subjects, the approver and the decisions.
-            'student' => $this->openedStudent($request, $school, $yearId, $sheet, $studentResult, $studentDetails),
+            'student' => $this->openedStudent($request, $school, $yearId, $sheet, $studentResult, $studentDetails, $studentProfile),
         ]);
     }
 
-    /** @return array{result: array<string, mixed>, details: array<string, mixed>}|null */
-    private function openedStudent(Request $request, int $schoolId, int $yearId, string $sheet, GetStudentResultHandler $results, GetStudentResultDetailsHandler $details): ?array
+    /**
+     * The opened student: the result in the chosen views (`period[]=…` — the final result and / or the scheme's
+     * periods, as on «نتيجة الطالب»), its details, and the attendance and guardians (owner's request, 2026-12-08).
+     *
+     * @return array{result: array<string, mixed>, details: array<string, mixed>, profile: array<string, mixed>}|null
+     */
+    private function openedStudent(Request $request, int $schoolId, int $yearId, string $sheet, GetStudentResultHandler $results, GetStudentResultDetailsHandler $details, GetStudentProfileHandler $profile): ?array
     {
         $enrollmentId = self::optionalInt($request, 'student');
         if ($sheet !== 'students' || $enrollmentId === null) {
             return null;
         }
-        $result = $results->handle(new GetStudentResultQuery($schoolId, $yearId, $enrollmentId));
+        $raw = $request->query('period');
+        $periods = array_slice(array_values(array_filter(
+            array_map(static fn (mixed $v): string => is_string($v) ? mb_substr($v, 0, 500) : '', is_array($raw) ? $raw : [$raw]),
+            static fn (string $v): bool => $v !== '',
+        )), 0, 30);
+        $result = $results->handle(new GetStudentResultQuery($schoolId, $yearId, $enrollmentId, $periods));
+        if ($result === null) {
+            return null;
+        }
 
-        return $result === null ? null : ['result' => $result, 'details' => $details->handle($schoolId, $yearId, $result)];
+        return [
+            'result' => $result,
+            'details' => $details->handle($schoolId, $yearId, $result),
+            'profile' => $profile->handle($schoolId, $yearId, $result['student']),
+        ];
     }
 
     /**
@@ -217,8 +255,8 @@ final class GradingPageController extends GradingController
     }
 
     /**
-     * «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» now (owner's request, 2026-12-08): the old address leads
-     * there with its filters; an old link naming a student opens «نتيجة الطالب».
+     * «نتائج الطلاب» is gone (owner's request, 2026-12-08: merged, then its sheet removed): the old address leads to
+     * «النتائج النهائية للطلاب» with its place filters; an old link naming a student opens «نتيجة الطالب».
      */
     public function transcript(Request $request): RedirectResponse
     {
@@ -228,9 +266,9 @@ final class GradingPageController extends GradingController
             return redirect('/exams/transcript/'.$enrollmentId.'?academic_year_id='.$this->yearId($request));
         }
         $query = $request->query();
-        unset($query['enrollment_id']);
+        unset($query['enrollment_id'], $query['q']);
 
-        return redirect()->route('exams.results', [...$query, 'sheet' => 'transcript']);
+        return redirect()->route('exams.results', $query);
     }
 
     public function decisions(Request $request, string $kind): Response|RedirectResponse

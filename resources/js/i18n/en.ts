@@ -39,7 +39,7 @@ export const en: PartialCatalog<ArCatalog> = {
         subjectsDesc: 'Subjects and their types',
         curriculum: 'Curriculum',
         curriculumDesc: 'Programmes and subjects',
-        results: 'Results',
+        results: 'Enter / publish student results',
         resultsDesc: 'Term / annual / official average',
         exams: 'Grading system',
         examsDesc: 'Grading system',
@@ -465,8 +465,8 @@ export const en: PartialCatalog<ArCatalog> = {
     },
     results: {
         board: {
-            entry: 'Mark entry',
-            entrySubtitle: 'Announce the results to students',
+            entry: 'Open / close mark entry',
+            entrySubtitle: 'Publish / close student results',
             links: 'Sign-in links for teachers and students',
             teachers: 'Teachers’ permissions',
             students: 'What the student sees in the result',

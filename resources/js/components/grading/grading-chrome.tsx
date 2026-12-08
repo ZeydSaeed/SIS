@@ -90,14 +90,15 @@ export type GradingSection =
 
 /** The sections of «نظام الدرجات» in the rail's order (the home board draws them as cards, 2026-12-07). */
 export const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIcon; tone: IconTone }> = [
-    { key: 'dashboard', href: '/exams', icon: LayoutDashboard, tone: 'sky' },
+    // «لوحة الدرجات» is its own page again (owner's request, 2026-12-08); /exams is the home's section cards.
+    { key: 'dashboard', href: '/exams/dashboard', icon: LayoutDashboard, tone: 'sky' },
     { key: 'schemes', href: '/exams/schemes', icon: ListTree, tone: 'authority' },
     { key: 'gradebook', href: '/exams/gradebook', icon: PenLine, tone: 'ok' },
     { key: 'review', href: '/exams/review', icon: ClipboardCheck, tone: 'amber' },
     { key: 'results', href: '/exams/results', icon: Sigma, tone: 'education' },
     // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078): no entry of its own.
     { key: 'exemptions', href: '/exams/exemptions', icon: ShieldMinus, tone: 'growth' },
-    // «نتائج الطلاب» is a sheet of «النتائج النهائية للطلاب» now (owner's request, 2026-12-08): no entry of its own.
+    // «نتائج الطلاب» removed (owner's request, 2026-12-08): /exams/transcript leads to «النتائج النهائية للطلاب».
     { key: 'reports', href: '/exams/reports', icon: FileChartColumn, tone: 'steel' },
     { key: 'assignments', href: '/exams/assignments', icon: UserCheck, tone: 'warning' },
 ];
@@ -198,11 +199,14 @@ export function GradingPage({
     children,
     panel = [],
     filterPanel = false,
+    summary = true,
 }: {
     title: string;
     current: GradingSection;
     children: ReactNode;
     panel?: PanelGroup[];
+    /** «ملخص السنة» under the side panel (an opened student result leaves it out, owner's request 2026-12-08). */
+    summary?: boolean;
     /** The page's ribbon filters (`useAttendanceHomeFilters`) as side-panel chips too — the section sheet (2026-12-07). */
     filterPanel?: boolean;
 }) {
@@ -244,7 +248,7 @@ export function GradingPage({
                                 {hideSide ? (
                                     <SideStrip />
                                 ) : (
-                                    <GradingSidePanel groups={[...panel, ...columns.groups]} current={current} />
+                                    <GradingSidePanel groups={[...panel, ...columns.groups]} current={current} summary={summary} />
                                 )}
                             </aside>
                             <div className="sis-att-shell__main">{children}</div>
@@ -983,6 +987,12 @@ export const oneId = (value: unknown): number | null => {
 /** Toggle one id in a chosen list. */
 export const toggleId = (ids: number[], id: number): number[] => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
+/** exams.assessment_plans.status of an active scheme (AssessmentPlanStatus::Active). */
+const ACTIVE_PLAN = 2;
+
+/** «ملخص السنة» under the side panel: off on every page (owner's request, 2026-12-08). */
+const SHOW_YEAR_SUMMARY = false;
+
 export type PanelKey = 'branch' | 'department' | 'class' | 'section' | 'subject' | 'plan' | 'period' | 'teacher';
 
 /**
@@ -1120,13 +1130,14 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             out.push(group('subject', p.subject, BookOpen, 'rose', lookups.subjects.filter((x) => allowed.subject.has(x.id)
                 && (!keys.includes('teacher') || sel.teacher.length === 0 || sel.teacher.some((t) => teaches(t, [x.id]))))));
         } else if (k === 'plan') {
-            const plans = lookups.plans ?? [];
+            // Active schemes only (owner's request, 2026-12-08): a draft or retired scheme is not offered.
+            const plans = (lookups.plans ?? []).filter((x) => x.status === ACTIVE_PLAN);
             const twice = (name: string) => plans.filter((x) => x.name === name).length > 1;
             out.push(group('plan', p.plan, ClipboardList, 'violet', plans.map((x) => ({ id: x.id, name: twice(x.name) ? `${x.name} (v${x.version})` : x.name }))));
         } else if (k === 'period') {
             // Each scheme with its own periods (owner's request, 2026-12-07): the scheme a bar (it picks all its periods),
             // its headings («الفصل الاول» …) under it, their periods under those — only the chosen schemes when one is.
-            const plans = (lookups.plans ?? []).filter((x) => sel.plan.length === 0 || sel.plan.includes(x.id));
+            const plans = (lookups.plans ?? []).filter((x) => x.status === ACTIVE_PLAN && (sel.plan.length === 0 || sel.plan.includes(x.id)));
             const twice = (name: string) => (lookups.plans ?? []).filter((x) => x.name === name).length > 1;
             const periods = (lookups.periods ?? []).filter((x) => allowed.period.has(x.id));
             const base = group('period', p.period, CalendarClock, 'teal', []);
@@ -1211,7 +1222,7 @@ export function choiceGroup(id: string, title: string, icon: LucideIcon, tone: s
     };
 }
 
-function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: GradingSection }) {
+function GradingSidePanel({ groups, current, summary = true }: { groups: PanelGroup[]; current: GradingSection; summary?: boolean }) {
     const shell = useGradingShell();
 
     return (
@@ -1224,7 +1235,8 @@ function GradingSidePanel({ groups, current }: { groups: PanelGroup[]; current: 
                 tone: 'authority',
                 items: SECTIONS.map((s) => ({ key: s.key, label: sectionLabel(s.key), active: s.key === current, onSelect: () => s.key !== current && router.visit(s.href) })),
             }}
-            totals={shell ? { title: t().grading.shell.summary, rows: shellRows(shell.totals) } : null}
+            // «ملخص السنة» removed from every page (owner's request, 2026-12-08); `summary` stays for callers.
+            totals={shell && summary && SHOW_YEAR_SUMMARY ? { title: t().grading.shell.summary, rows: shellRows(shell.totals) } : null}
         />
     );
 }
@@ -1238,10 +1250,13 @@ export function SystemSidePanel({
     groups,
     fallback,
     totals,
+    pinned = false,
 }: {
     groups: PanelGroup[];
     fallback: PanelGroup;
     totals: { title: string; rows: DayTotalRow[] } | null;
+    /** The sections (`fallback`) first even beside filters — not a filter itself (no «إلغاء التصفية», not printed). */
+    pinned?: boolean;
 }) {
     const panels = useShellPanels();
     const p = t().grading.panel;
@@ -1260,7 +1275,7 @@ export function SystemSidePanel({
     const filterGroups = ordered.filter((g) => !g.id.startsWith(COLUMN_GROUP));
     const columnGroups = ordered.filter((g) => g.id.startsWith(COLUMN_GROUP));
     const list: PanelGroup[] =
-        filterGroups.length > 0 ? ordered : [fallback, ...columnGroups];
+        filterGroups.length > 0 ? (pinned ? [fallback, ...ordered] : ordered) : [fallback, ...columnGroups];
 
     return (
         <>
@@ -1373,6 +1388,8 @@ export function useGradingRibbon(
         print?: () => void;
         /** The page registers its own «ملف» commands (e.g. «نتيجة الطالب» prints its sheet). */
         ownFile?: boolean;
+        /** What «طباعة البيانات» prints instead of the tables (an opened student result: the sheet as shown). */
+        printView?: () => void;
     },
 ): void {
     const zoom = useAttendanceZoom();
@@ -1448,7 +1465,7 @@ export function useGradingRibbon(
                 commands: [
                     { id: 'grading-tool-format', label: g.format.title, icon: Palette, iconTone: 'rose', title: g.format.help, onSelect: () => window.dispatchEvent(new Event(FORMAT_EVENT)) },
                     { id: 'grading-tool-refresh', label: g.common.refresh, icon: RefreshCw, iconTone: 'sky', onSelect: () => router.reload() },
-                    { id: 'grading-tool-print', label: g.common.printData, icon: Printer, iconTone: 'steel', onSelect: () => (latest.current.print ?? printGradingData)() },
+                    { id: 'grading-tool-print', label: g.common.printData, icon: Printer, iconTone: 'steel', onSelect: () => (latest.current.printView ?? latest.current.print ?? printGradingData)() },
                     {
                         id: 'grading-tool-help',
                         label: g.common.help,
@@ -1475,7 +1492,7 @@ export function useGradingRibbon(
                       {
                           id: 'grading-file-print',
                           label: g.common.print,
-                          commands: [{ id: 'grading-file-print-data', label: g.common.printData, icon: Printer, iconTone: 'steel', title: g.common.printDataHelp, onSelect: printGradingData }],
+                          commands: [{ id: 'grading-file-print-data', label: g.common.printData, icon: Printer, iconTone: 'steel', title: g.common.printDataHelp, onSelect: () => (latest.current.printView ?? printGradingData)() }],
                       },
                   ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1494,7 +1511,7 @@ export function useGradingRibbon(
                         ? [{ id: 'grading-report-export', label: g.common.exportCsv, icon: FileDown, iconTone: 'ok' as const, onSelect: () => window.open(page.exportUrl ?? '', '_blank') }]
                         : []),
                     { id: 'grading-report-reports', label: g.sections.reports, icon: FileChartColumn, iconTone: 'steel', pressed: current === 'reports', onSelect: () => router.visit('/exams/reports') },
-                    { id: 'grading-report-transcript', label: g.sections.transcript, icon: BookOpenCheck, iconTone: 'forest', pressed: current === 'transcript', onSelect: () => router.visit('/exams/results?sheet=transcript') },
+                    { id: 'grading-report-transcript', label: g.sections.transcript, icon: BookOpenCheck, iconTone: 'forest', pressed: current === 'transcript', onSelect: () => router.visit('/exams/results') },
                     { id: 'grading-report-results', label: g.common.exportCsv + ' — ' + g.sections.results, icon: FileSpreadsheet, iconTone: 'education', onSelect: () => window.open('/exams/results/export', '_blank') },
                 ],
             },

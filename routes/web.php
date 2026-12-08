@@ -481,7 +481,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // «نظام الدرجات» (ADR-026, DEC-067): grades, assessment periods, schemes, gradebook, approval and results — no
     // examination management. Every page checks grades.view; every write is a FormRequest + an idempotent command.
     Route::prefix('exams')->name('exams.')->middleware('require.school.context')->group(function (): void {
-        Route::get('/', [\App\Http\Controllers\Grading\GradingPageController::class, 'dashboard'])->name('index');
+        Route::get('/', [\App\Http\Controllers\Grading\GradingPageController::class, 'index'])->name('index');
+        // «لوحة الدرجات» (owner's request, 2026-12-08): its own page again, opened from the home's card.
+        Route::get('/dashboard', [\App\Http\Controllers\Grading\GradingPageController::class, 'dashboard'])->name('dashboard');
         Route::get('/gradebook', [\App\Http\Controllers\Grading\GradingPageController::class, 'gradebook'])->name('gradebook');
         Route::get('/gradebook/export', [\App\Http\Controllers\Grading\GradingActionController::class, 'exportGradebook'])->name('gradebook.export');
         Route::post('/gradebook/save', [\App\Http\Controllers\Grading\GradingActionController::class, 'saveMarks'])->middleware('throttle:120,1')->name('gradebook.save');

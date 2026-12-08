@@ -1,11 +1,10 @@
 import { router } from '@inertiajs/react';
-import { ArrowRight, Calculator, CheckCheck, ChevronLeft, ChevronRight, FolderOpen, Gavel, LayoutGrid, Printer, Route, ScrollText, Sigma, Table2 } from 'lucide-react';
+import { ArrowRight, BookOpen, CalendarClock, IdCard, Calculator, CheckCheck, ChevronLeft, ChevronRight, Columns3, Gavel, LayoutGrid, LayoutList, Printer, Route, ScrollText, Sigma, Table2 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
     AttendanceTable,
     selectionGroup,
     useAttendanceHomeFilters,
-    useAttendanceSearch,
     useAttendanceSelection,
     useRowViewer,
     useYearFilterSpec,
@@ -14,9 +13,10 @@ import {
 } from '@/components/attendance/attendance-chrome';
 import { useAdjustmentsSheet, type Adjustment, type DecisionStudent } from '@/components/grading/adjustments-sheet';
 import { DecisionDistributionWindow, type DecisionPreview, type DecisionSettings } from '@/components/grading/decision-distribution-window';
-import { FinalStudentSheet, printStudentSheet, type FinalStudentResult } from '@/components/grading/final-student-sheet';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters } from '@/components/grading/grading-chrome';
+import { FINAL_VIEW, FinalStudentSheet, printStudentSheet, RESULT_COLUMNS, RESULT_HEAD, RESULT_PARTS, type FinalStudentResult, type ResultPart } from '@/components/grading/final-student-sheet';
+import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters, type PanelGroup } from '@/components/grading/grading-chrome';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import { resolveUiMessage } from '@/lib/resolve-ui-message';
@@ -66,9 +66,7 @@ type PreviewRow = {
 type TraceNode = { id: number; title: string; kind: number; aggregation: number | null; weight: string | null; max: string; score: string | null; state: string; pass: string | null };
 type Detail = Result & { trace: { nodes: TraceNode[] }; fingerprint: string; run_id: number };
 type Lookups = { sections: Array<{ id: number; name: string; class_name: string }>; subjects: Array<{ id: number; name: string }> };
-type Sheet = 'students' | 'subjects' | 'decisions' | 'transcript';
-/** A student of the year («نتائج الطلاب», merged here 2026-12-08). */
-type RosterRow = { enrollment_id: number; name: string; code: string | null; class_name: string; section_name: string };
+type Sheet = 'students' | 'subjects' | 'decisions';
 type Filters = {
     section_id: number[] | null;
     subject_id: number[] | null;
@@ -97,23 +95,31 @@ type Props = {
     yearCalculation: { status: 'queued' | 'running' | 'done'; sections?: number; done?: number; skipped?: number; written?: number } | null;
     /** A student opened by a double-click: their result shown in this page (`student=` in the address). */
     student: FinalStudentResult | null;
-    /** «نتائج الطلاب»: the year's students (search `q`, the place filters). */
-    roster: RosterRow[];
-    q: string;
+    /** «النتائج النهائية»: the places still to choose before its table shows (branch, department, class, section). */
+    placeMissing: string[];
 };
 
-const SHEETS: Sheet[] = ['students', 'subjects', 'decisions', 'transcript'];
+const SHEETS: Sheet[] = ['students', 'subjects', 'decisions'];
 /** ناجح green, مكمل amber, راسب rose, غير مكتمل neutral (the shared status palette). */
 const VERDICT_TONE: Record<number, number> = { 1: 1, 2: 3, 3: 2, 4: 0 };
-const FAILED = new Set([2, 5]);
 const FINAL_LIMIT = 600;
 
 const num = (v: string | null) => <span dir="ltr">{v ?? '—'}</span>;
 
-/**
- * «النتائج النهائية للطلاب» (DEC-078; renamed 2026-12-08) — «النتائج والاحتساب», «القرارات والإضافات» and «نتائج الطلاب»
- * in one page, four sheets under the table.
- */
+/** The parts of an opened result hidden by the user — kept in the browser, so another student or period keeps them. */
+const HIDDEN_KEY = 'grading-final-student.hidden';
+const ALL_PARTS: readonly string[] = [...RESULT_HEAD, ...RESULT_PARTS, ...RESULT_COLUMNS];
+function readHiddenParts(): ResultPart[] {
+    try {
+        const value = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? '[]') as unknown;
+
+        return Array.isArray(value) ? (value.filter((x) => typeof x === 'string' && ALL_PARTS.includes(x)) as ResultPart[]) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** «النتائج النهائية للطلاب» (DEC-078; renamed 2026-12-08) — «النتائج والاحتساب» and «القرارات والإضافات» in one page. */
 export default function GradingResults(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },
@@ -137,13 +143,8 @@ function SubjectMark({ row }: { row: Result | undefined }) {
         return <span>{g.resultStatus[row.status]}</span>;
     }
     const delta = row.adjustment_total === null ? 0 : Number(row.adjustment_total);
-    const after = FAILED.has(row.status) ? (
-        <span dir="ltr" className="sis-decision-delta is-down">
-            {row.final_score ?? '—'}
-        </span>
-    ) : (
-        <FormattedMark value={row.final_score} max={row.max_score} />
-    );
+    // Every mark in its cell's colour (owner's request, 2026-12-08): a failed one takes the formatting's own colour.
+    const after = <FormattedMark value={row.final_score} max={row.max_score} />;
 
     return delta === 0 ? (
         after
@@ -172,14 +173,10 @@ const markText = (row: Result | undefined): string => {
     return delta === 0 ? (row.final_score ?? '') : `${row.raw_score ?? '—'} ← ${row.final_score ?? '—'}`;
 };
 
-/** «نتائج الطلاب»'s search (name or number, on the server) — only on that sheet; the other sheets keep the table's own. */
-function RosterSearch({ q, onCommit }: { q: string; onCommit: (q: string) => void }) {
-    useAttendanceSearch(q, t().grading.transcript.search, onCommit);
-
-    return null;
-}
-
-function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student, roster, q }: Props) {
+function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student, placeMissing }: Props) {
+    // Opens on its last settings (owner's request, 2026-12-08): the sheet, the places, the verdicts, the periods; not
+    // an opened student, a preview, a trace or a window.
+    useRememberedSettings('results', '/exams/results', ['student', 'preview', 'result', 'new', 'dp_section', 'dp_budget', 'dp_priorities']);
     const g = t().grading;
     const r = g.results;
     const f = g.final;
@@ -192,9 +189,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     const scoped = oneSection !== null && oneSubject !== null;
     const statuses = chosenIds(filters.status);
     const verdicts = chosenIds(filters.verdict);
-    // «نتائج الطلاب» keeps its search with every filter; the other sheets have none.
-    const keep = sheet === 'transcript' && q !== '' ? { q } : {};
-    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, { ...filters, sheet, ...keep }, next);
+    const go = (next: Record<string, unknown>) => visitFilters('/exams/results', yearId, { ...filters, sheet }, next);
     // Another sheet: its own status filter (the subjects' result states ≠ the decisions' states).
     const toSheet = (next: Sheet) => next !== sheet && visitFilters('/exams/results', yearId, { ...filters, status: null, verdict: null }, { sheet: next });
     const [distributing, setDistributing] = useState(false);
@@ -304,18 +299,6 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         return out;
     }, [results]);
 
-    // ── «نتائج الطلاب»: the year's students; a student opens «نتيجة الطالب» (its own page, as before) ──────────────
-    const rosterSelection = useAttendanceSelection(roster, (row) => row.enrollment_id, 'grading-transcript');
-    const rosterColumns: AttendanceColumn<RosterRow>[] = [
-        { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
-        { id: 'code', header: g.common.code, kind: 'num', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
-        { id: 'class', header: g.common.className, kind: 'text', cell: (row) => row.class_name },
-        { id: 'section', header: g.common.sectionName, kind: 'num', cell: (row) => <span dir="ltr">{row.section_name}</span>, text: (row) => row.section_name },
-    ];
-    const rosterViewer = useRowViewer(rosterColumns, (row) => row.name);
-    // «نتيجة الطالب» takes the list's filters and its «إغلاق» comes back to this sheet with them.
-    const openResultPage = (row: RosterRow) => router.visit(`/exams/transcript/${row.enrollment_id}?academic_year_id=${yearId}${filtersQuery({ q, branch_id: filters.branch_id, department_id: filters.department_id, class_id: filters.class_id, section_id: filters.section_id, plan_id: filters.plan_id })}`);
-
     // ── «القرارات والإضافات» ─────────────────────────────────────────────────────────────────────────────────────
     const adjustments = useAdjustmentsSheet({
         rows: decisions,
@@ -355,30 +338,6 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     };
 
     const edit = useMemo((): PageRibbonGroup[] => {
-        if (sheet === 'transcript') {
-            return [
-                selectionGroup('grading-transcript-selection', rosterSelection.targets, rosterViewer.open, null, {
-                    extra: [
-                        {
-                            id: 'grading-transcript-open',
-                            label: t().studentResult.title,
-                            icon: FolderOpen,
-                            iconTone: 'forest',
-                            disabled: rosterSelection.targets.length !== 1,
-                            onSelect: () => rosterSelection.targets[0] && openResultPage(rosterSelection.targets[0]),
-                        },
-                    ],
-                }),
-                // «كشف الشعبة» (2026-12-07), as it was on «نتائج الطلاب».
-                {
-                    id: 'grading-transcript-views',
-                    label: f.sheets.transcript,
-                    commands: [
-                        { id: 'grading-transcript-sheet', label: t().results.resultsSheet.sheetTitle, icon: Table2, iconTone: 'education', onSelect: () => router.visit(`/exams/transcript/sheet?academic_year_id=${yearId}`) },
-                    ],
-                },
-            ];
-        }
         if (sheet === 'decisions') {
             return adjustments.edit;
         }
@@ -436,7 +395,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                         { id: 'grading-final-student-back', label: sg.back, icon: ArrowRight, iconTone: 'sky', onSelect: () => openStudent(null) },
                         { id: 'grading-final-student-previous', label: sg.previous, icon: ChevronRight, iconTone: 'steel', disabled: openedAt <= 0, onSelect: () => openStudent(finalRows[openedAt - 1].enrollment_id) },
                         { id: 'grading-final-student-next', label: sg.next, icon: ChevronLeft, iconTone: 'steel', disabled: openedAt < 0 || openedAt >= finalRows.length - 1, onSelect: () => openStudent(finalRows[openedAt + 1].enrollment_id) },
-                        { id: 'grading-final-student-print', label: sg.print, icon: Printer, iconTone: 'steel', onSelect: () => printStudentSheet(studentSheetRef.current, `${t().studentResult.title} — ${student.result.student.full_name}`) },
+                        { id: 'grading-final-student-print', label: sg.print, icon: Printer, iconTone: 'steel', onSelect: () => printStudentSheet(studentSheetRef.current, `${t().studentResult.title} — ${student.result.student.full_name}`, student.result.views.length > 1) },
                     ],
                 },
                 { id: 'grading-final-actions', label: g.common.actions, commands: [distribute, calculateAll] },
@@ -457,7 +416,16 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                     },
                 ],
             }),
-            { id: 'grading-final-actions', label: g.common.actions, commands: [distribute, calculateAll] },
+            {
+                id: 'grading-final-actions',
+                label: g.common.actions,
+                commands: [
+                    distribute,
+                    calculateAll,
+                    // «كشف الشعبة» (entry included): its only way in was «نتائج الطلاب», removed 2026-12-08.
+                    { id: 'grading-final-section-sheet', label: t().results.resultsSheet.sheetTitle, icon: Table2, iconTone: 'education', onSelect: () => router.visit(`/exams/transcript/sheet?academic_year_id=${yearId}`) },
+                ],
+            },
             {
                 id: 'grading-final-verdicts',
                 label: f.verdict,
@@ -476,10 +444,12 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
             },
         ];
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sheet, selection.targets, finalSelection.targets, adjustments.edit, filters, results, finalRows, canCalculate, canDecide, yearCalculation, openedId, rosterSelection.targets]);
+    }, [sheet, selection.targets, finalSelection.targets, adjustments.edit, filters, results, finalRows, canCalculate, canDecide, yearCalculation, openedId]);
     const add: PageRibbonCommand[] = [...(canDecide ? [distribute] : []), ...(adjustments.add ? [adjustments.add] : [])];
     const exportUrl = sheet === 'subjects' ? `/exams/results/export?academic_year_id=${yearId}${filtersQuery(filters)}` : null;
-    useGradingRibbon('results', { edit, add, exportUrl });
+    // An opened result prints as shown (its parts, periods, subjects and columns); otherwise the tables' data.
+    const printView = student === null ? undefined : () => printStudentSheet(studentSheetRef.current, `${t().studentResult.title} — ${student.result.student.full_name}`, student.result.views.length > 1);
+    useGradingRibbon('results', { edit, add, exportUrl, printView });
     const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/results', { academic_year_id: year, sheet }));
     // The place, subject and scheme are chosen in the side panel («التصفية»), several at a time.
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
@@ -506,15 +476,94 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         r.title,
     );
 
-    const panel = [
-        ...usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet, ...keep }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+    const placeGroups = usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet }, ['branch', 'department', 'class', 'section', 'subject', 'plan']);
+
+    // ── An opened result's side panel (owner's request, 2026-12-08): the year and the subject stay; «المخطط الدراسي»
+    // lists the student's scheme periods (several at once, as on «نتيجة الطالب»); «إظهار المعلومات» and «أعمدة الجدول»
+    // show or hide each part; no places, no verdict, no year summary, no sheet tabs.
+    const [hiddenParts, setHiddenParts] = useState<ResultPart[]>(() => (typeof window === 'undefined' ? [] : readHiddenParts()));
+    const saveHidden = (next: ResultPart[]) => {
+        setHiddenParts(next);
+        window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+    };
+    const partsGroup = (id: string, title: string, icon: PanelGroup['icon'], tone: string, parts: readonly ResultPart[]): PanelGroup => ({
+        id,
+        title,
+        icon,
+        tone,
+        onSelectAll: () => saveHidden(hiddenParts.filter((x) => !parts.includes(x))),
+        onClear: () => saveHidden([...hiddenParts.filter((x) => !parts.includes(x)), ...parts]),
+        items: parts.map((part) => ({
+            key: part,
+            label: f.student.parts[part],
+            active: !hiddenParts.includes(part),
+            onSelect: () => saveHidden(hiddenParts.includes(part) ? hiddenParts.filter((x) => x !== part) : [...hiddenParts, part]),
+        })),
+    });
+    const chosenViews = student?.result.views.map((v) => v.key) ?? [];
+    const choosePeriods = (keys: string[]) => {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('period');
+        url.searchParams.delete('period[]');
+        keys.forEach((k) => url.searchParams.append('period[]', k));
+        router.visit(url.pathname + url.search, { preserveScroll: true, preserveState: true });
+    };
+    const togglePeriod = (key: string) => {
+        const next = chosenViews.includes(key) ? chosenViews.filter((k) => k !== key) : [...chosenViews, key];
+        choosePeriods(next.length === 0 ? [FINAL_VIEW] : next);
+    };
+    // «إظهار المواد» (owner's request, 2026-12-08): every subject shown unless hidden here.
+    const [hiddenSubjects, setHiddenSubjects] = useState<number[]>([]);
+    const planNames = student === null ? [] : [...new Set(student.result.subjects.map((s) => s.plan_name).filter((x): x is string => x !== null && x !== ''))];
+    const allPeriods = student === null ? [] : [FINAL_VIEW, ...student.result.periods.map((p) => p.key)];
+    const studentPanel: PanelGroup[] =
+        student === null
+            ? []
+            : [
+                  {
+                      id: 'plan',
+                      title: f.student.periods,
+                      icon: CalendarClock,
+                      tone: 'teal',
+                      count: chosenViews.length,
+                      onSelectAll: () => choosePeriods([FINAL_VIEW, ...student.result.periods.map((p) => p.key)]),
+                      onClear: () => choosePeriods([FINAL_VIEW]),
+                      items: [
+                          // The scheme itself: choosing it shows all its periods (as «المخطط» › «الفترة» on «سجل الدرجات»).
+                          ...planNames.map((name) => ({ key: `plan-${name}`, label: name, heading: true, active: allPeriods.every((k) => chosenViews.includes(k)), onSelect: () => choosePeriods(allPeriods) })),
+                          { key: 'period-final', label: t().studentResult.final, active: chosenViews.includes(FINAL_VIEW), onSelect: () => togglePeriod(FINAL_VIEW) },
+                          ...student.result.periods.map((p) => ({ key: `period-${p.key}`, label: p.label, level: p.level, hint: p.path, active: chosenViews.includes(p.key), onSelect: () => togglePeriod(p.key) })),
+                      ],
+                  },
+                  {
+                      id: 'result-subjects',
+                      title: f.student.subjects,
+                      icon: BookOpen,
+                      tone: 'forest',
+                      count: student.result.subjects.length - hiddenSubjects.length,
+                      onSelectAll: () => setHiddenSubjects([]),
+                      onClear: () => setHiddenSubjects(student.result.subjects.map((s) => s.subject_id)),
+                      items: student.result.subjects.map((s) => ({
+                          key: `subject-${s.subject_id}`,
+                          label: s.subject_name,
+                          active: !hiddenSubjects.includes(s.subject_id),
+                          onSelect: () => setHiddenSubjects(hiddenSubjects.includes(s.subject_id) ? hiddenSubjects.filter((x) => x !== s.subject_id) : [...hiddenSubjects, s.subject_id]),
+                      })),
+                  },
+                  partsGroup('result-head', f.student.head, IdCard, 'education', RESULT_HEAD),
+                  partsGroup('result-info', f.student.info, LayoutList, 'violet', RESULT_PARTS),
+                  partsGroup('result-columns', f.student.columns, Columns3, 'sky', RESULT_COLUMNS),
+              ];
+    // An opened result keeps only the year; «النتائج النهائية» has no «المادة» (owner's request, 2026-12-08).
+    const hiddenPlaces = ['branch', 'department', 'class', 'section', 'subject', 'plan'];
+
+    const panel = student !== null ? [...placeGroups.filter((group) => !hiddenPlaces.includes(group.id)), ...studentPanel] : [
+        ...(sheet === 'students' ? placeGroups.filter((group) => group.id !== 'subject') : placeGroups),
         ...(sheet === 'students'
             ? [statusGroup(f.verdict, f.verdicts, [1, 2, 3, 4], verdicts, (v) => go({ verdict: v }))]
             : sheet === 'subjects'
               ? [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v }))]
-              : sheet === 'decisions'
-                ? [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]
-                : []),
+              : [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]),
     ];
 
     // The page's sheet tabs (as in Excel), under the table — the same strip as «سجل الدرجات».
@@ -530,27 +579,14 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     );
 
     let table: ReactNode;
-    if (sheet === 'transcript') {
-        table = (
-            <AttendanceTable
-                caption={f.sheets.transcript}
-                storageKey="grading-transcript-students"
-                rows={roster}
-                rowKey={(row) => row.enrollment_id}
-                columns={rosterColumns}
-                emptyText={g.common.noData}
-                selection={rosterSelection}
-                onOpen={openResultPage}
-            />
-        );
-    } else if (sheet === 'decisions') {
+    if (sheet === 'decisions') {
         table = adjustments.table;
     } else if (sheet === 'subjects') {
         table = (
             <AttendanceTable caption={f.sheets.subjects} storageKey="grading-results" rows={results} rowKey={(row) => row.id} columns={columns} emptyText={r.empty} selection={selection} onOpen={(row) => go({ result: row.id })} />
         );
     } else if (student !== null) {
-        table = <FinalStudentSheet ref={studentSheetRef} data={student} />;
+        table = <FinalStudentSheet ref={studentSheetRef} data={student} hidden={hiddenParts} hiddenSubjects={hiddenSubjects} />;
     } else {
         table = (
             <AttendanceTable
@@ -559,7 +595,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                 rows={finalRows}
                 rowKey={(row) => row.enrollment_id}
                 columns={finalColumns}
-                emptyText={f.empty}
+                emptyText={placeMissing.length > 0 ? f.placeFirst : f.empty}
                 selection={finalSelection}
                 onOpen={(row) => openStudent(row.enrollment_id)}
             />
@@ -567,13 +603,13 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     }
 
     return (
-        <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel}>
+        <GradingPage title={yearCalculation?.status === 'done' ? `${r.title} — ${yearText(r.yearDone)}` : r.title} current="results" panel={panel} summary={false}>
+            {/* Marks this page for its own side-panel look (app.css: the card titles shown whole). */}
+            <span className="sis-final-results" hidden />
             {table}
-            {sheetTabs}
+            {student === null ? sheetTabs : null}
             {viewer.element}
             {finalViewer.element}
-            {rosterViewer.element}
-            {sheet === 'transcript' ? <RosterSearch q={q} onCommit={(next) => go({ q: next })} /> : null}
             {adjustments.windows}
 
             {distributing ? (

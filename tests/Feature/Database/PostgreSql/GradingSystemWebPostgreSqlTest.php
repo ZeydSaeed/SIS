@@ -446,10 +446,10 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->actingAs($resultsManager)->withSession(['current_school_id' => $s['school']])->from('/exams/results')
             ->post('/exams/results/commit', ['academic_year_id' => $s['year'], 'section_id' => $s['section'], 'subject_id' => $s['subject']], ['X-Idempotency-Key' => 'dash-commit'])
             ->assertSessionHas('success');
-        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams?academic_year_id='.$s['year'].$q);
+        $get = fn (string $q) => $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/dashboard?academic_year_id='.$s['year'].$q);
 
         // The whole year: one approved sheet, two passed and one failed, the subject's progress row.
-        $get('')->assertOk()->assertInertia(fn (Assert $a) => $a->component('exams/index')
+        $get('')->assertOk()->assertInertia(fn (Assert $a) => $a->component('exams/dashboard')
             ->where('dashboard.sheets.approved', 1)->where('dashboard.results.passed', 2)->where('dashboard.results.failed', 1)
             ->where('dashboard.students', 3)->where('dashboard.marks', 6)
             ->has('reports.progress', 1)->where('reports.progress.0.approved', 1)->missing('reports.subjects'));

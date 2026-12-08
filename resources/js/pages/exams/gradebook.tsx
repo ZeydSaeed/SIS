@@ -10,7 +10,6 @@ import {
     Eye,
     EyeOff,
     History,
-    ListTree,
     Lock,
     LockOpen,
     MoveHorizontal,
@@ -38,6 +37,7 @@ import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingAbility
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import { resolveUiMessage } from '@/lib/resolve-ui-message';
@@ -69,7 +69,7 @@ type Picker = {
 type Register = {
     tree: Array<{ id: number; parent_id: number | null; depth: number; title: string; abbreviation: string | null; kind: number; heading: boolean; max: string | null }>;
     columns: Array<{ id: number; title: string; abbreviation: string | null; kind: number; max: string | null; leaf: boolean; period_id: number | null; group: string | null }>;
-    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; section_letter: string; cells: Record<string, string>; status: number; final: string | null }>;
+    rows: Array<{ enrollment_id: number; name: string; code: string | null; section_id: number; section: string; section_letter: string; cells: Record<string, string>; status: number; final: string | null; adjustment?: string | null; exemption?: { method: number; score: string | null } | null }>;
     decimals: number;
     heading: {
         school: string | null;
@@ -155,6 +155,8 @@ export default function Gradebook(props: Props) {
 }
 
 function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowErrors, register: oneRegister = null, registers = [], subject_ids: subjectIds = [], registerHeading = null }: Props) {
+    // Opens on its last settings (owner's request, 2026-12-08); a student's history window is not kept.
+    useRememberedSettings('gradebook', '/exams/gradebook', ['history', 'history_subject', 'new']);
     // Several subjects = a workbook (owner's request, 2026-12-07): one sheet per subject, chosen from the tabs under the
     // table as in Excel. The chosen sheet IS the register — the same table, colours, heading, entry and history.
     const [sheetTab, setSheetTab] = useState(0);
@@ -502,13 +504,13 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     };
     // A preview column's title for the ribbon (the student, an item's abbreviation …).
     const previewColumnTitle = (id: string): string =>
-        ({ name: g.common.student, code: gb.studentCode, section: g.common.section, decision: gb.decision })[id] ??
+        ({ name: g.common.student, code: gb.studentCode, section: g.common.section, adjustment: gb.adjustmentMarks, exemption: gb.exemption, after: gb.afterDecision, decision: gb.decision } as Record<string, string>)[id] ??
         (() => {
             const c = register?.columns.find((x) => `item-${x.id}` === id);
 
             return c ? (c.abbreviation ?? c.title) : id;
         })();
-    const previewColumnIds = register === null ? null : ['name', 'code', 'section', ...register.columns.map((c) => `item-${c.id}`), 'decision'];
+    const previewColumnIds = register === null ? null : ['name', 'code', 'section', ...register.columns.map((c) => `item-${c.id}`), 'adjustment', 'exemption', 'after', 'decision'];
     const canConfigure = useGradingAbility('configure');
     // «تاريخ الدرجة»: every stored mark of the chosen student in this subject (who entered or changed it, and when).
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -711,34 +713,13 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         { id: 'note', header: gb.historyNote, kind: 'text', cell: (e) => e.note ?? '—' },
     ];
 
-    // «التصفية»: the place and the subject, then «المخطط» — all of it or chosen parts (a heading brings what is under it).
-    // One entered mark of one section opens its sheet for entry; any other choice shows the preview below.
+    // «التصفية»: the place and the subject, then «المخطط» and «الفترة» — one period of one section opens its sheet for
+    // entry (on the server); any other choice shows the preview below.
     const placeValues = { academic_year_id: yearId, branch_id: filters.branch_id ?? null, department_id: filters.department_id ?? null, class_id: filters.class_id ?? null, section_id: filters.section_id, subject_id: subjectIds.length > 0 ? subjectIds : filters.subject_id, plan_id: filters.plan_id ?? null, period_id: filters.period_id ?? null };
-    const chosen = filters.items ?? [];
-    const pickItems = (next: number[]) => {
-        const one = next.length === 1 ? register?.tree.find((x) => x.id === next[0]) : undefined;
-        visitFilters('/exams/gradebook', yearId, placeValues, { items: next.length === 0 ? null : next.join(','), item_id: one !== undefined && one.kind === 2 && oneSection !== null ? one.id : null });
-    };
-    const schemeGroup: PanelGroup[] = register === null || register.tree.length === 0 ? [] : [{
-        id: 'scheme',
-        title: gb.schemeParts,
-        icon: ListTree,
-        tone: 'gold',
-        onClear: chosen.length === 0 ? undefined : () => pickItems([]),
-        onSelectAll: register.tree.length < 2 ? undefined : () => pickItems(register.tree.map((x) => x.id)),
-        // Laid out as the scheme: each heading a full-width bar, its items under it, their parts indented under those.
-        items: register.tree.map((x) => ({
-            key: `scheme-${x.id}`,
-            label: x.heading ? x.title : (x.abbreviation ?? x.title),
-            hint: x.abbreviation ? `${x.abbreviation} — ${x.title}` : x.title,
-            heading: x.heading,
-            level: x.heading ? 0 : Math.max(0, x.depth - (register.tree.find((p0) => p0.id === x.parent_id)?.heading ? 1 : 0)),
-            active: chosen.includes(x.id),
-            onSelect: () => pickItems(chosen.includes(x.id) ? chosen.filter((c) => c !== x.id) : [...chosen, x.id]),
-        })),
-    }];
     // Every group one, several or all (owner's request, 2026-12-07): several subjects show each one's register (read only).
-    const panel = [...usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']), ...schemeGroup];
+    // «أجزاء المخطط» left out of the panel (owner's request, 2026-12-08): «الفترة» chooses the parts (one period of one
+    // section and subject opens its sheet, on the server); a link that still names parts (`items`) keeps working.
+    const panel = usePlaceFilters('/exams/gradebook', placeValues, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']);
     // A light tint per block of columns: each heading's columns share one, each column outside a heading has its own.
     const tintOf: Record<number, string> = {};
     if (register !== null) {
@@ -795,6 +776,34 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             text: (row) => row.cells[String(c.id)] ?? '',
             sort: (row) => Number(row.cells[String(c.id)] || -1),
         })),
+        // «سجل الدرجات» from start to end (owner's request, 2026-12-08): the approved decision marks and exemption, as
+        // soon as they are approved, and the mark after them — beside the marks entered, which never change.
+        {
+            id: 'adjustment',
+            header: gb.adjustmentMarks,
+            kind: 'num',
+            className: 'sis-grading-tint sis-grading-tint--decision sis-grading-block-start',
+            cell: (row) => <span dir="ltr">{row.adjustment ? (Number(row.adjustment) > 0 ? `+${row.adjustment}` : row.adjustment) : '—'}</span>,
+            text: (row) => row.adjustment ?? '',
+            sort: (row) => Number(row.adjustment ?? 0),
+        },
+        {
+            id: 'exemption',
+            header: gb.exemption,
+            kind: 'text',
+            className: 'sis-grading-tint sis-grading-tint--decision',
+            cell: (row) => (row.exemption ? (row.exemption.method === 1 ? gb.exemptionExcluded : <span dir="ltr">{row.exemption.score ?? '—'}</span>) : '—'),
+            text: (row) => (row.exemption ? (row.exemption.method === 1 ? gb.exemptionExcluded : (row.exemption.score ?? '')) : ''),
+        },
+        {
+            id: 'after',
+            header: gb.afterDecision,
+            kind: 'num',
+            className: 'sis-grading-tint sis-grading-tint--decision',
+            cell: (row) => <span dir="ltr" className={format.className(row.final ?? '', '100')}>{row.final ?? '—'}</span>,
+            text: (row) => row.final ?? '',
+            sort: (row) => Number(row.final ?? -1),
+        },
         // «القرار»: the subject's result once the decision marks are applied.
         // Decided (passed, failed, exempt, absent) in the result's colour; not decided yet in a colour of its own.
         {

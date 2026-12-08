@@ -14,6 +14,7 @@ import {
     GradingPage,
     statusGroup,
     useGradingRibbon,
+    useGradeFormat,
     useGradingShell,
     usePlaceFilters,
     visitFilters,
@@ -79,7 +80,21 @@ const VIEWS = ['overview', 'subjects', 'distribution', 'sections', 'classes', 'b
 type View = (typeof VIEWS)[number];
 
 /** One report column: its value is what the table shows, sorts, prints and downloads. */
-type Col<T> = { id: string; header: string; kind: 'name' | 'text' | 'num' | 'status'; value: (row: T) => string | number | null; tone?: (row: T) => number };
+type Col<T> = {
+    id: string;
+    header: string;
+    kind: 'name' | 'text' | 'num' | 'status';
+    value: (row: T) => string | number | null;
+    tone?: (row: T) => number;
+    /**
+     * The cell's colour (owner's request, 2026-12-08: the reports' marks in their cells' colour), by the conditional
+     * formatting of the marks: `percent` = the value itself out of 100 (an average, a rate); `band` = a fixed share
+     * (a distribution band's own colour) shown when the count is not zero.
+     */
+    percent?: boolean;
+    band?: number;
+};
+type MarkClass = (value: string | null | undefined, max: string | number | null | undefined) => string;
 type Report<T> = { key: View; label: string; icon: typeof BarChart3; tone: string; rows: T[]; columns: Col<T>[]; open?: (row: T) => void; empty: string };
 
 const VIEW_KEY = 'grading-reports.view';
@@ -101,13 +116,37 @@ function stored<T>(key: string, fallback: T): T {
     }
 }
 
-function toColumn<T>(c: Col<T>): AttendanceColumn<T> {
+function toColumn<T>(c: Col<T>, markClass: MarkClass): AttendanceColumn<T> {
+    // A coloured cell: the marks' conditional formatting on its value out of 100, or on its band's fixed share.
+    const colour = (row: T): string => {
+        const v = c.value(row);
+        if (v === null || v === '') {
+            return '';
+        }
+        if (c.band !== undefined) {
+            return Number(v) > 0 ? markClass(String(c.band), 100) : '';
+        }
+
+        return c.percent ? markClass(String(v), 100) : '';
+    };
+    const coloured = c.percent === true || c.band !== undefined;
+
     return {
         id: c.id,
         header: c.header,
-        kind: c.kind,
-        tone: c.tone,
-        cell: (row) => (c.kind === 'num' || c.kind === 'status' ? <span dir="ltr">{show(c.value(row))}</span> : show(c.value(row))),
+        // A coloured column is a plain number (its colour is the cell's, not a status tone).
+        kind: coloured ? 'num' : c.kind,
+        tone: coloured ? undefined : c.tone,
+        cell: (row) =>
+            coloured ? (
+                <span dir="ltr" className={colour(row)}>
+                    {show(c.value(row))}
+                </span>
+            ) : c.kind === 'num' || c.kind === 'status' ? (
+                <span dir="ltr">{show(c.value(row))}</span>
+            ) : (
+                show(c.value(row))
+            ),
         text: (row) => show(c.value(row)),
         sort: (row) => {
             const v = c.value(row);
@@ -200,6 +239,8 @@ export default function GradingReports(props: Props) {
 }
 
 function ReportsContent({ yearId, filters, reports, academic }: Props) {
+    // The marks' conditional formatting colours the reports' cells too (owner's request, 2026-12-08).
+    const markClass = useGradeFormat().className;
     const g = t().grading;
     const rp = g.reports;
     const p = g.panel;
@@ -230,10 +271,10 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
         { id: 'absent', header: g.resultStatus[5], kind: 'num', value: (r) => r.absent },
         { id: 'exempt', header: g.resultStatus[3], kind: 'num', value: (r) => r.exempt },
         { id: 'incomplete', header: g.resultStatus[4], kind: 'num', value: (r) => r.incomplete },
-        { id: 'rate', header: rp.passRate, kind: 'status', value: (r) => rate(r, r.results), tone: (r) => rateTone(rate(r, r.results)) },
-        { id: 'avg', header: rp.average, kind: 'num', value: (r) => r.average },
-        { id: 'highest', header: rp.highest, kind: 'num', value: (r) => r.highest },
-        { id: 'lowest', header: rp.lowest, kind: 'num', value: (r) => r.lowest },
+        { id: 'rate', header: rp.passRate, kind: 'status', value: (r) => rate(r, r.results), tone: (r) => rateTone(rate(r, r.results)), percent: true },
+        { id: 'avg', header: rp.average, kind: 'num', value: (r) => r.average, percent: true },
+        { id: 'highest', header: rp.highest, kind: 'num', value: (r) => r.highest, percent: true },
+        { id: 'lowest', header: rp.lowest, kind: 'num', value: (r) => r.lowest, percent: true },
     ];
     const withYear = (url: string) => `${url}${url.includes('?') ? '&' : '?'}academic_year_id=${yearId}`;
 
@@ -315,8 +356,9 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             columns: [
                 { id: 'name', header: g.common.subject, kind: 'name', value: (r: SubjectRow) => r.name },
                 { id: 'results', header: rp.results, kind: 'num', value: (r: SubjectRow) => r.results },
-                ...(['b0', 'b50', 'b60', 'b70', 'b80', 'b90'] as const).map((k, i): Col<SubjectRow> => ({ id: k, header: ['< 50', '50–59', '60–69', '70–79', '80–89', '≥ 90'][i], kind: 'num', value: (r) => r[k] })),
-                { id: 'avg', header: rp.average, kind: 'num', value: (r: SubjectRow) => r.average },
+                // Each band in its own colour (the share it stands for), where it has students.
+                ...(['b0', 'b50', 'b60', 'b70', 'b80', 'b90'] as const).map((k, i): Col<SubjectRow> => ({ id: k, header: ['< 50', '50–59', '60–69', '70–79', '80–89', '≥ 90'][i], kind: 'num', value: (r) => r[k], band: [25, 55, 65, 75, 85, 95][i] })),
+                { id: 'avg', header: rp.average, kind: 'num', value: (r: SubjectRow) => r.average, percent: true },
             ],
             empty: g.results.empty,
         },
@@ -388,7 +430,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
                 { id: 'passed', header: g.resultStatus[1], kind: 'num', value: (r: RankRow) => r.passed },
                 { id: 'failed', header: g.resultStatus[2], kind: 'status', value: (r: RankRow) => r.failed, tone: (r: RankRow) => (r.failed > 0 ? 2 : 1) },
                 { id: 'total', header: rp.total, kind: 'num', value: (r: RankRow) => r.total },
-                { id: 'avg', header: rp.average, kind: 'num', value: (r: RankRow) => r.average },
+                { id: 'avg', header: rp.average, kind: 'num', value: (r: RankRow) => r.average, percent: true },
                 { id: 'section_rank', header: rp.sectionRank, kind: 'num', value: (r: RankRow) => r.section_rank },
                 { id: 'class_rank', header: rp.classRank, kind: 'num', value: (r: RankRow) => r.class_rank },
                 { id: 'school_rank', header: rp.schoolRank, kind: 'num', value: (r: RankRow) => r.school_rank },
@@ -428,7 +470,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
                 { id: 'draft', header: g.dashboard.draftCol, kind: 'num', value: (r: ProgressRow) => r.draft },
                 { id: 'review', header: g.dashboard.reviewCol, kind: 'num', value: (r: ProgressRow) => r.in_review },
                 { id: 'approved', header: g.dashboard.approvedCol, kind: 'status', value: (r: ProgressRow) => r.approved, tone: (r: ProgressRow) => (r.approved === r.sheets && r.sheets > 0 ? 1 : 0) },
-                { id: 'done', header: rp.doneRate, kind: 'num', value: (r: ProgressRow) => pct(r.approved, r.sheets) },
+                { id: 'done', header: rp.doneRate, kind: 'num', value: (r: ProgressRow) => pct(r.approved, r.sheets), percent: true },
             ],
             open: (r: ProgressRow) => router.visit(withYear(`/exams/review?subject_id=${r.id}`)),
             empty: g.dashboard.noSheets,
@@ -604,7 +646,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
                 storageKey={`grading-report-${report.key}`}
                 rows={report.rows}
                 rowKey={(r) => Number(r.id)}
-                columns={shownColumns.map(toColumn)}
+                columns={shownColumns.map((c) => toColumn(c, markClass))}
                 emptyText={shownColumns.length === 0 ? rp.noColumns : report.empty}
                 onOpen={report.open}
                 columnsPanel={false}

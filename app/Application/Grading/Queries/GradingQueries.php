@@ -289,7 +289,15 @@ final class GradingQueries
                 }
                 $rows[] = ['enrollment_id' => $student->enrollmentId, 'name' => $student->name, 'code' => $student->number, 'section_id' => $section['id'], 'section' => $sectionLabel($section), 'section_letter' => $section['name'], 'cells' => $cells,
                     // «القرار»: the subject's result with the decision marks applied (passed / failed / incomplete …).
-                    'status' => $r['calc']->status->value, 'final' => $r['calc']->finalScore === null ? null : number_format((float) $r['calc']->finalScore, $decimals, '.', '')];
+                    'status' => $r['calc']->status->value, 'final' => $r['calc']->finalScore === null ? null : number_format((float) $r['calc']->finalScore, $decimals, '.', ''),
+                    // «سجل الدرجات» from start to end (owner's request, 2026-12-08): the approved decision marks and
+                    // exemption as soon as they are approved (the same calculation), beside the marks entered — which
+                    // never change. `final` is then the mark after the decision and the exemption.
+                    'adjustment' => bccomp((string) $r['calc']->adjustmentTotal, '0', 2) === 0 ? null : number_format((float) $r['calc']->adjustmentTotal, 2, '.', ''),
+                    'exemption' => ($r['calc']->trace['exemption'] ?? null) === null ? null : [
+                        'method' => (int) $r['calc']->trace['exemption']['method'],
+                        'score' => $r['calc']->trace['exemption']['score'] === null ? null : number_format((float) $r['calc']->trace['exemption']['score'], $decimals, '.', ''),
+                    ]];
             }
         }
 

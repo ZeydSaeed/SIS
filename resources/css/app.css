@@ -22610,7 +22610,8 @@ body.sis-grading-windows.sis-grading-windows.sis-grading-windows .sis-registry-s
    2026-12-05, every «نظام الدرجات» page). */
 .sis-grade-fmt {
     --fmt: var(--sis-steel);
-    background: color-mix(in srgb, var(--fmt) 28%, #ffffff) !important;
+    /* Lighter (owner's request, 2026-12-08). */
+    background: color-mix(in srgb, var(--fmt) 16%, #ffffff) !important;
     color: var(--sis-night) !important;
     font-weight: 700;
     box-shadow: none !important;
@@ -23226,24 +23227,41 @@ body.sis-student-result-print .sis-student-result__sheet {
     }
 }
 
-/* A mark alone in a table cell colours the whole cell (owner's request, 2026-12-05, every «نظام الدرجات» page): the
-   cell takes the rule's light tint, the figure stays dark navy and bold. */
-td:has(> .sis-grade-fmt--red:only-child) { --fmt: var(--sis-admission-status-7); }
-td:has(> .sis-grade-fmt--orange:only-child) { --fmt: var(--sis-admission-status-5); }
-td:has(> .sis-grade-fmt--yellow:only-child) { --fmt: #e9c46a; }
-td:has(> .sis-grade-fmt--lime:only-child) { --fmt: var(--sis-admission-status-3); }
-td:has(> .sis-grade-fmt--green:only-child) { --fmt: var(--sis-admission-status-4); }
-td:has(> .sis-grade-fmt--teal:only-child) { --fmt: #2a9d8f; }
-td:has(> .sis-grade-fmt--blue:only-child) { --fmt: var(--sis-admission-status-0); }
-td:has(> .sis-grade-fmt--steel:only-child) { --fmt: var(--sis-steel); }
+/* A mark in a table cell colours the whole cell (owner's requests, 2026-12-05 and 2026-12-08, every page): the cell
+   takes the rule's light tint — no frame, no rounded pill round the figure —, the figure stays dark navy and bold. A
+   cell with a field (entry) keeps its field. */
+td:has(.sis-grade-fmt--red) { --fmt: var(--sis-admission-status-7); }
+td:has(.sis-grade-fmt--orange) { --fmt: var(--sis-admission-status-5); }
+td:has(.sis-grade-fmt--yellow) { --fmt: #e9c46a; }
+td:has(.sis-grade-fmt--lime) { --fmt: var(--sis-admission-status-3); }
+td:has(.sis-grade-fmt--green) { --fmt: var(--sis-admission-status-4); }
+td:has(.sis-grade-fmt--teal) { --fmt: #2a9d8f; }
+td:has(.sis-grade-fmt--blue) { --fmt: var(--sis-admission-status-0); }
+td:has(.sis-grade-fmt--steel) { --fmt: var(--sis-steel); }
 
-html body table tr td:has(> .sis-grade-fmt:only-child) {
-    background: color-mix(in srgb, var(--fmt) 28%, #ffffff) !important;
+html body table tr td:has(.sis-grade-fmt):not(:has(input)) {
+    background: color-mix(in srgb, var(--fmt) 16%, #ffffff) !important;
 }
 
-html body table tr td > .sis-grade-fmt:only-child {
+html body table tr td .sis-grade-fmt {
     background: transparent !important;
+    border-radius: 0;
     padding-inline: 0;
+}
+
+/* «القرار» (the result after the decision) on «سجل الدرجات»: the cell's light colour, no pill and no border
+   (owner's request, 2026-12-08). */
+html body table tr td:has(> .sis-grading-decision--pending), html body table tr td:has(* > .sis-grading-decision--pending) { background: #fff8e6 !important; }
+html body table tr td:has(.sis-grading-decision--done) { background: #eef7f0 !important; }
+html body table tr td:has(.sis-grading-decision--done.sis-grading-decision--r2) { background: #fcefef !important; }
+html body table tr td:has(.sis-grading-decision--done.sis-grading-decision--r3) { background: #eef7f8 !important; }
+html body table tr td:has(.sis-grading-decision--done.sis-grading-decision--r5) { background: #f4f2fa !important; }
+html body table tr td .sis-grading-decision {
+    min-width: 0;
+    padding: 0;
+    border: 0 !important;
+    border-radius: 0;
+    background: transparent !important;
 }
 
 /* «نتيجة الطالب» scrolls up and down inside the grading frame (owner's request, 2026-12-05): the page frame clips its
@@ -23298,6 +23316,41 @@ html body table tr td > .sis-grade-fmt:only-child {
     max-height: none !important;
     flex: none !important;
     overflow-y: visible !important;
+}
+
+/* A result opened in «النتائج النهائية للطلاب» (owner's request, 2026-12-08): every column as wide as its text. */
+.sis-student-result__table--fit {
+    width: auto;
+    table-layout: auto;
+    /* Centred and balanced in the sheet (owner's request, 2026-12-08). */
+    margin-inline: auto;
+}
+
+/* «النتائج النهائية للطلاب» (owner's request, 2026-12-08): the side panel's card titles and their icons show whole —
+   a smaller title that may wrap, smaller action icons. Only on this page (the other pages keep their panel). */
+.sis-att-shell:has(.sis-final-results) .sis-grading-panel__head {
+    gap: 0.25rem;
+}
+.sis-att-shell:has(.sis-final-results) .sis-grading-panel__title {
+    min-width: 0;
+    font-size: 0.78rem;
+    line-height: 1.25;
+    white-space: normal;
+}
+.sis-att-shell:has(.sis-final-results) .sis-grading-panel__head .sis-grading-icon-btn {
+    width: 1.375rem;
+    height: 1.375rem;
+}
+.sis-att-shell:has(.sis-final-results) .sis-grading-panel__count {
+    font-size: 0.7rem;
+}
+
+/* The link from a result part to its page («فتح في الحضور»), in the heading's line. */
+.sis-student-result__link {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--sis-oxford);
+    text-decoration: underline;
 }
 
 /* Several periods on one result: each view's title heads its own columns (merged header). */

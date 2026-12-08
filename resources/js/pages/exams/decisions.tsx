@@ -13,6 +13,7 @@ import {
 import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages, chosenIds, toggleId, visitFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import type { BreadcrumbItem } from '@/types';
@@ -72,6 +73,8 @@ export default function GradingDecisions(props: Props) {
 }
 
 function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Props) {
+    // «الإعفاءات» opens on its last settings (owner's request, 2026-12-08); a new-proposal window is not kept.
+    useRememberedSettings(kind, `/exams/${kind}`, ['new']);
     const statuses = chosenIds(filters.status);
     const g = t().grading;
     const d = g.decisions;

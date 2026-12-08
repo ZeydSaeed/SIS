@@ -337,6 +337,8 @@ export function ResultsPage({
                                 ) : (
                                     <SystemSidePanel
                                         groups={groups}
+                                        // The board's 11 sections on every results page, above its filters (owner's request, 2026-12-08).
+                                        pinned
                                         fallback={{
                                             id: "sections",
                                             title: t().modules.results,
@@ -349,10 +351,8 @@ export function ResultsPage({
                                                 onSelect: () => s.key !== current && router.visit(s.href),
                                             })),
                                         }}
-                                        totals={{
-                                            title: t().results.shell.summary,
-                                            rows: resultsRows(shell.totals),
-                                        }}
+                                        // «ملخص السنة» removed from every page (owner's request, 2026-12-08).
+                                        totals={null}
                                     />
                                 )}
                             </aside>

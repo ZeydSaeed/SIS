@@ -1143,7 +1143,7 @@ export const ar = {
         subjectsDesc: 'المواد الدراسية وأنواعها',
         curriculum: 'المناهج',
         curriculumDesc: 'البرامج والمواد',
-        results: 'النتائج',
+        results: 'إدخال / نشر نتائج الطلبة',
         resultsDesc: 'فصل / سنوي / معدل رسمي',
         exams: 'نظام الدرجات',
         examsDesc: 'نظام الدرجات',
@@ -3210,9 +3210,9 @@ export const ar = {
             students: 'الطلاب',
         },
         board: {
-            entry: 'سجل درجات المدرسين',
-            entrySubtitle: 'فتح / إغلاق إدخال الدرجات',
-            entrySubtitle2: 'نشر / إغلاق نتائج الطلبة',
+            // The entry card's two lines (owner's request, 2026-12-08; «سجل درجات المدرسين» dropped).
+            entry: 'فتح / إغلاق إدخال الدرجات',
+            entrySubtitle: 'نشر / إغلاق نتائج الطلبة',
             links: 'روابط الدخول للمدرسين والطلاب',
             teachers: 'صلاحيات المدرسين',
             students: 'ما يراه الطالب في النتيجة',

@@ -10,8 +10,23 @@ const BOARD_RIBBON = { edit: [], print: () => window.print() };
 /** The tones the «النتائج» board gives its cards, in turn. */
 const TONES = ['submitted', 'interview', 'waitlisted', 'transfer', 'under-review', 'vocational', 'rejected'];
 
-/** A card's own colour, as on the «النتائج» board (golden-angle hue by its place). */
-const colorOf = (place: number): string => `hsl(${Math.round((place * 137.508) % 360)} 70% 45%)`;
+/**
+ * Each card wears its section's colour in the left rail (owner's request, 2026-12-08: the cards as the rail shows them)
+ * — the same tokens as `.sis-att-tone--*` in app.css.
+ */
+const TONE_COLOR: Record<string, string> = {
+    ok: 'var(--sis-admission-status-4)',
+    growth: 'var(--sis-admission-status-4)',
+    danger: 'var(--sis-admission-status-7)',
+    warning: 'var(--sis-admission-status-5)',
+    amber: 'var(--sis-admission-status-5)',
+    sky: 'var(--sis-admission-status-0)',
+    education: 'var(--sis-admission-status-0)',
+    rose: 'var(--sis-admission-status-1)',
+    forest: 'var(--sis-admission-status-6)',
+    authority: 'var(--sis-curriculum-chrome)',
+    steel: 'var(--sis-steel)',
+};
 
 /**
  * «نظام الدرجات» home (owner's request, 2026-12-07): the «النتائج» board's layout — the share bar with its legend, then
@@ -35,7 +50,9 @@ function Board() {
     // The ribbon's tabs stay active on the home page (الرئيسية، تحرير، ملف …).
     useGradingRibbon('dashboard', BOARD_RIBBON);
 
-    const sections = SECTIONS.filter((s) => s.key !== 'dashboard');
+    // The cards in the left rail's order, «لوحة الدرجات» first, each in its rail icon and colour (owner's request,
+    // 2026-12-08).
+    const sections = SECTIONS;
     const total = sections.reduce((n, s) => n + (counts[s.key] ?? 0), 0);
     const cards: OverviewCard[] = sections.map((s, index) => ({
         key: s.key,
@@ -43,7 +60,7 @@ function Board() {
         icon: s.icon,
         bareIcon: true,
         tone: TONES[index % TONES.length],
-        color: colorOf(index + 1),
+        color: TONE_COLOR[s.tone] ?? TONE_COLOR.steel,
         href: s.href,
     }));
 

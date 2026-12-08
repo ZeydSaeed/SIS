@@ -12,13 +12,16 @@ use App\Application\Exams\Commands\SetAssessmentPlanSettingsCommand;
 use App\Application\Exams\Commands\SetAssessmentPlanSettingsHandler;
 use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Support\DecisionMarksService;
+use App\Application\Grading\Support\DecisionService;
 use App\Application\Grading\Support\GradebookService;
 use App\Application\Grading\Support\GradingPlans;
 use App\Application\Grading\Support\ResultsService;
 use App\Database\SchemaHelper;
 use App\Domain\Exams\Data\PlanScope;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
+use App\Domain\Grading\ValueObjects\DecisionStatus;
 use App\Domain\Grading\ValueObjects\SheetAction;
+use App\Domain\Shared\Exceptions\SisDomainException;
 use App\Security\Context\SchoolContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +41,12 @@ use Illuminate\Support\Facades\DB;
  *   3. «تطبيق قرار الدرجات» per section; 4. the subject results committed.
  *
  * php artisan sis:grading-demo --reset --force
+ *
+ *   --fill    (owner's request, 2026-12-08) nothing is cleared and no scheme is made: the ACTIVE scheme that applies to
+ *             each section's subject gets synthetic marks only where its period has no sheet and no mark yet, then the
+ *             same steps (submit, approve by another user, decision marks — budget 5 when the scheme has no cap —,
+ *             results). A section with marks still to approve keeps its results as they are. Then a few demo
+ *             exemptions («تجريبي»), proposed by one user and approved by the other, and their results again.
  */
 final class GradingDemoCommand extends Command
 {
@@ -47,6 +56,7 @@ final class GradingDemoCommand extends Command
                             {--approve-user=3 : Another user who approves (four eyes) and applies the decisions}
                             {--seed=2026 : Random seed of the synthetic marks}
                             {--reset : Clear the grading page data of the school first}
+                            {--fill : Only fill the empty periods of the active scheme (no clearing, no new scheme)}
                             {--force : Required: this writes to the configured database}';
 
     protected $description = 'Clear and seed the «نظام الدرجات» demo data (grading page only)';
@@ -78,6 +88,12 @@ final class GradingDemoCommand extends Command
         $year = (int) DB::table(SchemaHelper::qualified('academic', 'academic_years'))->where('is_current', true)->value('id');
         $schoolContext->set($school);
         DB::statement("SELECT set_config('app.current_school_id', ?, false)", [(string) $school]);
+
+        if ($this->option('fill')) {
+            DB::transaction(fn () => $this->fill($school, $year, $entry, $approver, $gradebook, $store, $plans, $decisions, $results));
+
+            return self::SUCCESS;
+        }
 
         DB::transaction(function () use ($school, $year, $entry, $approver, $gradebook, $store, $plans, $decisions, $results): void {
             if ($this->option('reset')) {
@@ -132,6 +148,94 @@ final class GradingDemoCommand extends Command
         $this->info("تم: {$counts->n} نتيجة مادة — ناجح {$counts->passed}، راسب {$counts->failed}.");
 
         return self::SUCCESS;
+    }
+
+    /**
+     * «--fill»: synthetic marks in the active scheme's empty periods only, through the real services; then decisions,
+     * results and a few demo exemptions. Returns nothing; reports what it did.
+     */
+    private function fill(int $school, int $year, int $entry, int $approver, GradebookService $gradebook, GradebookStorePort $store, GradingPlans $plans, DecisionMarksService $decisions, ResultsService $results): void
+    {
+        $sections = DB::table(SchemaHelper::qualified('enrollment', 'sections').' as s')
+            ->join(SchemaHelper::qualified('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('c.school_id', $school)->where('c.academic_year_id', $year)
+            ->orderBy('c.grade_level_id')->orderBy('s.name')
+            ->get(['s.id', 's.name', 'c.id as class_id', 'c.name as class_name']);
+        $entered = 0;
+        $touched = [];
+        foreach ($sections as $section) {
+            $roster = $store->sectionRoster($school, $year, (int) $section->id);
+            $subjects = $this->curriculumSubjects($school, $year, (int) $section->class_id);
+            if ($roster === [] || $subjects === []) {
+                continue;
+            }
+            foreach ($subjects as $subjectId) {
+                // The active scheme most of the section's students take in this subject.
+                $planOf = array_count_values(array_filter($plans->resolve($school, $year, $subjectId, $roster)));
+                arsort($planOf);
+                $planId = array_key_first($planOf);
+                if ($planId === null) {
+                    continue;
+                }
+                $periods = array_values(array_filter($plans->items((int) $planId), static fn ($i): bool => $i->kind === PlanItemKind::Exam));
+                foreach ($periods as $p => $period) {
+                    $ctx = $gradebook->context($school, $year, (int) $section->id, $subjectId, $period->id, $entry);
+                    if ($gradebook->sheetFor($ctx) !== null) {
+                        continue; // a sheet already there: entered (or started) by the school — left alone
+                    }
+                    $ids = array_map(static fn ($s): int => $s->enrollmentId, $ctx->students);
+                    if ($store->currentMarks($school, $year, $subjectId, $ids, [$period->id]) !== []) {
+                        continue;
+                    }
+                    $rows = array_map(fn ($s): array => ['enrollment_id' => $s->enrollmentId, 'item_id' => $period->id, 'value' => $this->mark($s->enrollmentId, $subjectId, $p)], $ctx->students);
+                    $saved = $gradebook->save($ctx, $rows, null, $entry);
+                    if ($saved['errors'] !== []) {
+                        throw new \RuntimeException('marks refused: '.json_encode($saved['errors']));
+                    }
+                    $gradebook->transition($ctx, $gradebook->sheetFor($ctx), SheetAction::Submitted, null, null, $entry);
+                    $gradebook->transition($ctx, $gradebook->sheetFor($ctx), SheetAction::Approved, null, null, $approver);
+                    $entered += count($rows);
+                    $touched[(int) $section->id][$subjectId] = true;
+                }
+            }
+        }
+        $this->line("الدرجات التجريبية: {$entered} درجة في ".count($touched).' شعبة.');
+
+        foreach ($touched as $sectionId => $subjectIds) {
+            try {
+                $applied = $decisions->apply($school, $year, $sectionId, $approver, '5');
+                $this->line("  القرار (الشعبة {$sectionId}): {$applied['helped']} طالباً، {$applied['given']} مادة، {$applied['marks']} درجة");
+            } catch (SisDomainException $e) {
+                $this->warn("  القرار (الشعبة {$sectionId}) لم يُطبّق: {$e->errorCode()}");
+            }
+            foreach (array_keys($subjectIds) as $subjectId) {
+                try {
+                    $results->commit($school, $year, $sectionId, $subjectId, $entry);
+                } catch (SisDomainException $e) {
+                    $this->warn("  نتائج المادة {$subjectId} (الشعبة {$sectionId}) لم تُحتسب: {$e->errorCode()}");
+                }
+            }
+        }
+
+        // A few demo exemptions: students who failed a subject of a filled section — a fixed mark equal to the pass mark.
+        $failed = DB::table(SchemaHelper::qualified('grading', 'subject_results'))
+            ->where('school_id', $school)->where('academic_year_id', $year)->where('is_current', true)->where('status', 2)
+            ->whereIn('section_id', array_keys($touched))
+            ->orderBy('enrollment_id')->limit(3)
+            ->get(['enrollment_id', 'subject_id', 'section_id', 'pass_score']);
+        $service = app(DecisionService::class);
+        foreach ($failed as $row) {
+            $id = (int) $service->proposeExemption($school, [
+                'academic_year_id' => $year, 'enrollment_id' => (int) $row->enrollment_id, 'subject_id' => (int) $row->subject_id,
+                'method' => 2, 'score' => (string) $row->pass_score, 'reason' => 'تجريبي — إعفاء للعرض', 'reference' => 'تجريبي',
+            ], $entry)['id'];
+            $service->decide('exemptions', $school, $id, DecisionStatus::Approved, 'تجريبي', $approver);
+            $results->commit($school, $year, (int) $row->section_id, (int) $row->subject_id, $entry);
+        }
+        $this->line('الإعفاءات التجريبية: '.count($failed).'.');
+        $counts = DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('school_id', $school)->where('is_current', true)
+            ->selectRaw('count(*) n, count(*) filter (where status = 1) passed, count(*) filter (where status in (2,5)) failed')->first();
+        $this->info("تم: {$counts->n} نتيجة مادة — ناجح {$counts->passed}، راسب {$counts->failed}.");
     }
 
     /** Clears the grading page data of one school (never the «النتائج» marks, students or teachers). */
