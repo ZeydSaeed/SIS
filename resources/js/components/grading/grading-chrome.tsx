@@ -1291,7 +1291,8 @@ export function SystemSidePanel({
     pinned = false,
 }: {
     groups: PanelGroup[];
-    fallback: PanelGroup;
+    /** The sections card; `null` = none (the «النتائج» pages, owner's request 2026-12-09: their rail lists them). */
+    fallback: PanelGroup | null;
     totals: { title: string; rows: DayTotalRow[] } | null;
     /** The sections (`fallback`) first even beside filters — not a filter itself (no «إلغاء التصفية», not printed). */
     pinned?: boolean;
@@ -1313,7 +1314,13 @@ export function SystemSidePanel({
     const filterGroups = ordered.filter((g) => !g.id.startsWith(COLUMN_GROUP));
     const columnGroups = ordered.filter((g) => g.id.startsWith(COLUMN_GROUP));
     const list: PanelGroup[] =
-        filterGroups.length > 0 ? (pinned ? [fallback, ...ordered] : ordered) : [fallback, ...columnGroups];
+        fallback === null
+            ? ordered
+            : filterGroups.length > 0
+              ? pinned
+                  ? [fallback, ...ordered]
+                  : ordered
+              : [fallback, ...columnGroups];
 
     return (
         <>

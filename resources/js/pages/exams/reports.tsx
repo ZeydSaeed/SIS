@@ -164,6 +164,7 @@ function toColumn<T>(c: Col<T>, markClass: MarkClass): AttendanceColumn<T> {
         id: c.id,
         header: c.header,
         // A coloured column is a plain number (its colour is the cell's, not a status tone).
+        // The IDs are text columns, as wide as their content («num» is the narrow «#» column — 2026-12-09).
         kind: coloured ? 'num' : c.kind,
         tone: coloured ? undefined : c.tone,
         cell: (row) =>
@@ -171,7 +172,7 @@ function toColumn<T>(c: Col<T>, markClass: MarkClass): AttendanceColumn<T> {
                 <span dir="ltr" className={colour(row)}>
                     {show(c.value(row))}
                 </span>
-            ) : c.kind === 'num' || c.kind === 'status' ? (
+            ) : c.kind === 'num' || c.kind === 'status' || c.id === 'code' ? (
                 <span dir="ltr">{show(c.value(row))}</span>
             ) : (
                 show(c.value(row))
@@ -457,7 +458,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.teacher_summary ?? [],
             columns: [
                 { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherSummaryRow) => r.name },
-                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherSummaryRow) => r.code },
+                { id: 'code', header: rp.teacherCode, kind: 'text', value: (r: TeacherSummaryRow) => r.code },
                 { id: 'subjects', header: rp.subjectsCount, kind: 'num', value: (r: TeacherSummaryRow) => r.subjects },
                 { id: 'sections', header: rp.sections, kind: 'num', value: (r: TeacherSummaryRow) => r.sections },
                 ...statCols<TeacherSummaryRow>(),
@@ -472,7 +473,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.teacher_results,
             columns: [
                 { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherResultRow) => r.name },
-                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherResultRow) => r.code },
+                { id: 'code', header: rp.teacherCode, kind: 'text', value: (r: TeacherResultRow) => r.code },
                 { id: 'subject', header: g.common.subject, kind: 'text', value: (r: TeacherResultRow) => r.subject_name },
                 { id: 'sections', header: rp.sections, kind: 'num', value: (r: TeacherResultRow) => r.sections },
                 ...statCols<TeacherResultRow>(),
@@ -487,7 +488,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.teacher_results,
             columns: [
                 { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherResultRow) => r.name },
-                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherResultRow) => r.code },
+                { id: 'code', header: rp.teacherCode, kind: 'text', value: (r: TeacherResultRow) => r.code },
                 { id: 'subject', header: g.common.subject, kind: 'text', value: (r: TeacherResultRow) => r.subject_name },
                 { id: 'results', header: rp.results, kind: 'num', value: (r: TeacherResultRow) => r.results },
                 ...(['b0', 'b50', 'b60', 'b70', 'b80', 'b90'] as const).map((k, i): Col<TeacherResultRow> => ({ id: k, header: ['< 50', '50–59', '60–69', '70–79', '80–89', '≥ 90'][i], kind: 'num', value: (r) => r[k], band: [25, 55, 65, 75, 85, 95][i] })),
@@ -503,7 +504,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.teacher_progress ?? [],
             columns: [
                 { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherProgressRow) => r.name },
-                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherProgressRow) => r.code },
+                { id: 'code', header: rp.teacherCode, kind: 'text', value: (r: TeacherProgressRow) => r.code },
                 { id: 'subjects', header: rp.subjectsCount, kind: 'num', value: (r: TeacherProgressRow) => r.subjects },
                 { id: 'sheets', header: rp.teacherGradebook, kind: 'num', value: (r: TeacherProgressRow) => r.sheets },
                 { id: 'draft', header: g.dashboard.draftCol, kind: 'num', value: (r: TeacherProgressRow) => r.draft },
@@ -523,7 +524,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: studentsExtra?.exemptions ?? [],
             columns: [
                 { id: 'student', header: g.common.student, kind: 'name', value: (r: ExemptionRow) => r.name },
-                { id: 'code', header: rp.code, kind: 'num', value: (r: ExemptionRow) => r.code },
+                { id: 'code', header: rp.code, kind: 'text', value: (r: ExemptionRow) => r.code },
                 { id: 'class', header: g.common.className, kind: 'text', value: (r: ExemptionRow) => r.class_name },
                 { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: ExemptionRow) => r.section_name },
                 { id: 'avg', header: rp.average, kind: 'num', value: (r: ExemptionRow) => (r.average === null ? null : Number(r.average)), percent: true },
@@ -542,7 +543,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: studentsExtra?.sign_ins ?? [],
             columns: [
                 { id: 'student', header: g.common.student, kind: 'name', value: (r: SignInRow) => r.name },
-                { id: 'code', header: rp.code, kind: 'num', value: (r: SignInRow) => r.code },
+                { id: 'code', header: rp.code, kind: 'text', value: (r: SignInRow) => r.code },
                 { id: 'class', header: g.common.className, kind: 'text', value: (r: SignInRow) => r.class_name },
                 { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: SignInRow) => r.section_name },
                 { id: 'sign_ins', header: rp.signInsCount, kind: 'num', value: (r: SignInRow) => r.sign_ins },
@@ -580,7 +581,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.ranking,
             columns: [
                 { id: 'student', header: g.common.student, kind: 'name', value: (r: RankRow) => r.name },
-                { id: 'code', header: rp.code, kind: 'num', value: (r: RankRow) => r.code },
+                { id: 'code', header: rp.code, kind: 'text', value: (r: RankRow) => r.code },
                 { id: 'class', header: g.common.className, kind: 'text', value: (r: RankRow) => r.class_name },
                 { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: RankRow) => r.section_name },
                 { id: 'branch', header: p.branch, kind: 'text', value: (r: RankRow) => r.branch_name },
@@ -605,7 +606,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.failing,
             columns: [
                 { id: 'student', header: g.common.student, kind: 'name', value: (r: FailingRow) => r.name },
-                { id: 'code', header: rp.code, kind: 'num', value: (r: FailingRow) => r.code },
+                { id: 'code', header: rp.code, kind: 'text', value: (r: FailingRow) => r.code },
                 { id: 'class', header: g.common.className, kind: 'text', value: (r: FailingRow) => r.class_name },
                 { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: FailingRow) => r.section_name },
                 { id: 'branch', header: p.branch, kind: 'text', value: (r: FailingRow) => r.branch_name },
@@ -642,7 +643,7 @@ function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic:
             rows: reports.teachers,
             columns: [
                 { id: 'name', header: g.assignments.teacher, kind: 'name', value: (r: ActivityRow) => r.name },
-                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: ActivityRow) => r.code },
+                { id: 'code', header: rp.teacherCode, kind: 'text', value: (r: ActivityRow) => r.code },
                 { id: 'entries', header: rp.entries, kind: 'num', value: (r: ActivityRow) => r.entries },
                 { id: 'current', header: rp.current, kind: 'num', value: (r: ActivityRow) => r.current },
                 { id: 'corrections', header: rp.corrections, kind: 'num', value: (r: ActivityRow) => r.corrections },

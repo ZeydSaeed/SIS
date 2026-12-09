@@ -6,7 +6,6 @@ import {
     CalendarRange,
     CircleDot,
     ClipboardList,
-    LayoutDashboard,
     Printer,
     RefreshCw,
     SlidersHorizontal,
@@ -35,6 +34,7 @@ import {
 import { useMemo, useRef, type ReactNode } from "react";
 import {
     TableColumnsContext,
+    TableSizingContext,
     orderedGroups,
     selectionGroup,
     useAttendanceZoom,
@@ -322,6 +322,9 @@ export function ResultsPage({
     const printing = usePrintData(title, groups, columns.sources);
 
     return (
+        // As «نظام الدرجات» (owner's request, 2026-12-09): columns as wide as their content, the side panel to the
+        // foot of the page, the same table look (`data-grading-page`).
+        <TableSizingContext.Provider value="content">
         <TableColumnsContext.Provider value={columns.api}>
             <Head title={title} />
             <div
@@ -331,6 +334,7 @@ export function ResultsPage({
                 })}
                 dir="rtl"
                 lang="ar"
+                data-grading-page
             >
                 <div className="sis-admission-page-body">
                     {shell ? (
@@ -346,20 +350,8 @@ export function ResultsPage({
                                 ) : (
                                     <SystemSidePanel
                                         groups={groups}
-                                        // The board's 11 sections on every results page, above its filters (owner's request, 2026-12-08).
-                                        pinned
-                                        fallback={{
-                                            id: "sections",
-                                            title: t().modules.results,
-                                            icon: LayoutDashboard,
-                                            tone: "authority",
-                                            items: SECTIONS.map((s) => ({
-                                                key: s.key,
-                                                label: sectionLabel(s.key),
-                                                active: s.key === current,
-                                                onSelect: () => s.key !== current && router.visit(s.href),
-                                            })),
-                                        }}
+                                        // No «إدخال / نشر نتائج الطلبة» card (owner's request, 2026-12-09): the rail lists the sections.
+                                        fallback={null}
                                         // «ملخص السنة» removed from every page (owner's request, 2026-12-08).
                                         totals={null}
                                     />
@@ -377,6 +369,7 @@ export function ResultsPage({
             </div>
             {printing}
         </TableColumnsContext.Provider>
+        </TableSizingContext.Provider>
     );
 }
 

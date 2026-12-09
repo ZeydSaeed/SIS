@@ -1308,11 +1308,14 @@ export function AttendanceTable<T>({
         (cells: HTMLTableCellElement[]): number[] => {
             // Measured with text on one line (the wrapping window cells would report the narrowest possible width).
             const probe = tableRef.current;
-            probe?.classList.add('sis-attendance-table--measuring');
+            // A table sized to its content is measured in automatic layout (the stylesheet's fixed layout and caps would
+            // give a column less than its text — owner's request, 2026-12-09: «عرض يناسب المحتوى»).
+            const classes = sizing === 'content' ? ['sis-attendance-table--measuring', 'sis-table--cols-measuring'] : ['sis-attendance-table--measuring'];
+            probe?.classList.add(...classes);
             try {
                 return measureWidths(cells);
             } finally {
-                probe?.classList.remove('sis-attendance-table--measuring');
+                probe?.classList.remove(...classes);
             }
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1461,7 +1464,8 @@ export function AttendanceTable<T>({
         let over = widths.reduce((sum, w) => sum + w, 0) - room;
         // Only when giving the name column back brings the table inside its card; otherwise it scrolls anyway.
         const canGive = kindOf.reduce((sum, kind, index) => sum + (kind === 'name' ? Math.max(0, widths[index] - minOf[index]) : 0), 0);
-        if (room > 0 && over > 0 && canGive >= over) {
+        // A table sized to its content is never squeezed: a wider one scrolls sideways (owner's request, 2026-12-09).
+        if (sizing !== 'content' && room > 0 && over > 0 && canGive >= over) {
             kindOf.forEach((kind, index) => {
                 if (kind === 'name' && over > 0) {
                     const give = Math.min(over, widths[index] - minOf[index]);
