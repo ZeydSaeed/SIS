@@ -14,7 +14,7 @@ import {
 import { useAdjustmentsSheet, type Adjustment, type DecisionStudent } from '@/components/grading/adjustments-sheet';
 import { DecisionDistributionWindow, type DecisionPreview, type DecisionSettings } from '@/components/grading/decision-distribution-window';
 import { FINAL_VIEW, FinalStudentSheet, printStudentSheet, RESULT_COLUMNS, RESULT_HEAD, RESULT_PARTS, type FinalStudentResult, type ResultPart } from '@/components/grading/final-student-sheet';
-import { GradingPage, GradingWindow, gradingPost, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters, type PanelGroup } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, markText, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters, type PanelGroup } from '@/components/grading/grading-chrome';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
@@ -38,6 +38,10 @@ type Result = {
     pass_score: string;
     status: number;
     calculated_at: string;
+    /** «النتائج النهائية» only: the chosen periods' marks (by title path), the coursework, an individual exemption. */
+    periods?: Record<string, string | null>;
+    coursework?: string | null;
+    individual?: boolean;
 };
 type FinalStudent = {
     enrollment_id: number;
@@ -50,7 +54,15 @@ type FinalStudent = {
     verdict: number;
     failed: Array<{ subject_id: number; name: string; final: string | null; max: string }>;
     approvers: string[];
+    total: string | null;
+    max_total: string | null;
+    average: string | null;
+    /** DEC-080: every subject's final mark above 75 and the average above 90. */
+    general_exemption: boolean;
+    /** DEC-080: the subjects whose «السعي السنوي» is above 89. */
+    individual_exemptions: Array<{ subject_id: number; name: string; coursework: string | null }>;
 };
+type ListPeriod = { key: string; label: string; group: string | null };
 type PreviewRow = {
     enrollment_id: number;
     name: string;
@@ -76,13 +88,14 @@ type Filters = {
     department_id?: number[] | null;
     class_id?: number[] | null;
     plan_id?: number[] | null;
+    period_id?: number[] | null;
 };
 type Props = {
     yearId: number;
     sheet: Sheet;
     /** Each side-panel filter: the chosen ids (one or several), or null for all. */
     filters: Filters;
-    final: { students: FinalStudent[]; more: boolean } | null;
+    final: { students: FinalStudent[]; more: boolean; periods: ListPeriod[] } | null;
     results: Result[];
     preview: { rows: PreviewRow[]; counts: Record<string, number>; not_final: number } | null;
     previewError: string | null;
@@ -102,9 +115,28 @@ type Props = {
 const SHEETS: Sheet[] = ['students', 'subjects', 'decisions'];
 /** ناجح green, مكمل amber, راسب rose, غير مكتمل neutral (the shared status palette). */
 const VERDICT_TONE: Record<number, number> = { 1: 1, 2: 3, 3: 2, 4: 0 };
+/** «إعفاء عام» has its own colour in the verdict column only (DEC-080). */
+const GENERAL_EXEMPTION_TONE = 5;
+
+/**
+ * A mark on «النتائج النهائية» (owner's request, 2026-12-08): coloured only when it fails (below the subject's pass
+ * share, 50%) — red — or when it earns an individual exemption — its own colour; every other mark stays white.
+ */
+function ListMark({ value, max, exempt = false }: { value: string | null | undefined; max: string; exempt?: boolean }) {
+    const v = Number(value);
+    const m = Number(max);
+    const failing = value !== null && value !== undefined && value !== '' && Number.isFinite(v) && m > 0 && (v / m) * 100 < 50;
+    const cls = failing ? 'sis-grade-fmt sis-grade-fmt--red' : exempt ? 'sis-grade-fmt sis-grade-fmt--teal' : '';
+
+    return (
+        <span dir="ltr" className={cls}>
+            {markText(value)}
+        </span>
+    );
+}
 const FINAL_LIMIT = 600;
 
-const num = (v: string | null) => <span dir="ltr">{v ?? '—'}</span>;
+const num = (v: string | null) => <span dir="ltr">{markText(v)}</span>;
 
 /** The parts of an opened result hidden by the user — kept in the browser, so another student or period keeps them. */
 const HIDDEN_KEY = 'grading-final-student.hidden';
@@ -143,25 +175,25 @@ function SubjectMark({ row }: { row: Result | undefined }) {
         return <span>{g.resultStatus[row.status]}</span>;
     }
     const delta = row.adjustment_total === null ? 0 : Number(row.adjustment_total);
-    // Every mark in its cell's colour (owner's request, 2026-12-08): a failed one takes the formatting's own colour.
-    const after = <FormattedMark value={row.final_score} max={row.max_score} />;
+    // Red when it fails, the exemption's colour when its coursework earns one, else white (owner's request, 2026-12-08).
+    const after = <ListMark value={row.final_score} max={row.max_score} exempt={row.individual === true} />;
 
     return delta === 0 ? (
         after
     ) : (
         <span className="sis-decision-after" title={g.final.cellHelp}>
-            <span dir="ltr" className="sis-decision-mark">{row.raw_score ?? '—'}</span>
+            <span dir="ltr" className="sis-decision-mark">{markText(row.raw_score)}</span>
             <span aria-hidden>←</span>
             {after}
             <span dir="ltr" className={`sis-decision-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>
                 {delta > 0 ? '+' : '−'}
-                {Math.abs(delta).toFixed(2)}
+                {markText(Math.abs(delta))}
             </span>
         </span>
     );
 }
 
-const markText = (row: Result | undefined): string => {
+const subjectMarkText = (row: Result | undefined): string => {
     if (row === undefined) {
         return '';
     }
@@ -170,7 +202,7 @@ const markText = (row: Result | undefined): string => {
     }
     const delta = row.adjustment_total === null ? 0 : Number(row.adjustment_total);
 
-    return delta === 0 ? (row.final_score ?? '') : `${row.raw_score ?? '—'} ← ${row.final_score ?? '—'}`;
+    return delta === 0 ? markText(row.final_score) : `${markText(row.raw_score)} ← ${markText(row.final_score)}`;
 };
 
 function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student, placeMissing }: Props) {
@@ -203,22 +235,72 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
 
         return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], 'ar'));
     }, [finalRows]);
+    const listPeriods = useMemo(() => final?.periods ?? [], [final]);
+    // With periods chosen, each subject's columns sit under its name (as on «سجل الدرجات»).
+    const subjectGroups = useMemo((): Record<string, string | null> | undefined => {
+        if (listPeriods.length === 0) {
+            return undefined;
+        }
+        const out: Record<string, string | null> = {};
+        subjectColumns.forEach(([id, name]) => {
+            listPeriods.forEach((_, k) => {
+                out[`subject-${id}-p${k}`] = name;
+            });
+            out[`subject-${id}`] = name;
+        });
+
+        return out;
+    }, [listPeriods, subjectColumns]);
     const finalColumns: AttendanceColumn<FinalStudent>[] = [
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'code', header: f.code, kind: 'text', cell: (row) => <span dir="ltr">{row.student_code ?? '—'}</span>, text: (row) => row.student_code ?? '' },
         { id: 'place', header: f.place, kind: 'text', cell: (row) => `${row.class_name} — ${row.section_name}` },
-        ...subjectColumns.map(
-            ([id, name]): AttendanceColumn<FinalStudent> => ({
+        // Each subject: with periods chosen, its periods' marks then «النهائية» under the subject's name (as «سجل
+        // الدرجات» groups its columns); none chosen, one column — the final mark.
+        ...subjectColumns.flatMap(([id, name]): AttendanceColumn<FinalStudent>[] => [
+            ...listPeriods.map(
+                (p, k): AttendanceColumn<FinalStudent> => ({
+                    id: `subject-${id}-p${k}`,
+                    header: p.group ? `${p.group.split(' › ').pop()} › ${p.label}` : p.label,
+                    kind: 'num',
+                    cell: (row) => {
+                        const s = row.subjects.find((x) => x.subject_id === id);
+
+                        return <ListMark value={s?.periods?.[p.key] ?? null} max={s?.max_score ?? '100'} />;
+                    },
+                    text: (row) => markText(row.subjects.find((x) => x.subject_id === id)?.periods?.[p.key] ?? null),
+                    sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.periods?.[p.key] ?? -1),
+                }),
+            ),
+            {
                 id: `subject-${id}`,
-                header: name,
+                header: listPeriods.length > 0 ? f.finalColumn : name,
                 kind: 'plain',
                 className: 'sis-decision-mark-col',
                 cell: (row) => <SubjectMark row={row.subjects.find((x) => x.subject_id === id)} />,
-                text: (row) => markText(row.subjects.find((x) => x.subject_id === id)),
+                text: (row) => subjectMarkText(row.subjects.find((x) => x.subject_id === id)),
                 sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.final_score ?? -1),
-            }),
-        ),
-        { id: 'verdict', header: f.verdict, kind: 'status', tone: (row) => VERDICT_TONE[row.verdict] ?? 0, cell: (row) => f.verdicts[row.verdict], sort: (row) => row.verdict },
+            },
+        ]),
+        // «المجموع» and «المعدل» (owner's request, 2026-12-08).
+        { id: 'total', header: f.total, kind: 'num', cell: (row) => <span dir="ltr">{row.total === null ? '—' : `${markText(row.total)} / ${markText(row.max_total)}`}</span>, text: (row) => markText(row.total), sort: (row) => Number(row.total ?? -1) },
+        { id: 'average', header: f.average, kind: 'num', cell: (row) => <span dir="ltr">{row.average === null ? '—' : `${row.average}%`}</span>, text: (row) => row.average ?? '', sort: (row) => Number(row.average ?? -1) },
+        // «إعفاء عام» in its own colour in this column only (DEC-080).
+        {
+            id: 'verdict',
+            header: f.verdict,
+            kind: 'status',
+            tone: (row) => (row.general_exemption ? GENERAL_EXEMPTION_TONE : (VERDICT_TONE[row.verdict] ?? 0)),
+            cell: (row) => (row.general_exemption ? f.verdicts[5] : f.verdicts[row.verdict]),
+            sort: (row) => (row.general_exemption ? 0 : row.verdict),
+        },
+        {
+            id: 'individual',
+            header: f.individualColumn,
+            kind: 'text',
+            cell: (row) => (row.individual_exemptions.length === 0 ? '—' : row.individual_exemptions.map((x) => x.name).join('، ')),
+            sort: (row) => row.individual_exemptions.length,
+        },
         { id: 'failed-count', header: f.notPassedCount, kind: 'num', cell: (row) => num(String(row.failed.length)), sort: (row) => row.failed.length },
         {
             id: 'failed',
@@ -231,12 +313,12 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                     <span className="sis-decision-after">
                         {row.failed.map((x) => (
                             <span key={x.subject_id} className="sis-decision-delta is-down">
-                                {x.name} <span dir="ltr">{x.final ?? '—'}</span>
+                                {x.name} <span dir="ltr">{markText(x.final)}</span>
                             </span>
                         ))}
                     </span>
                 ),
-            text: (row) => row.failed.map((x) => `${x.name} ${x.final ?? '—'}`).join('، '),
+            text: (row) => row.failed.map((x) => `${x.name} ${markText(x.final)}`).join('، '),
             sort: (row) => row.failed.length,
         },
         { id: 'approvers', header: f.approvers, kind: 'text', cell: (row) => (row.approvers.length > 0 ? row.approvers.join('، ') : '—') },
@@ -251,6 +333,12 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         const out: Record<number, number> = {};
         finalRows.forEach((row) => {
             out[row.verdict] = (out[row.verdict] ?? 0) + 1;
+            if (row.general_exemption) {
+                out[5] = (out[5] ?? 0) + 1;
+            }
+            if (row.individual_exemptions.length > 0) {
+                out[6] = (out[6] ?? 0) + 1;
+            }
         });
 
         return out;
@@ -431,7 +519,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                 label: f.verdict,
                 commands: [
                     { id: 'grading-final-all', label: g.common.allStatuses, icon: LayoutGrid, iconTone: 'sky', pressed: verdicts.length === 0, count: verdicts.length === 0 ? finalRows.length : undefined, onSelect: () => go({ verdict: null }) },
-                    ...[1, 2, 3, 4].map((v) => ({
+                    ...[1, 2, 3, 4, 5, 6].map((v) => ({
                         id: `grading-final-verdict-${v}`,
                         label: f.verdicts[v],
                         icon: LayoutGrid,
@@ -476,7 +564,9 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         r.title,
     );
 
-    const placeGroups = usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet }, ['branch', 'department', 'class', 'section', 'subject', 'plan']);
+    // «المخطط» then its periods («الفترة»: several, all or none — owner's request, 2026-12-08); the chosen periods open
+    // with a student's result.
+    const placeGroups = usePlaceFilters('/exams/results', { academic_year_id: yearId, ...filters, sheet }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']);
 
     // ── An opened result's side panel (owner's request, 2026-12-08): the year and the subject stay; «المخطط الدراسي»
     // lists the student's scheme periods (several at once, as on «نتيجة الطالب»); «إظهار المعلومات» and «أعمدة الجدول»
@@ -555,12 +645,12 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                   partsGroup('result-columns', f.student.columns, Columns3, 'sky', RESULT_COLUMNS),
               ];
     // An opened result keeps only the year; «النتائج النهائية» has no «المادة» (owner's request, 2026-12-08).
-    const hiddenPlaces = ['branch', 'department', 'class', 'section', 'subject', 'plan'];
+    const hiddenPlaces = ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period'];
 
     const panel = student !== null ? [...placeGroups.filter((group) => !hiddenPlaces.includes(group.id)), ...studentPanel] : [
-        ...(sheet === 'students' ? placeGroups.filter((group) => group.id !== 'subject') : placeGroups),
+        ...(sheet === 'students' ? placeGroups.filter((group) => group.id !== 'subject') : placeGroups.filter((group) => group.id !== 'period')),
         ...(sheet === 'students'
-            ? [statusGroup(f.verdict, f.verdicts, [1, 2, 3, 4], verdicts, (v) => go({ verdict: v }))]
+            ? [statusGroup(f.verdict, f.verdicts, [1, 2, 3, 4, 5, 6], verdicts, (v) => go({ verdict: v }))]
             : sheet === 'subjects'
               ? [statusGroup(g.common.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => go({ status: v }))]
               : [statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => go({ status: v }))]),
@@ -595,6 +685,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                 rows={finalRows}
                 rowKey={(row) => row.enrollment_id}
                 columns={finalColumns}
+                columnGroups={subjectGroups}
                 emptyText={placeMissing.length > 0 ? f.placeFirst : f.empty}
                 selection={finalSelection}
                 onOpen={(row) => openStudent(row.enrollment_id)}
@@ -654,7 +745,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                     sections={[
                         {
                             id: 'res-trace',
-                            title: `${r.final}: ${detail.final_score ?? '—'} / ${detail.max_score} · ${g.resultStatus[detail.status]} · ${r.fingerprint}: ${detail.fingerprint.slice(0, 12)}`,
+                            title: `${r.final}: ${markText(detail.final_score)} / ${markText(detail.max_score)} · ${g.resultStatus[detail.status]} · ${r.fingerprint}: ${detail.fingerprint.slice(0, 12)}`,
                             plain: true,
                             content: <AttendanceTable caption={r.trace} storageKey="grading-results-trace" rows={detail.trace.nodes} rowKey={(n) => n.id} columns={traceColumns} emptyText={g.common.noData} fit={false} pageSize={200} />,
                         },

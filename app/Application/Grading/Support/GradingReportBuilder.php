@@ -63,7 +63,9 @@ final class GradingReportBuilder
                 'name' => (string) ($r['branch_name'] ?? '—'),
                 'department_name' => $r['department_name'],
             ]),
-            'teacher_results' => self::byTeacher($rows, $assignments, $teacherIds),
+            'teacher_results' => $byTeacher = self::byTeacher($rows, $assignments, $teacherIds),
+            // «التقارير الأكاديمية» for the teachers (owner's request, 2026-12-08): each teacher over all their subjects.
+            'teacher_summary' => self::teacherSummary($rows, $assignments, $teacherIds, $byTeacher),
             'ranking' => self::ranking($rows),
             'failing' => self::failing($rows),
         ];
@@ -123,6 +125,7 @@ final class GradingReportBuilder
         }
         $groups = [];
         $names = [];
+        $codes = [];
         foreach ($rows as $r) {
             $covering = array_values(array_filter($bySubject[(int) $r['subject_id']] ?? [], static fn (array $a): bool => self::covers($a, $r)));
             $main = array_values(array_filter($covering, static fn (array $a): bool => (int) $a['role'] === 1));
@@ -135,6 +138,7 @@ final class GradingReportBuilder
                 }
                 $seen[$tid] = true;
                 $names[$tid] = (string) $a['teacher_name'];
+                $codes[$tid] = isset($a['employee_code']) ? (string) $a['employee_code'] : null;
                 $groups[$tid.':'.$r['subject_id']][] = $r;
             }
         }
@@ -144,15 +148,84 @@ final class GradingReportBuilder
             $out[] = [
                 'id' => count($out) + 1,
                 'teacher_id' => (int) $tid,
+                // The teacher's employee number (owner's request, 2026-12-08).
+                'code' => $codes[(int) $tid] ?? null,
                 'name' => $names[(int) $tid],
+                'subject_id' => (int) $list[0]['subject_id'],
                 'subject_name' => (string) $list[0]['subject_name'],
                 'sections' => count(array_unique(array_map(static fn (array $r): int => (int) $r['section_id'], $list))),
                 ...self::stats($list),
+                ...self::bands($list),
             ];
         }
         usort($out, static fn (array $a, array $b): int => strcmp($a['name'].$a['subject_name'], $b['name'].$b['subject_name']));
 
         return $out;
+    }
+
+    /**
+     * Each teacher over all their subjects: the subjects, the sections, the counts and the marks of every result their
+     * subjects' rows hold (the same rows as «نتائج المدرس حسب المادة»).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<array<string, mixed>>  $assignments
+     * @param  list<int>  $teacherIds
+     * @param  list<array<string, mixed>>  $byTeacher
+     * @return list<array<string, mixed>>
+     */
+    private static function teacherSummary(array $rows, array $assignments, array $teacherIds, array $byTeacher): array
+    {
+        $subjectsOf = [];
+        foreach ($byTeacher as $t) {
+            $subjectsOf[$t['teacher_id']][(int) $t['subject_id']] = true;
+        }
+        $bySubject = [];
+        foreach ($assignments as $a) {
+            $bySubject[(int) $a['subject_id']][] = $a;
+        }
+        $lists = [];
+        $heads = [];
+        foreach ($rows as $r) {
+            $covering = array_values(array_filter($bySubject[(int) $r['subject_id']] ?? [], static fn (array $a): bool => self::covers($a, $r)));
+            $main = array_values(array_filter($covering, static fn (array $a): bool => (int) $a['role'] === 1));
+            $seen = [];
+            foreach ($main !== [] ? $main : $covering as $a) {
+                $tid = (int) $a['teacher_id'];
+                if (isset($seen[$tid]) || ($teacherIds !== [] && ! in_array($tid, $teacherIds, true))) {
+                    continue;
+                }
+                $seen[$tid] = true;
+                $heads[$tid] = ['teacher_id' => $tid, 'code' => isset($a['employee_code']) ? (string) $a['employee_code'] : null, 'name' => (string) $a['teacher_name']];
+                $lists[$tid][] = $r;
+            }
+        }
+        $out = [];
+        foreach ($lists as $tid => $list) {
+            $out[] = [
+                'id' => $tid,
+                ...$heads[$tid],
+                'subjects' => count($subjectsOf[$tid] ?? []),
+                'sections' => count(array_unique(array_map(static fn (array $r): int => (int) $r['section_id'], $list))),
+                ...self::stats($list),
+            ];
+        }
+        usort($out, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $out;
+    }
+
+    /**
+     * How many shown marks fall in each band (below 50, 50–59 … 90 and above), in percent of their maximum.
+     *
+     * @param  list<array<string, mixed>>  $list
+     * @return array{b0: int, b50: int, b60: int, b70: int, b80: int, b90: int}
+     */
+    private static function bands(array $list): array
+    {
+        $pct = self::percents($list);
+        $bucket = static fn (float $lo, float $hi): int => count(array_filter($pct, static fn (float $p): bool => $p >= $lo && $p < $hi));
+
+        return ['b0' => $bucket(-INF, 50), 'b50' => $bucket(50, 60), 'b60' => $bucket(60, 70), 'b70' => $bucket(70, 80), 'b80' => $bucket(80, 90), 'b90' => $bucket(90, INF)];
     }
 
     /** @param array<string, mixed> $a @param array<string, mixed> $r */

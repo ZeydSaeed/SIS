@@ -103,9 +103,15 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->when($anyPlace, static fn ($q) => $inPlace($q, 'g.enrollment_id'))
             ->count();
 
+        // The students with a current result (the «النتائج النهائية للطلاب» badge, owner's request 2026-12-08).
+        $resultStudents = (int) DB::table(self::t('grading', 'subject_results'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('is_current', true)
+            ->distinct()->count('enrollment_id');
+
         return [
             'sheets' => $sheets,
             'results' => $results,
+            'result_students' => $resultStudents,
             'plans' => ['active' => (int) ($plans->active ?? 0), 'draft' => (int) ($plans->draft ?? 0)],
             'adjustments_pending' => $adjustments,
             'exemptions_pending' => $exemptions,
@@ -404,9 +410,11 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->where('r.academic_year_id', $academicYearId)->whereIn('r.enrollment_id', $ids)
             ->tap(static fn ($q) => self::match($q, 'r.subject_id', $filters['subject_id'] ?? null))
             ->orderBy('su.name')
-            ->get(self::RESULT_COLUMNS)
+            // With the calculation's nodes (the periods' marks, the coursework) — the list is one chosen place.
+            ->get([...self::RESULT_COLUMNS, 'r.trace'])
             ->each(static function (object $r) use (&$students): void {
-                $row = self::resultRow($r);
+                $trace = json_decode((string) $r->trace, true);
+                $row = self::resultRow($r) + ['nodes' => is_array($trace) ? ($trace['nodes'] ?? []) : []];
                 $id = $row['enrollment_id'];
                 $students[$id] ??= ['enrollment_id' => $id, 'student_name' => $row['student_name'], 'student_code' => $row['student_code'],
                     'class_name' => $row['class_name'], 'section_name' => $row['section_name'], 'section_id' => $row['section_id'], 'subjects' => []];
@@ -433,6 +441,41 @@ final class EloquentGradingReadRepository implements GradingReadPort
             });
 
         return ['students' => $ordered, 'more' => $more, 'approvers' => $approvers];
+    }
+
+    public function objections(int $schoolId, int $academicYearId, array $filters): array
+    {
+        return DB::table(self::t('exams', 'grade_reviews').' as v')
+            ->join(self::t('exams', 'student_grades').' as g', static fn ($j) => $j->on('g.id', '=', 'v.grade_id')->on('g.academic_year_id', '=', 'v.academic_year_id'))
+            ->join(self::t('enrollment', 'enrollments').' as e', 'e.id', '=', 'g.enrollment_id')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'e.student_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'e.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 'e.class_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
+            ->where('v.school_id', $schoolId)->where('v.academic_year_id', $academicYearId)
+            ->tap(static fn ($q) => self::match($q, 'e.branch_id', $filters['branch_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.department_id', $filters['department_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.class_id', $filters['class_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.section_id', $filters['section_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
+            ->orderByDesc('v.requested_at')->orderByDesc('v.id')
+            ->limit(2000)
+            ->get(['v.id', 'v.review_number', 'st.full_name', 'st.student_code', 'c.name as class_name', 's.name as section_name', 'su.name as subject_name',
+                'v.status', 'v.score_at_request', 'v.reason', 'v.requested_at', 'v.decided_at'])
+            ->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'number' => (string) $r->review_number,
+                'student_name' => (string) $r->full_name,
+                'student_code' => $r->student_code === null ? null : (string) $r->student_code,
+                'class_name' => (string) $r->class_name,
+                'section_name' => (string) $r->section_name,
+                'subject_name' => (string) $r->subject_name,
+                'status' => (string) $r->status,
+                'score' => $r->score_at_request === null ? null : (string) $r->score_at_request,
+                'reason' => (string) $r->reason,
+                'requested_at' => (string) $r->requested_at,
+                'decided_at' => $r->decided_at === null ? null : (string) $r->decided_at,
+            ])->all();
     }
 
     public function result(int $schoolId, int $resultId): ?array
@@ -660,12 +703,13 @@ final class EloquentGradingReadRepository implements GradingReadPort
         $assignments = DB::table(self::t('teachers', 'teaching_assignments').' as a')
             ->join(self::t('teachers', 'teachers').' as t', 't.id', '=', 'a.teacher_id')
             ->where('a.school_id', $schoolId)->where('a.academic_year_id', $academicYearId)->where('a.status', 1)
-            ->get(['a.teacher_id', 't.full_name as teacher_name', 'a.subject_id', 'a.branch_id', 'a.department_id', 'a.class_id', 'a.section_id', 'a.role'])
+            ->get(['a.teacher_id', 't.full_name as teacher_name', 't.employee_code', 'a.subject_id', 'a.branch_id', 'a.department_id', 'a.class_id', 'a.section_id', 'a.role'])
             ->map(static fn (object $r): array => (array) $r)->all();
 
         return [
             ...GradingReportBuilder::build($rows, $assignments, self::list($filters['teacher_id'] ?? null)),
             'progress' => $this->reportProgress($schoolId, $academicYearId, $filters),
+            'teacher_progress' => $this->teacherProgress($schoolId, $academicYearId, $filters),
             'teachers' => $this->reportActivity($schoolId, $academicYearId, $filters),
             'by_period' => $byPeriod,
         ];
@@ -692,6 +736,44 @@ final class EloquentGradingReadRepository implements GradingReadPort
     }
 
     /**
+     * «إنجاز الإدخال حسب المدرس» (owner's request, 2026-12-08): the sheets each teacher's active assignments cover (a
+     * whole-class / whole-school assignment covers each section — the «اسم المدرس» rule), by state.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<array<string, mixed>>
+     */
+    private function teacherProgress(int $schoolId, int $academicYearId, array $filters): array
+    {
+        return $this->filteredSheets($schoolId, $academicYearId, ['status' => null] + $filters)
+            ->join(self::t('teachers', 'teaching_assignments').' as ta', static fn ($j) => $j->on('ta.subject_id', '=', 'g.subject_id')
+                ->on('ta.school_id', '=', 'g.school_id')->on('ta.academic_year_id', '=', 'g.academic_year_id'))
+            ->join(self::t('teachers', 'teachers').' as tt', 'tt.id', '=', 'ta.teacher_id')
+            ->where('ta.status', 1)
+            ->where(static fn ($x) => $x->whereColumn('ta.section_id', 'g.section_id')
+                ->orWhere(static fn ($y) => $y->whereNull('ta.section_id')->where(static fn ($z) => $z->whereColumn('ta.class_id', 'c.id')->orWhereNull('ta.class_id'))))
+            ->groupBy('tt.id', 'tt.full_name', 'tt.employee_code')->orderBy('tt.full_name')
+            ->get([
+                'tt.id', 'tt.full_name as name', 'tt.employee_code as code',
+                DB::raw('count(distinct g.id) as sheets'),
+                DB::raw('count(distinct g.id) filter (where g.status = 1) as draft'),
+                DB::raw('count(distinct g.id) filter (where g.status in (2, 3)) as in_review'),
+                DB::raw('count(distinct g.id) filter (where g.status in (4, 5)) as approved'),
+                DB::raw('count(distinct g.subject_id) as subjects'),
+                DB::raw('max(g.updated_at) as last_change'),
+            ])->map(static fn (object $r): array => [
+                'id' => (int) $r->id,
+                'name' => (string) $r->name,
+                'code' => $r->code === null ? null : (string) $r->code,
+                'sheets' => (int) $r->sheets,
+                'draft' => (int) $r->draft,
+                'in_review' => (int) $r->in_review,
+                'approved' => (int) $r->approved,
+                'subjects' => (int) $r->subjects,
+                'last_change' => $r->last_change === null ? null : (string) $r->last_change,
+            ])->all();
+    }
+
+    /**
      * «نشاط إدخال الدرجات»: the marks each user entered — at the chosen places, subjects, schemes and periods (a period
      * brings the items under it); «اسم المدرس» = the marks those teachers entered.
      */
@@ -703,6 +785,8 @@ final class EloquentGradingReadRepository implements GradingReadPort
 
         return DB::table(self::t('exams', 'student_grades').' as g')
             ->join('users as u', 'u.id', '=', 'g.entered_by')
+            // The teacher behind the user (their employee number, owner's request 2026-12-08).
+            ->leftJoin(self::t('teachers', 'teachers').' as tt', 'tt.user_id', '=', 'u.id')
             ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)->whereNotNull('g.assessment_item_id')
             ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
             ->when($items !== null, static fn ($q) => $q->whereIn('g.assessment_item_id', $items === [] ? [0] : $items))
@@ -717,9 +801,9 @@ final class EloquentGradingReadRepository implements GradingReadPort
                 ->tap(static fn ($x) => self::match($x, 'e.section_id', $filters['section_id'] ?? null))))
             ->when(self::list($filters['teacher_id'] ?? null) !== [], static fn ($q) => $q->whereIn('g.entered_by', DB::table(self::t('teachers', 'teachers'))
                 ->whereIn('id', self::list($filters['teacher_id'] ?? null))->whereNotNull('user_id')->select('user_id')))
-            ->groupBy('u.id', 'u.name')->orderBy('u.name')
+            ->groupBy('u.id', 'u.name', 'tt.employee_code')->orderBy('u.name')
             ->get([
-                'u.id', 'u.name',
+                'u.id', 'u.name', 'tt.employee_code as code',
                 DB::raw('count(*) as entries'),
                 DB::raw('count(*) filter (where g.is_current) as current'),
                 DB::raw('count(*) filter (where g.correction_of_grade_id is not null) as corrections'),

@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { BarChart3, CalendarClock, Columns3, Download, Eye, IdCard, LayoutList, Printer } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import AppLogo from '@/components/app-logo';
-import { FormattedMark, GradingPage, useGradingRibbon, type PanelGroup } from '@/components/grading/grading-chrome';
+import { FormattedMark, markText, GradingPage, useGradingRibbon, type PanelGroup } from '@/components/grading/grading-chrome';
 import { useRegisterPageRibbon, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useResizableTableColumns } from '@/hooks/use-resizable-table-columns';
 import AppLayout from '@/layouts/app-layout';
@@ -73,7 +73,7 @@ const FINAL = 'final';
 const LTR = ({ children }: { children: ReactNode }) => <span dir="ltr">{children}</span>;
 const dash = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? '—' : v);
 const isZero = (v: string | null) => v === null || Number(v) === 0;
-const signed = (v: string) => (Number(v) > 0 ? `+${v}` : v);
+const signed = (v: string) => (Number(v) > 0 ? `+${markText(v)}` : markText(v));
 const years = (v: string | null) => (v ? v.replace(/^السنة الدراسية\s*/, '') : null);
 
 /** The hidden parts from the address (`hide=total,col-teacher`): the choice survives a reload and a shared link. */
@@ -325,7 +325,7 @@ function StudentResultContent({ yearId, result }: Props) {
     const statValue = (part: Part, m: Summary): ReactNode => {
         switch (part) {
             case 'total':
-                return <LTR>{dash(m.total)}</LTR>;
+                return <LTR>{markText(m.total)}</LTR>;
             case 'average':
                 return <LTR>{m.average === null ? '—' : `${m.average}%`}</LTR>;
             case 'section-rank':

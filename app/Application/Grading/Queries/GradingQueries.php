@@ -13,11 +13,15 @@ use App\Application\Grading\Support\ResultsService;
 use App\Domain\Exams\Data\PlanItemSnapshot;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
+use App\Domain\Grading\Data\ScoredSubject;
 use App\Domain\Grading\Data\StudentPlace;
 use App\Domain\Grading\Exceptions\GradingException;
 use App\Domain\Grading\Services\DecisionEffect;
+use App\Domain\Grading\Services\ExamExemption;
 use App\Domain\Grading\Services\GradebookWorkflow;
 use App\Domain\Grading\Services\GradingCoverage;
+use App\Domain\Grading\Services\ResultTrace;
+use App\Domain\Grading\Services\StudentStanding;
 use App\Domain\Grading\ValueObjects\DecisionStatus;
 use App\Domain\Grading\ValueObjects\ExemptionMethod;
 use App\Domain\Grading\ValueObjects\GradebookSheetStatus;
@@ -427,16 +431,45 @@ final class GradingQueries
      * @param  array<string, mixed>  $filters  `verdict` = the chosen verdicts (none = all)
      * @return array{students: list<array<string, mixed>>, more: bool}
      */
-    public function finalResults(int $schoolId, int $academicYearId, array $filters): array
+    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit = self::FINAL_RESULTS_LIMIT): array
     {
-        $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, self::FINAL_RESULTS_LIMIT);
+        $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, $limit);
         $verdicts = array_map('intval', (array) ($filters['verdict'] ?? []));
+        // The periods chosen in «الفترة» (owner's request, 2026-12-08): each subject shows its mark in each of them.
+        $periodKeys = array_values(array_filter(
+            $this->periodViews($schoolId, $academicYearId, array_map('intval', (array) ($filters['period_id'] ?? []))),
+            static fn (string $k): bool => $k !== GetStudentResultHandler::FINAL,
+        ));
         $rows = [];
         foreach ($out['students'] as $student) {
             $failed = [];
             $incomplete = false;
             $names = [];
-            foreach ($student['subjects'] as $r) {
+            $scored = [];
+            $counted = [];
+            $individual = [];
+            foreach ($student['subjects'] as $i => $r) {
+                $nodes = $r['nodes'] ?? [];
+                $marks = ResultTrace::periods($nodes);
+                $student['subjects'][$i]['periods'] = array_combine($periodKeys, array_map(static fn (string $k): ?string => $marks[$k]['score'] ?? null, $periodKeys)) ?: [];
+                // «إعفاء فردي»: the subject's yearly coursework above 89 (DEC-080).
+                $coursework = null;
+                foreach ($nodes as $node) {
+                    if (trim((string) ($node['title'] ?? '')) === ExamExemption::COURSEWORK_TITLE) {
+                        $coursework = ['score' => $node['score'] ?? null, 'max' => (string) ($node['max'] ?? '100')];
+                        break;
+                    }
+                }
+                $student['subjects'][$i]['coursework'] = $coursework['score'] ?? null;
+                $student['subjects'][$i]['individual'] = $coursework !== null && ExamExemption::individual($coursework['score'] === null ? null : (string) $coursework['score'], $coursework['max']);
+                if ($student['subjects'][$i]['individual']) {
+                    $individual[] = ['subject_id' => $r['subject_id'], 'name' => $r['subject_name'], 'coursework' => $coursework['score']];
+                }
+                unset($student['subjects'][$i]['nodes']);
+                $scored[] = new ScoredSubject((int) $r['subject_id'], $r['final_score'], (string) $r['max_score'], SubjectResultStatus::from((int) $r['status']));
+                if ($r['final_score'] !== null) {
+                    $counted[] = ['final' => (string) $r['final_score'], 'max' => (string) $r['max_score']];
+                }
                 $status = SubjectResultStatus::tryFrom((int) $r['status']);
                 if ($status === SubjectResultStatus::Failed || $status === SubjectResultStatus::Absent) {
                     $failed[] = ['subject_id' => $r['subject_id'], 'name' => $r['subject_name'], 'final' => $r['final_score'], 'max' => $r['max_score']];
@@ -447,13 +480,27 @@ final class GradingQueries
                 }
             }
             $verdict = StudentVerdict::of(count($failed), $incomplete);
-            if ($verdicts !== [] && ! in_array($verdict->value, $verdicts, true)) {
+            $standing = StudentStanding::summarize($scored);
+            // «إعفاء عام» on the scheme's final marks (DEC-080).
+            $general = ! $incomplete && ExamExemption::general($counted, $standing['average']);
+            // The verdict filter: 1–4 the verdicts, 5 = a general exemption, 6 = at least one individual exemption.
+            $matches = $verdicts === [] || in_array($verdict->value, $verdicts, true)
+                || (in_array(5, $verdicts, true) && $general) || (in_array(6, $verdicts, true) && $individual !== []);
+            if (! $matches) {
                 continue;
             }
-            $rows[] = [...$student, 'verdict' => $verdict->value, 'failed' => $failed, 'approvers' => array_keys($names)];
+            $rows[] = [...$student, 'verdict' => $verdict->value, 'failed' => $failed, 'approvers' => array_keys($names),
+                'total' => $standing['total'], 'max_total' => $standing['max_total'], 'average' => $standing['average'],
+                'general_exemption' => $general, 'individual_exemptions' => $individual];
         }
+        // Each chosen period's column: its key (title path), its own title and the heading it is under.
+        $periods = array_map(static function (string $key): array {
+            $parts = explode(ResultTrace::SEPARATOR, $key);
 
-        return ['students' => $rows, 'more' => $out['more']];
+            return ['key' => $key, 'label' => (string) end($parts), 'group' => count($parts) > 1 ? implode(ResultTrace::SEPARATOR, array_slice($parts, 0, -1)) : null];
+        }, $periodKeys);
+
+        return ['students' => $rows, 'more' => $out['more'], 'periods' => $periods];
     }
 
     /**
@@ -465,6 +512,25 @@ final class GradingQueries
     public function decisionPreview(int $schoolId, int $academicYearId, int $sectionId, int $userId, ?string $budget, ?array $priorities): array
     {
         return $this->decisionMarks->preview($schoolId, $academicYearId, $sectionId, $userId, $budget, $priorities);
+    }
+
+    /**
+     * The periods chosen in the side panel («الفترة», by item id) as the student result's views (by title path), the
+     * final result first (owner's request, 2026-12-08: the periods chosen on the list open with the student).
+     *
+     * @param  list<int>  $periodIds
+     * @return list<string>
+     */
+    public function periodViews(int $schoolId, int $academicYearId, array $periodIds): array
+    {
+        $views = [GetStudentResultHandler::FINAL];
+        foreach ($this->reads->lookups($schoolId, $academicYearId)['periods'] ?? [] as $p) {
+            if (in_array((int) $p['id'], $periodIds, true)) {
+                $views[] = GradingPlans::path($this->plans->items((int) $p['plan_id']), (int) $p['id']);
+            }
+        }
+
+        return $views;
     }
 
     /** @return array{budget: ?string, priorities: list<array{kind: string, id: int}>} */

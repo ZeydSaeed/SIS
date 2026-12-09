@@ -327,6 +327,25 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
             ->where('student.result.views.0.key', 'final'));
         $view("&sheet=students&student={$a}&period[]=final&period[]=unknown")->assertOk()
             ->assertInertia(fn ($x) => $x->has('student.result.views', 1)->where('student.result.views.0.key', 'final'));
+        // The list with a period chosen: each subject's mark in it; the total, the average and the exemptions (DEC-080).
+        $view("&sheet=students{$at}&period_id={$s['item']}")->assertOk()->assertInertia(fn ($x) => $x
+            ->has('final.periods', 1)->where('final.periods.0.key', 'النهائي')
+            ->where('final.students', fn ($rows) => collect($rows)->every(fn ($r) => array_key_exists('total', $r) && array_key_exists('average', $r)
+                && $r['general_exemption'] === false && is_array($r['individual_exemptions'])
+                && collect($r['subjects'])->every(fn ($sub) => array_key_exists('النهائي', $sub['periods'])))));
+        // «التقارير الأكاديمية» = the teachers' reports; «تقارير الطلاب» from «النتائج» (2026-12-08).
+        $view = fn (string $q) => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get($q);
+        $view("/exams/reports?academic_year_id={$p['year']}")->assertOk()->assertInertia(fn ($x) => $x->where('mode', 'teachers')
+            ->has('reports.teacher_summary')->has('reports.teacher_progress')->where('students', null));
+        // «تقارير الطلاب» are in «النتائج» only (2026-12-09): the old address leads there, in the results shell.
+        $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/student-reports?academic_year_id={$p['year']}")
+            ->assertRedirect("/results/reports?academic_year_id={$p['year']}");
+        $view("/results/reports?academic_year_id={$p['year']}")->assertOk()->assertInertia(fn ($x) => $x->where('mode', 'students')
+            ->has('resultsShell')->has('students.sign_ins')->has('students.objections')->has('students.exemptions')->has('reports.ranking'));
+        $view = fn (string $query) => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])->get("/exams/results?academic_year_id={$p['year']}{$query}");
+        // A period chosen in the list's «الفترة» opens with the student's result beside the final one (2026-12-08).
+        $view("&sheet=students{$at}&student={$a}&period_id={$s['item']}")->assertOk()
+            ->assertInertia(fn ($x) => $x->has('student.result.views', 2)->where('student.result.views.0.key', 'final')->where('student.result.views.1.key', 'النهائي'));
         $view("&sheet=subjects&student={$a}")->assertOk()->assertInertia(fn ($x) => $x->where('student', null));
     }
 

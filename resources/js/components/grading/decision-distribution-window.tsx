@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { useState } from 'react';
-import { GradingWindow, gradingPost } from '@/components/grading/grading-chrome';
+import { GradingWindow, gradingPost, markText } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
@@ -147,7 +147,7 @@ export function DecisionDistributionWindow({
                                         .replace(':helped', String(shown.helped))
                                         .replace(':students', String(shown.students))
                                         .replace(':given', String(shown.given))
-                                        .replace(':marks', shown.marks)}
+                                        .replace(':marks', markText(shown.marks))}
                                 </p>
                                 <p className="text-xs">{counts('a', shown.after)(counts('b', shown.before)(f.previewVerdicts))}</p>
                             </>

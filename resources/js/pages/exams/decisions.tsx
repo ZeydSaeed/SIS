@@ -10,7 +10,7 @@ import {
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages, chosenIds, toggleId, visitFilters } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, markText, GradingPage, GradingWindow, gradingPost, useGradingAbility, useGradingRibbon, statusGroup, usePlaceFilters, useGradingMessages, chosenIds, toggleId, visitFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRememberedSettings } from '@/components/grading/remembered-settings';
@@ -52,7 +52,7 @@ type Lookups = {
     departments: Array<{ id: number; name: string }>;
 };
 type Student = { enrollment_id: number; name: string; code: string | null; class_name: string; section_name: string };
-type Props = { yearId: number; kind: 'adjustments' | 'exemptions'; filters: { status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; subject_id?: number[] | null; plan_id?: number[] | null }; rows: Decision[]; lookups: Lookups; students: Student[] };
+type Props = { yearId: number; kind: 'adjustments' | 'exemptions'; filters: { status: number[] | null; branch_id?: number[] | null; department_id?: number[] | null; class_id?: number[] | null; section_id?: number[] | null; subject_id?: number[] | null; plan_id?: number[] | null; period_id?: number[] | null }; rows: Decision[]; lookups: Lookups; students: Student[] };
 
 const blank = { enrollment_id: '', subject_id: '', adjustment_type: '1', amount: '', reason: '', reference: '', authority: '', method: '1', score: '', department_id: '', class_id: '', section_id: '' };
 
@@ -95,9 +95,9 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
         exemptions
             ? { id: 'method', header: d.method, kind: 'text', cell: (row) => `${g.exemptionMethod[row.method ?? 1]}${row.score ? ` (${row.score})` : ''}` }
             : { id: 'type', header: d.type, kind: 'text', cell: (row) => g.adjustmentType[row.adjustment_type ?? 9] },
-        ...(exemptions ? [] : [{ id: 'amount', header: d.amount, kind: 'num' as const, cell: (row: Decision) => <span dir="ltr">{row.amount}</span>, sort: (row: Decision) => Number(row.amount) }]),
+        ...(exemptions ? [] : [{ id: 'amount', header: d.amount, kind: 'num' as const, cell: (row: Decision) => <span dir="ltr">{markText(row.amount)}</span>, sort: (row: Decision) => Number(row.amount) }]),
         // «الدرجة قبل القرار» / «بعد القرار» (owner's request, 2026-12-05): the change shown beside the mark after.
-        { id: 'before', header: d.markBefore, kind: 'num', className: 'sis-decision-mark-col', cell: (row) => <span dir="ltr" className="sis-decision-mark">{row.mark_before ?? '—'}</span>, text: (row) => row.mark_before ?? '', sort: (row) => Number(row.mark_before ?? -1) },
+        { id: 'before', header: d.markBefore, kind: 'num', className: 'sis-decision-mark-col', cell: (row) => <span dir="ltr" className="sis-decision-mark">{markText(row.mark_before)}</span>, text: (row) => row.mark_before ?? '', sort: (row) => Number(row.mark_before ?? -1) },
         {
             id: 'after',
             header: d.markAfter,
@@ -114,11 +114,11 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
 
                 return (
                     <span className={`sis-decision-after${row.mark_expected ? ' is-expected' : ''}`} title={row.mark_expected ? d.expectedHelp : undefined}>
-                        <span dir="ltr" className="sis-decision-mark">{row.mark_after}</span>
+                        <span dir="ltr" className="sis-decision-mark">{markText(row.mark_after)}</span>
                         {delta !== 0 ? (
                             <span dir="ltr" className={`sis-decision-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>
                                 {delta > 0 ? '+' : '−'}
-                                {Math.abs(delta).toFixed(2)}
+                                {markText(Math.abs(delta))}
                             </span>
                         ) : null}
                         {row.mark_expected ? <span className="sis-decision-expected">{d.expected}</span> : null}
@@ -221,7 +221,8 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     const display = (options: Array<{ value: string; label: string }>, value: string) => options.find((o) => o.value === value)?.label ?? '—';
 
     const panel = [
-        ...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan']),
+        // «المخطط» then its periods (owner's request, 2026-12-08): several, all or none.
+        ...usePlaceFilters(`/exams/${kind}`, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period']),
         statusGroup(g.common.status, g.decisionStatus, [1, 2, 3, 4], statuses, (v) => visitFilters(`/exams/${kind}`, yearId, filters, { status: v })),
     ];
     return (

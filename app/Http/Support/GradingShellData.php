@@ -41,11 +41,13 @@ final class GradingShellData
                 'approved' => $d['sheets']['approved'] + $d['sheets']['locked'],
                 'sheets' => array_sum($d['sheets']),
             ],
+            // The rail's badges = the work waiting, exact (owner's request, 2026-12-08): active schemes, draft sheets
+            // being entered, sheets waiting for approval, students with results, proposals waiting.
             'counts' => [
-                'schemes' => $d['plans']['active'] + $d['plans']['draft'],
+                'schemes' => $d['plans']['active'],
                 'gradebook' => $d['sheets']['draft'],
                 'review' => $d['sheets']['submitted'] + $d['sheets']['under_review'],
-                'results' => array_sum($d['results']),
+                'results' => $d['result_students'] ?? 0,
                 'adjustments' => $d['adjustments_pending'],
                 'exemptions' => $d['exemptions_pending'],
             ],

@@ -361,7 +361,8 @@ function SchemesContent({ yearId, filters, list, templates, detail, terms, looku
     const one = selection.targets.length === 1 ? selection.targets[0] : null;
     const columns: AttendanceColumn<Scheme>[] = [
         { id: 'name', header: sc.name, kind: 'name', cell: (row) => row.name },
-        { id: 'code', header: sc.code, kind: 'num', cell: (row) => <span dir="ltr">{row.code}</span>, text: (row) => row.code },
+        // «الرمز» as wide as its text (owner's request, 2026-12-08): a text column, not a narrow number one.
+        { id: 'code', header: sc.code, kind: 'text', cell: (row) => <span dir="ltr">{row.code}</span>, text: (row) => row.code },
         { id: 'type', header: sc.schemeType, kind: 'text', cell: (row) => row.scheme_type ?? '—' },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => STATUS_TONE[row.status] ?? 4, cell: (row) => g.schemeStatus[row.status] },
         { id: 'periods', header: sc.periods, kind: 'num', cell: (row) => <span dir="ltr">{row.exams}</span>, sort: (row) => row.exams },

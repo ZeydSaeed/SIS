@@ -33,7 +33,7 @@ import {
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
 import { RegisterHeadingSheet, type HeadingTemplate } from '@/components/grading/register-heading';
-import { GradingPage, GradingWindow, gradingPost, STATUS_TONE, useGradingAbility, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages, chosenIds, oneId, visitFilters } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, markText, STATUS_TONE, useGradingAbility, useGradingRibbon, usePlaceFilters, useGradeFormat, type PanelGroup, useGradingMessages, chosenIds, oneId, visitFilters } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -783,7 +783,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             header: gb.adjustmentMarks,
             kind: 'num',
             className: 'sis-grading-tint sis-grading-tint--decision sis-grading-block-start',
-            cell: (row) => <span dir="ltr">{row.adjustment ? (Number(row.adjustment) > 0 ? `+${row.adjustment}` : row.adjustment) : '—'}</span>,
+            cell: (row) => <span dir="ltr">{row.adjustment ? (Number(row.adjustment) > 0 ? `+${markText(row.adjustment)}` : markText(row.adjustment)) : '—'}</span>,
             text: (row) => row.adjustment ?? '',
             sort: (row) => Number(row.adjustment ?? 0),
         },
@@ -800,7 +800,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             header: gb.afterDecision,
             kind: 'num',
             className: 'sis-grading-tint sis-grading-tint--decision',
-            cell: (row) => <span dir="ltr" className={format.className(row.final ?? '', '100')}>{row.final ?? '—'}</span>,
+            cell: (row) => <span dir="ltr" className={format.className(row.final ?? '', '100')}>{markText(row.final)}</span>,
             text: (row) => row.final ?? '',
             sort: (row) => Number(row.final ?? -1),
         },

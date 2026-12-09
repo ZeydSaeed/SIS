@@ -11,6 +11,7 @@ use App\Application\Grading\Queries\GetStudentResultDetailsHandler;
 use App\Application\Grading\Queries\GetStudentResultHandler;
 use App\Application\Grading\Queries\GetStudentResultQuery;
 use App\Application\Grading\Support\DecisionMarksService;
+use App\Application\Results\Queries\GetStudentSignInsHandler;
 use App\Domain\Grading\Exceptions\GradingException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -150,7 +151,7 @@ final class GradingPageController extends GradingController
         $sheet = in_array($request->query('sheet'), self::RESULT_SHEETS, true)
             ? (string) $request->query('sheet')
             : ($request->has('preview') || $request->has('result') ? 'subjects' : 'students');
-        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'verdict']);
+        $filters = self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'verdict', 'period_id']);
         $school = $this->schoolId();
         // «معاينة الاحتساب» is one section's subject: only when exactly one of each is chosen.
         $sectionId = $filters['section_id'] !== null && count($filters['section_id']) === 1 ? $filters['section_id'][0] : null;
@@ -218,6 +219,11 @@ final class GradingPageController extends GradingController
             array_map(static fn (mixed $v): string => is_string($v) ? mb_substr($v, 0, 500) : '', is_array($raw) ? $raw : [$raw]),
             static fn (string $v): bool => $v !== '',
         )), 0, 30);
+        // None chosen on the result itself: the periods chosen in the list's «الفترة» (2026-12-08).
+        $listPeriods = self::idList($request, 'period_id');
+        if ($periods === [] && $listPeriods !== null) {
+            $periods = $this->queries->periodViews($schoolId, $yearId, $listPeriods);
+        }
         $result = $results->handle(new GetStudentResultQuery($schoolId, $yearId, $enrollmentId, $periods));
         if ($result === null) {
             return null;
@@ -285,30 +291,82 @@ final class GradingPageController extends GradingController
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
             'kind' => $table,
-            'filters' => self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id']),
+            'filters' => self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'period_id']),
             'rows' => $this->queries->decisions($table, $this->schoolId(), $yearId, self::idList($request, 'status'), self::lists($request, ['section_id', 'subject_id', 'plan_id'])),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
             'students' => $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
         ]);
     }
 
-    public function reports(Request $request, SectionEntryReadPort $entryReads): Response
+    /**
+     * «التقارير الأكاديمية» (owner's request, 2026-12-08): the teachers' reports — each teacher over their subjects, by
+     * subject, the marks' bands, the entry progress and activity — at the side panel's filters.
+     */
+    public function reports(Request $request): Response
     {
         $this->assertView($request);
         $yearId = $this->yearId($request);
-
-        // The side panel as on «سجل الدرجات» (owner's request, 2026-12-05): every report at the chosen places, subjects,
-        // schemes, periods, teachers and result states.
         $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
 
         return Inertia::render('exams/reports', [
             'gradingShell' => $this->shell($request, $yearId),
             'yearId' => $yearId,
+            'mode' => 'teachers',
             'filters' => $filters,
             'reports' => $this->queries->reads()->reports($this->schoolId(), $yearId, $filters),
-            // «التقارير الأكاديمية» moved here from «النتائج» (owner's request, 2026-12-07): the year's summary, the
-            // marks entered per subject and section, and what to follow up (the calculated results and the gradebook).
-            'academic' => $entryReads->figures($this->schoolId(), $yearId),
+            'academic' => null,
+            'students' => null,
+        ]);
+    }
+
+    /**
+     * «تقارير الطلاب» (owner's request, 2026-12-08; served at /results/reports in the «النتائج» shell only, 2026-12-09): the students' reports
+     * that were on «التقارير» — the year's summary, the results by subject, section, class and branch, the marks' bands,
+     * the ranking, the failing students, the marks entered and what to follow up — and the exemptions from the final
+     * exams (DEC-080), the students' sign-ins and their objections to their marks.
+     */
+    public function studentReports(Request $request, SectionEntryReadPort $entryReads, GetStudentSignInsHandler $signIns): Response
+    {
+        $this->assertView($request);
+        $yearId = $this->yearId($request);
+        $school = $this->schoolId();
+        $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
+        $final = $this->queries->finalResults($school, $yearId, [...$filters, 'period_id' => null, 'subject_id' => null], 3000);
+        $access = $signIns->handle($school, $yearId);
+
+        return Inertia::render('exams/reports', [
+            'gradingShell' => $this->shell($request, $yearId),
+            'yearId' => $yearId,
+            'mode' => 'students',
+            'filters' => $filters,
+            'reports' => $this->queries->reads()->reports($school, $yearId, $filters),
+            'academic' => $entryReads->figures($school, $yearId),
+            'students' => [
+                'exemptions' => array_values(array_map(static fn (array $s): array => [
+                    'id' => $s['enrollment_id'],
+                    'name' => $s['student_name'],
+                    'code' => $s['student_code'],
+                    'class_name' => $s['class_name'],
+                    'section_name' => $s['section_name'],
+                    'average' => $s['average'],
+                    'general' => $s['general_exemption'],
+                    'individual' => count($s['individual_exemptions']),
+                    'individual_subjects' => implode('، ', array_column($s['individual_exemptions'], 'name')),
+                ], array_filter($final['students'], static fn (array $s): bool => $s['general_exemption'] || $s['individual_exemptions'] !== []))),
+                'sign_ins' => array_values(array_map(static fn (array $s): array => [
+                    'id' => $s['enrollment_id'],
+                    'name' => $s['name'],
+                    'code' => $s['code'],
+                    'class_name' => $s['class'],
+                    'section_name' => $s['section'],
+                    'sign_ins' => $s['sign_ins'],
+                    'last_sign_in' => $s['last_sign_in'],
+                    'views' => $s['views'],
+                    'state' => $s['state'],
+                ], $access['students'])),
+                'sign_in_summary' => $access['summary'],
+                'objections' => $this->queries->reads()->objections($school, $yearId, $filters),
+            ],
         ]);
     }
 

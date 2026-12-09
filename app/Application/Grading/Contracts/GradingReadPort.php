@@ -74,6 +74,15 @@ interface GradingReadPort
     /** @return array<string, mixed>|null */
     public function result(int $schoolId, int $resultId): ?array;
 
+    /**
+     * «تقارير الطلاب» › the students' objections to their marks (exams.grade_reviews) at the panel's places and subjects
+     * (owner's request, 2026-12-08), newest first.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<array{id: int, number: string, student_name: string, student_code: ?string, class_name: string, section_name: string, subject_name: string, status: string, score: ?string, reason: string, requested_at: string, decided_at: ?string}>
+     */
+    public function objections(int $schoolId, int $academicYearId, array $filters): array;
+
     /** @return array{student: array<string, mixed>|null, results: list<array<string, mixed>>} */
     public function transcript(int $schoolId, int $academicYearId, int $enrollmentId): array;
 

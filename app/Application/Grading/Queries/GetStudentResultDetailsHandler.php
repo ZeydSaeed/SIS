@@ -3,6 +3,7 @@
 namespace App\Application\Grading\Queries;
 
 use App\Application\Grading\Contracts\StudentResultReadPort;
+use App\Domain\Grading\Services\ExamExemption;
 use App\Domain\Grading\ValueObjects\StudentVerdict;
 use App\Domain\Grading\ValueObjects\SubjectResultStatus;
 
@@ -41,8 +42,16 @@ final class GetStudentResultDetailsHandler
             }
         }
 
+        // «إعفاء عام» (DEC-080): every subject's final mark above 75 and the average above 90.
+        $counted = array_values(array_map(
+            static fn (array $s): array => ['final' => (string) $s['final_score'], 'max' => (string) $s['max_score']],
+            array_filter($result['subjects'], static fn (array $s): bool => $s['final_score'] !== null),
+        ));
+        $average = $result['summary']['average'] ?? null;
+
         return [
             'verdict' => StudentVerdict::of(count($failed), $incomplete)->value,
+            'general_exemption' => ! $incomplete && ExamExemption::general($counted, $average === null ? null : (string) $average),
             'failed' => $failed,
             'approvers' => $approvers,
             'approver_names' => array_keys($names),

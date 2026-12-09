@@ -397,7 +397,8 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         ['resultsManager' => $rm] = $this->approvedAndCalculated($s);
 
         $this->actingAs($rm)->withSession(['current_school_id' => $s['school']])
-            ->get('/exams/reports?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
+            // The year's figures are the students' reports' (owner's request, 2026-12-08: «تقارير الطلاب»).
+            ->get('/results/reports?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($p) => $p
             ->component('exams/reports')
             ->where('academic.sections.0.section_id', $s['section'])
             ->where('academic.sections.0.students', 3)

@@ -1,6 +1,7 @@
 import {
     ChartPie,
     ClipboardPen,
+    FileChartColumn,
     Eye,
     FileCog,
     GraduationCap,
@@ -48,6 +49,8 @@ export default function ResultsIndex() {
         { key: 'subjects', lines: [b.subjects], icon: ChartPie, href: '/results/entry-progress' },
         { key: 'access', lines: [b.access], icon: UserCheck, href: '/results/student-access' },
         { key: 'publish', lines: [b.publish], icon: Megaphone, href: '/results/grading-publications' },
+        // «تقارير الطلاب» (owner's request, 2026-12-08): results, ranking, exemptions, sign-ins, objections …
+        { key: 'student-reports', lines: [b.studentReports], icon: FileChartColumn, href: '/results/reports' },
     ];
     const cards: OverviewCard[] = items.map((item, index) => ({
         key: item.key,

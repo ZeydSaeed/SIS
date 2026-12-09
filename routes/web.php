@@ -460,7 +460,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/sheet/marks/{grade}/correct', [ResultsPageController::class, 'correctMark'])->whereNumber('grade')->name('sheet.marks.correct');
         // «التقارير الأكاديمية» (2026-11-30): structure, teachers and counts (read only; marks are not read).
         // «التقارير الأكاديمية» moved into «نظام الدرجات» › «التقارير» (owner's request, 2026-12-07).
-        Route::get('/reports', static fn (\Illuminate\Http\Request $request) => redirect()->route('exams.reports', $request->query()))->name('reports');
+        // «تقارير الطلاب» (owner's request, 2026-12-08): «النتائج»'s reports are the students' reports.
+        // «تقارير الطلاب» live here only, in the «النتائج» shell (owner's request, 2026-12-09).
+        Route::get('/reports', [\App\Http\Controllers\Grading\GradingPageController::class, 'studentReports'])->name('reports');
         Route::get('/show', [ResultsPageController::class, 'show'])->name('show');
         Route::get('/term', [ResultsPageController::class, 'term'])->name('term');
         Route::get('/transcript', [ResultsPageController::class, 'transcript'])->name('transcript');
@@ -502,6 +504,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/transcript/{enrollment}', [\App\Http\Controllers\Grading\StudentResultController::class, 'show'])->whereNumber('enrollment')->name('transcript.show');
         Route::get('/transcript/{enrollment}/export', [\App\Http\Controllers\Grading\StudentResultController::class, 'export'])->whereNumber('enrollment')->name('transcript.export');
         Route::get('/reports', [\App\Http\Controllers\Grading\GradingPageController::class, 'reports'])->name('reports');
+        // «تقارير الطلاب» (owner's request, 2026-12-08): the students' reports, opened from «النتائج».
+        // Old address of «تقارير الطلاب»: they are in «النتائج» only (2026-12-09).
+        Route::get('/student-reports', static fn (\Illuminate\Http\Request $request) => redirect()->route('results.reports', $request->query()))->name('student_reports');
         Route::get('/assignments', [\App\Http\Controllers\Grading\GradingPageController::class, 'assignments'])->name('assignments');
         Route::get('/{kind}', [\App\Http\Controllers\Grading\GradingPageController::class, 'decisions'])->where('kind', 'adjustments|exemptions')->name('decisions');
         Route::post('/adjustments', [\App\Http\Controllers\Grading\GradingActionController::class, 'proposeAdjustment'])->name('adjustments.store');

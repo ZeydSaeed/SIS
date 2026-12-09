@@ -1,6 +1,6 @@
 import { forwardRef, type ReactNode } from 'react';
 import AppLogo from '@/components/app-logo';
-import { FormattedMark } from '@/components/grading/grading-chrome';
+import { FormattedMark, markText } from '@/components/grading/grading-chrome';
 import { t } from '@/i18n';
 
 type Summary = {
@@ -53,6 +53,8 @@ export type FinalStudentResult = {
     };
     details: {
         verdict: number;
+        /** DEC-080: «إعفاء عام». */
+        general_exemption?: boolean;
         failed: Array<{ subject_id: number; subject_name: string; final_score: string | null; max_score: string }>;
         approvers: Record<number, string[]>;
         approver_names: string[];
@@ -107,7 +109,7 @@ const VERDICT_STATUS: Record<number, number> = { 1: 1, 2: 3, 3: 2, 4: 4 };
 const LTR = ({ children }: { children: ReactNode }) => <span dir="ltr">{children}</span>;
 const dash = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? '—' : v);
 const isZero = (v: string | null) => v === null || Number(v) === 0;
-const signed = (v: string) => (Number(v) > 0 ? `+${v}` : v);
+const signed = (v: string) => (Number(v) > 0 ? `+${markText(v)}` : markText(v));
 const years = (v: string | null) => (v ? v.replace(/^السنة الدراسية\s*/, '') : null);
 const percent = (v: number | null) => (v === null ? '—' : `${v}%`);
 
@@ -238,15 +240,15 @@ export const FinalStudentSheet = forwardRef<HTMLElement, { data: FinalStudentRes
 
     // One statistics value per view (the verdict and the approver are the final result's).
     const stats: Array<[string, (v: View) => ReactNode]> = [
-        [f.verdict, (v) => (v.key === FINAL_VIEW ? <span className={`sis-student-result__status--${VERDICT_STATUS[details.verdict] ?? 4}`}>{g.final.verdicts[details.verdict]}</span> : '—')],
-        [sr.summary.total, (v) => <LTR>{dash(v.summary.total)}</LTR>],
+        [f.verdict, (v) => (v.key === FINAL_VIEW ? <span className={`sis-student-result__status--${VERDICT_STATUS[details.verdict] ?? 4}`}>{details.general_exemption ? g.final.verdicts[5] : g.final.verdicts[details.verdict]}</span> : '—')],
+        [sr.summary.total, (v) => <LTR>{markText(v.summary.total)}</LTR>],
         [sr.summary.average, (v) => <LTR>{v.summary.average === null ? '—' : `${v.summary.average}%`}</LTR>],
         [sr.summary.sectionRank, (v) => ofText(v.summary.section_rank, v.summary.section_ranked, sr.summary.notRanked)],
         [sr.summary.classRank, (v) => ofText(v.summary.class_rank, v.summary.class_ranked, sr.summary.notRanked)],
         [sr.summary.subjects, (v) => <LTR>{v.summary.subjects}</LTR>],
         [sr.summary.passed, (v) => <LTR>{v.summary.passed}</LTR>],
         [f.failedCount, (v) => <LTR>{v.summary.failed.length}</LTR>],
-        [f.failed, (v) => (v.summary.failed.length === 0 ? sr.summary.noFailed : v.summary.failed.map((x) => `${x.subject_name} (${x.final_score ?? '—'})`).join('، '))],
+        [f.failed, (v) => (v.summary.failed.length === 0 ? sr.summary.noFailed : v.summary.failed.map((x) => `${x.subject_name} (${markText(x.final_score)})`).join('، '))],
         [f.approver, () => (details.approver_names.length === 0 ? '—' : details.approver_names.join('، '))],
     ];
     const a = profile.attendance;
@@ -277,7 +279,7 @@ export const FinalStudentSheet = forwardRef<HTMLElement, { data: FinalStudentRes
             ...(shown('section') ? [[sr.student.section, <LTR>{student.section_name}</LTR>] as [string, ReactNode]] : []),
         ],
         shown('verdict-line')
-            ? [[f.verdict, <span className={`sis-student-result__status--${VERDICT_STATUS[details.verdict] ?? 4}`}>{g.final.verdicts[details.verdict]}</span>] as [string, ReactNode]]
+            ? [[f.verdict, <span className={`sis-student-result__status--${VERDICT_STATUS[details.verdict] ?? 4}`}>{details.general_exemption ? g.final.verdicts[5] : g.final.verdicts[details.verdict]}</span>] as [string, ReactNode]]
             : [],
     ];
     const studentLink = `/attendance/reports?type=student_detail&student_id=${profile.student_id}`;

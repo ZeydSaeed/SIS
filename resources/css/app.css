@@ -23393,3 +23393,178 @@ body.sis-student-result-print .sis-student-result__table td {
 body.sis-student-result-print .sis-student-result__table tr {
     break-inside: avoid;
 }
+
+/* ── «نظام الدرجات» side bars and tables (owner's request, 2026-12-08) ─────────────────────────────────────────── */
+
+/* Each bar's fold switch in its top corner beside the page: the side panel's on its left, the rail's on its right. */
+.sis-bar-toggle-row {
+    display: flex;
+    flex: 0 0 auto;
+}
+.sis-bar-toggle-row--side { justify-content: center; }
+.sis-bar-toggle-row--rail { justify-content: flex-start; }
+.sis-att-board__rail--collapsed .sis-bar-toggle-row--rail { justify-content: center; }
+/* The switch is a white outline icon with no background (owner's request, 2026-12-08); the folded side column is a
+   dark strip like «التصفية»'s bar so the white icon shows; the rail is dark already. */
+.sis-bar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--sis-button-radius);
+    background: transparent;
+    color: #ffffff;
+    cursor: pointer;
+}
+/* Folded, the side column's switch is an outline only — no background (owner's request, 2026-12-08), dark on the
+   light page. */
+.sis-bar-toggle-row--side {
+    padding-block: 0.2rem;
+    background: transparent;
+}
+.sis-bar-toggle-row--side .sis-bar-toggle {
+    color: var(--sis-night);
+}
+.sis-bar-toggle-row--side .sis-bar-toggle:hover,
+.sis-bar-toggle-row--side .sis-bar-toggle:focus-visible {
+    background: transparent;
+    color: var(--sis-oxford);
+}
+.sis-bar-toggle:hover,
+.sis-bar-toggle:focus-visible {
+    background: color-mix(in srgb, #ffffff 16%, transparent);
+    outline: none;
+}
+
+/* The side panel reaches the foot of the page. */
+[data-grading-page] .sis-att-shell > .sis-att-board__side .sis-grading-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+}
+
+/* White tables: no tint per block of columns, per row kind or per decision state (the marks keep their colours). */
+[data-grading-page] .sis-attendance-table tbody td.sis-grading-tint,
+[data-grading-page] .sis-attendance-table tbody tr[class*='sis-decision-row--'] > td,
+[data-grading-page] .sis-attendance-table tbody tr.sis-scheme-tint > td,
+[data-grading-page] .sis-attendance-table tbody tr[class*='sis-grading-row--'] > td {
+    background-color: #ffffff;
+}
+
+/* One selection: the whole row in the selection colour, every cell (a coloured mark, a state) to the row's end. */
+[data-grading-page] .sis-attendance-table tbody tr.sis-admission-periods-table__row--selected > td {
+    background: var(--sis-hover) !important;
+}
+
+/* Every table's titles centred, the result's part titles too. */
+[data-grading-page] .sis-attendance-table thead th,
+.sis-student-result__table th,
+.sis-student-result__table th.is-text {
+    text-align: center;
+}
+.sis-student-result__part > h2 {
+    text-align: center;
+}
+
+/* The rail's fold switch: white outline, no background (the rail's own button look does not apply to it). */
+.sis-att-board__rail.sis-rail-card .sis-bar-toggle-row .sis-bar-toggle {
+    color: #ffffff !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+.sis-att-board__rail.sis-rail-card .sis-bar-toggle-row .sis-bar-toggle:hover,
+.sis-att-board__rail.sis-rail-card .sis-bar-toggle-row .sis-bar-toggle:focus-visible {
+    background: color-mix(in srgb, #ffffff 16%, transparent) !important;
+}
+
+/* The periods as a tree (owner's request, 2026-12-08, every page): a straight vertical line in the group's colour runs
+   down the side of the branch items (joined across the gaps between them) and a short tick leads from it to each
+   item; a deeper level sits further in on its own line. */
+.sis-grading-panel .sis-grading-chip.sis-grading-chip--sub {
+    position: relative;
+    overflow: visible;
+    padding-inline-start: 0.85rem;
+}
+.sis-grading-panel .sis-grading-chip.sis-grading-chip--sub::before {
+    content: '';
+    position: absolute;
+    inset-block: -0.3rem;
+    inset-inline-start: 0.15rem;
+    border-inline-start: 2px solid color-mix(in srgb, var(--chip) 70%, #ffffff);
+    pointer-events: none;
+}
+.sis-grading-panel .sis-grading-chip.sis-grading-chip--sub .sis-grading-chip__branch {
+    position: absolute;
+    inset-inline-start: 0.15rem;
+    top: 50%;
+    width: 0.55rem;
+    height: 0;
+    margin: 0;
+    border: 0;
+    border-block-start: 2px solid color-mix(in srgb, var(--chip) 70%, #ffffff);
+    opacity: 1;
+}
+
+/* The folded side column (owner's request, 2026-12-08): as the folded rail — a strip of the panel's cards by their
+   icons under the switch, as wide as the folded rail. */
+.sis-att-shell.sis-att-shell--side-collapsed:has(.sis-side-icons) {
+    grid-template-columns: 2.6rem minmax(0, 1fr) max-content;
+}
+.sis-att-shell.sis-att-shell--side-collapsed.sis-att-shell--rail-collapsed:has(.sis-side-icons) {
+    grid-template-columns: 2.6rem minmax(0, 1fr) 2.6rem;
+}
+.sis-side-icons {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    padding-block: 0.35rem;
+    border: 1px solid var(--sis-mist);
+    border-radius: var(--sis-surface-radius);
+    background: #ffffff;
+    min-height: 100%;
+}
+.sis-side-icons__btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--sis-button-radius);
+    background: transparent;
+    cursor: pointer;
+}
+.sis-side-icons__btn:hover,
+.sis-side-icons__btn:focus-visible {
+    background: color-mix(in srgb, var(--sis-mist) 35%, transparent);
+    outline: none;
+}
+.sis-side-icons__dot {
+    position: absolute;
+    top: 0.2rem;
+    inset-inline-end: 0.2rem;
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: var(--sis-admission-status-7);
+}
+
+/* «التصفية»'s bar and the panel are one piece (owner's request, 2026-12-08): no gap between them, the bar the
+   panel's top edge (its corners), the panel squared under it. */
+.sis-att-board__side:has(> .sis-panel-head + .sis-grading-panel) {
+    gap: 0;
+}
+.sis-att-board__side > .sis-panel-head:has(+ .sis-grading-panel) {
+    border-radius: var(--sis-surface-radius) var(--sis-surface-radius) 0 0;
+}
+.sis-att-board__side > .sis-panel-head + .sis-grading-panel {
+    border-top: 0;
+    border-radius: 0 0 var(--sis-surface-radius) var(--sis-surface-radius);
+}

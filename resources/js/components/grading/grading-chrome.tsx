@@ -24,7 +24,6 @@ import {
     Printer,
     RefreshCw,
     ShieldMinus,
-    Sigma,
     UserCheck,
     UsersRound,
     Layers,
@@ -38,6 +37,9 @@ import {
     Palette,
     School,
     Shapes,
+    Award,
+    PanelRightClose,
+    PanelRightOpen,
     type LucideIcon,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
@@ -51,6 +53,7 @@ import {
     zoomGroup,
     type IconTone,
     TableColumnsContext,
+    setTablesPrintAll,
     type TableColumnsApi,
     type TablePrintSource,
     useHomeFilterSpecs,
@@ -69,8 +72,7 @@ import {
 import { useRegisterPageTitlebarHome } from '@/components/sis/page-titlebar-home-context';
 import {
     PanelHead,
-    SideStrip,
-    useRailTitlebarToggle,
+    RailFoldToggle,
     useShellPanels,
 } from '@/components/sis/shell-panels';
 import { t } from '@/i18n';
@@ -95,7 +97,8 @@ export const SECTIONS: Array<{ key: GradingSection; href: string; icon: LucideIc
     { key: 'schemes', href: '/exams/schemes', icon: ListTree, tone: 'authority' },
     { key: 'gradebook', href: '/exams/gradebook', icon: PenLine, tone: 'ok' },
     { key: 'review', href: '/exams/review', icon: ClipboardCheck, tone: 'amber' },
-    { key: 'results', href: '/exams/results', icon: Sigma, tone: 'education' },
+    // A medal: the students' final result (owner's request, 2026-12-08; Σ was the old «احتساب»).
+    { key: 'results', href: '/exams/results', icon: Award, tone: 'education' },
     // «القرارات والإضافات» is a sheet of «النتائج النهائية ومعالجتها» now (DEC-078): no entry of its own.
     { key: 'exemptions', href: '/exams/exemptions', icon: ShieldMinus, tone: 'growth' },
     // «نتائج الطلاب» removed (owner's request, 2026-12-08): /exams/transcript leads to «النتائج النهائية للطلاب».
@@ -139,16 +142,49 @@ export function sectionLabel(key: GradingSection): string {
     return t().grading.sections[key];
 }
 
+/**
+ * The folded side column of «نظام الدرجات» and «النتائج» (owner's requests, 2026-12-08): as the folded rail, a strip
+ * of the panel's cards by their icons (each in its colour, its title on hover) under the switch that brings the column
+ * back — pressing a card's icon brings it back too.
+ */
+export function SideFoldStrip({ groups = [] }: { groups?: PanelGroup[] }) {
+    const panels = useShellPanels();
+    const label = `${t().shellPanels.show}: ${t().grading.panel.title}`;
+    const open = () => panels.set(['calendar', 'totals'], false);
+
+    return (
+        <nav className="sis-side-icons" aria-label={t().grading.panel.title}>
+            <div className="sis-bar-toggle-row sis-bar-toggle-row--side">
+                <button type="button" className="sis-bar-toggle" aria-expanded={false} title={label} aria-label={label} onClick={open}>
+                    <PanelRightOpen className="size-4" aria-hidden />
+                </button>
+            </div>
+            {groups.map((g) => {
+                const chosen = g.items.filter((i) => i.active && !i.heading).length;
+
+                return (
+                    <button key={g.id} type="button" className="sis-side-icons__btn" title={chosen > 0 ? `${g.title}: ${chosen}` : g.title} aria-label={g.title} onClick={open}>
+                        <g.icon className={`sis-att-tone sis-att-tone--${g.tone} size-4`} aria-hidden />
+                        {chosen > 0 ? <span className="sis-side-icons__dot" aria-hidden /> : null}
+                    </button>
+                );
+            })}
+        </nav>
+    );
+}
+
 function GradingRail({ current }: { current: GradingSection }) {
-    const collapsed = useShellPanels().isHidden('rail');
-    useRailTitlebarToggle();
+    const panels = useShellPanels();
+    const collapsed = panels.isHidden('rail');
     const counts = useGradingShell()?.counts ?? {};
+    const text = t().shellPanels;
 
     return (
         <nav
             className={`sis-att-board__rail sis-rail-card${collapsed ? ' sis-att-board__rail--collapsed' : ''}`}
             aria-label={t().grading.title}
         >
+            <RailFoldToggle />
             <div className="sis-rail-card__list">
                 {SECTIONS.map((item) => {
                     const label = sectionLabel(item.key);
@@ -167,7 +203,8 @@ function GradingRail({ current }: { current: GradingSection }) {
                             <span className="sis-rail-row__label">{label}</span>
                             {count !== undefined ? (
                                 <span className="sis-rail-row__count" dir="ltr">
-                                    {count > 999 ? '999+' : count}
+                                    {/* Exact (owner's request, 2026-12-08), grouped by thousands. */}
+                                    {count.toLocaleString('en-US')}
                                 </span>
                             ) : null}
                         </button>
@@ -238,15 +275,18 @@ export function GradingPage({
         <TableColumnsContext.Provider value={columns.api}>
         <WindowTrailProvider>
             <Head title={title} />
-            <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar">
+            {/* `data-grading-page`: the grading pages' own table look in app.css (white tables, one selection). */}
+            <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar" data-grading-page>
                 <div className="sis-admission-page-body">
                     {shell ? (
                         <div
                             className={`sis-att-shell${panels.isHidden('rail') ? ' sis-att-shell--rail-collapsed' : ''}${hideSide ? ' sis-att-shell--side-collapsed' : ''}`}
                         >
                             <aside className="sis-att-board__side" aria-label={t().grading.shell.side}>
+                                {/* Folded (its switch is in «التصفية»'s bar, owner's request 2026-12-08): a thin dark strip
+                                    with the switch alone, white outline, to bring the column back. */}
                                 {hideSide ? (
-                                    <SideStrip />
+                                    <SideFoldStrip groups={[...panel, ...columns.groups]} />
                                 ) : (
                                     <GradingSidePanel groups={[...panel, ...columns.groups]} current={current} summary={summary} />
                                 )}
@@ -380,133 +420,114 @@ export function printGradingData(): void {
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 
 /**
- * Prints the page's data as the page shows it: every table under the page title and the chosen filters, only the shown
- * columns, every row in the shown order (search and sort kept, not just the screen's page), the cells as drawn (mark
- * colours kept) — inputs become their values. The tables are drawn hidden in the page (its contexts kept), copied into
- * a hidden frame with the page's styles, and printed there.
+ * Prints the page exactly as it is (owner's requests, 2026-12-08: «طبق الأصل», only what is on the screen): a copy of
+ * the page's content — the heading it shows (not when hidden), its tables with their header rows, lines, borders, colours
+ * and order, only the shown columns — with every row (the tables show all their rows while copied, then return to their
+ * pages). Not printed: the selection column and highlight, the pages' buttons, the sheet tabs, tool bars and icons; a
+ * field prints as its value. A table wider than the paper turns the page to landscape and is scaled to fit. Printed
+ * from a hidden frame with the page's own styles.
  */
 export function usePrintData(title: string, panel: PanelGroup[], sources: () => TablePrintSource[]): ReactNode {
-    const [tables, setTables] = useState<TablePrintSource[] | null>(null);
-    const box = useRef<HTMLDivElement | null>(null);
-    const latest = useRef({ title, panel });
-    latest.current = { title, panel };
+    void panel;
+    void sources;
+    const latest = useRef(title);
+    latest.current = title;
     useEffect(() => {
-        const go = () => setTables(sources().filter((x) => x.columns.length > 0));
+        const go = () => {
+            setTablesPrintAll(true);
+            // Two frames for the tables to draw every row, then the copy (the tables return to their pages at once).
+            window.requestAnimationFrame(() =>
+                window.requestAnimationFrame(() => {
+                    try {
+                        printPage(latest.current);
+                    } finally {
+                        setTablesPrintAll(false);
+                    }
+                }),
+            );
+        };
         window.addEventListener(PRINT_EVENT, go);
 
         return () => window.removeEventListener(PRINT_EVENT, go);
-    }, [sources]);
-    useEffect(() => {
-        if (tables === null || box.current === null) {
-            return;
-        }
-        const clone = box.current.cloneNode(true) as HTMLElement;
-        // An input, a list or a button prints as its text; icons are left out.
-        const live = box.current.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
-        clone.querySelectorAll<HTMLElement>('input, select, textarea').forEach((el, i) => {
-            const src = live[i];
-            const span = document.createElement('span');
-            span.textContent =
-                src instanceof HTMLInputElement && (src.type === 'checkbox' || src.type === 'radio')
-                    ? src.checked ? '✓' : ''
-                    : src instanceof HTMLSelectElement
-                      ? (src.selectedOptions[0]?.textContent ?? '')
-                      : (src?.value ?? '');
-            el.replaceWith(span);
-        });
-        clone.querySelectorAll('svg').forEach((el) => el.remove());
-        clone.querySelectorAll('button').forEach((el) => el.replaceWith(document.createTextNode(el.textContent ?? '')));
-        const rp = t().grading.reports;
-        const lines = latest.current.panel
-            .filter((g) => !g.id.startsWith(COLUMN_GROUP) && g.items.some((i) => i.active && !i.heading))
-            .map((g) => `${g.title}: ${g.items.filter((i) => i.active && !i.heading).map((i) => i.label).join('، ')}`);
-        lines.push(`${rp.printedAt}: ${new Date().toLocaleString('ar-IQ')}`);
-        const wide = tables.some((x) => x.columns.length > 8);
-        const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((el) => el.outerHTML).join('');
-        const css = `
-            @page { size: A4 ${wide ? 'landscape' : 'portrait'}; margin: 10mm; }
-            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
-            html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
-            body { margin: 0; padding: 12px; font-family: 'Segoe UI', Tahoma, Calibri, Aptos, sans-serif; color: #1b263b; direction: rtl; }
-            h1 { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: #0d1b2a; }
-            h2 { margin: 14px 0 6px; font-size: 14px; font-weight: 700; color: #1b263b; }
-            .meta { margin: 0 0 10px; font-size: 11.5px; color: #415a77; line-height: 1.6; }
-            table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: auto; }
-            th, td { border: 1px solid #778da9; padding: 4px 6px; text-align: start; vertical-align: top; }
-            th { background: #e0e1dd; color: #0d1b2a; font-weight: 700; }
-            thead { display: table-header-group; }
-            tr { break-inside: avoid; }
-            td.n { text-align: center; white-space: nowrap; }
-            section { break-inside: auto; }`;
-        const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(latest.current.title)}</title>${styles}<style>${css}</style></head><body><h1>${escapeHtml(latest.current.title)}</h1><p class="meta">${lines.map(escapeHtml).join('<br>')}</p>${clone.innerHTML}</body></html>`;
-        setTables(null);
+    }, []);
 
-        const frame = document.createElement('iframe');
-        frame.setAttribute('aria-hidden', 'true');
-        frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-        document.body.appendChild(frame);
-        const doc = frame.contentDocument;
-        const win = frame.contentWindow;
-        if (doc === null || win === null) {
-            frame.remove();
+    return null;
+}
 
-            return;
-        }
-        doc.open();
-        doc.write(html);
-        doc.close();
-        let done = false;
-        const print = () => {
-            if (done) {
-                return;
-            }
-            done = true;
-            win.focus();
-            win.print();
-            window.setTimeout(() => frame.remove(), 1500);
-        };
-        frame.addEventListener('load', print);
-        // The page's styles are already cached; print even if «load» does not come.
-        window.setTimeout(print, 800);
-    }, [tables]);
-
-    if (tables === null) {
-        return null;
+function printPage(title: string): void {
+    const main = document.querySelector<HTMLElement>('[data-grading-page] .sis-att-shell__main') ?? document.querySelector<HTMLElement>('.sis-att-shell__main');
+    if (main === null) {
+        return;
     }
-    const rp = t().grading.reports;
+    const widest = Math.max(0, ...[...main.querySelectorAll<HTMLElement>('table')].map((el) => el.scrollWidth));
+    const copy = main.cloneNode(true) as HTMLElement;
+    // Not data: the selection column (and its <col>), the highlight, the pages, the sheet tabs, hidden marks.
+    copy.querySelectorAll('table').forEach((table) => {
+        if (table.querySelector('.sis-admission-drafts-table__select') !== null) {
+            table.querySelector('colgroup > col')?.remove();
+        }
+    });
+    copy.querySelectorAll('.sis-admission-drafts-table__select, .sis-admission-pagination, .sis-sheet-tabs, [hidden], caption, [role="toolbar"], [data-print-skip]').forEach((el) => el.remove());
+    copy.querySelectorAll('.sis-admission-periods-table__row--selected').forEach((el) => el.classList.remove('sis-admission-periods-table__row--selected'));
+    // Fields as their values, icons out, buttons as their text (the same as `printable`, on the live page's values).
+    const live = main.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea');
+    const liveValues = new Map<string, string>();
+    live.forEach((el, i) => liveValues.set(String(i), el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.textContent ?? '') : el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio') ? (el.checked ? '✓' : '') : el.value));
+    let n = 0;
+    main.querySelectorAll('input, select, textarea').forEach((el) => el.setAttribute('data-print-n', String(n++)));
+    copy.querySelectorAll<HTMLElement>('input, select, textarea').forEach((el) => {
+        const span = document.createElement('span');
+        span.textContent = liveValues.get(el.getAttribute('data-print-n') ?? '') ?? '';
+        el.replaceWith(span);
+    });
+    main.querySelectorAll('[data-print-n]').forEach((el) => el.removeAttribute('data-print-n'));
+    copy.querySelectorAll('svg').forEach((el) => el.remove());
+    copy.querySelectorAll('button').forEach((el) => el.replaceWith(document.createTextNode(el.textContent ?? '')));
 
-    return (
-        <div ref={box} hidden aria-hidden>
-            {tables.map((table, n) => (
-                <section key={n}>
-                    {tables.length > 1 ? <h2>{table.caption}</h2> : null}
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>#</th>
-                                {table.columns.map((c) => (
-                                    <th key={c.id}>{c.header}</th>
-                                ))}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {table.rows.map((row, i) => (
-                                <tr key={i}>
-                                    <td className="n">{i + 1}</td>
-                                    {table.columns.map((c) => (
-                                        <td key={c.id} className={c.kind === 'num' || c.kind === 'status' ? 'n' : undefined}>
-                                            {c.cell(row, i)}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    <p className="meta">{`${rp.rowCount}: ${table.rows.length}`}</p>
-                </section>
-            ))}
-        </div>
-    );
+    // The paper: A4 portrait ~ 718px wide at 96 dpi with 10mm margins; landscape ~ 1047px.
+    const landscape = widest > 718;
+    const room = landscape ? 1040 : 712;
+    const scale = widest > room ? room / widest : 1;
+    const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((el) => el.outerHTML).join('');
+    const css = `
+        @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+        body { margin: 0; padding: 0; direction: rtl; }
+        .sis-print-page { zoom: ${scale}; }
+        .sis-print-page, .sis-print-page * { overflow: visible !important; max-height: none !important; }
+        .sis-print-page thead { display: table-header-group; }
+        .sis-print-page tr { break-inside: avoid; }
+        .sis-print-page [style*="position: sticky"], .sis-print-page th, .sis-print-page td { position: static !important; }`;
+    const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${styles}<style>${css}</style></head><body><div class="sis-print-page ${main.className}"${main.closest('[data-grading-page]') ? ' data-grading-page' : ''}>${copy.innerHTML}</div></body></html>`;
+
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow;
+    if (doc === null || win === null) {
+        frame.remove();
+
+        return;
+    }
+    doc.open();
+    doc.write(html);
+    doc.close();
+    let done = false;
+    const print = () => {
+        if (done) {
+            return;
+        }
+        done = true;
+        win.focus();
+        win.print();
+        window.setTimeout(() => frame.remove(), 1500);
+    };
+    frame.addEventListener('load', print);
+    // The page's styles are already cached; print even if «load» does not come.
+    window.setTimeout(print, 800);
 }
 
 // ── Windows (owner's request, 2026-12-04) ─────────────────────────────────────────────────────────────────────────
@@ -729,13 +750,30 @@ export function useGradeFormat(): GradeFormat & { className: (value: string | nu
     };
 }
 
+/**
+ * A mark as text (owner's request, 2026-12-08: whole marks, no decimals): a whole value without its «.00» (49.00 → 49,
+ * +4.00 → +4); a value with a real fraction keeps it (the scheme decides the decimals; the calculation rounds).
+ */
+export function markText(value: string | number | null | undefined): string {
+    if (value === null || value === undefined || value === '') {
+        return '—';
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n)) {
+        return String(value);
+    }
+    const sign = typeof value === 'string' && value.trim().startsWith('+') ? '+' : '';
+
+    return Number.isInteger(n) ? `${sign}${n}` : `${sign}${String(value).replace(/^\+/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}`;
+}
+
 /** A mark shown with the conditional formatting. */
 export function FormattedMark({ value, max }: { value: string | null | undefined; max: string | number | null | undefined }) {
     const format = useGradeFormat();
 
     return (
         <span dir="ltr" className={format.className(value, max)}>
-            {value ?? '—'}
+            {markText(value)}
         </span>
     );
 }
@@ -1279,7 +1317,21 @@ export function SystemSidePanel({
 
     return (
         <>
-            <PanelHead panel="calendar" calendarTitle={p.title} />
+            {/* «التصفية»'s bar: the side column's fold switch in place of the arrow, white outline, no background
+                (owner's request, 2026-12-08) — it hides the whole column (a thin strip brings it back). */}
+            <div className="sis-panel-head">
+                <span>{p.title}</span>
+                <button
+                    type="button"
+                    className="sis-panel-head__btn"
+                    aria-expanded
+                    title={`${t().shellPanels.hide}: ${p.title}`}
+                    aria-label={`${t().shellPanels.hide}: ${p.title}`}
+                    onClick={() => panels.set(['calendar', 'totals'], true)}
+                >
+                    <PanelRightClose aria-hidden className="size-4" />
+                </button>
+            </div>
             {shown ? (
                 <div className="sis-grading-panel">
                     {anyChosen ? (

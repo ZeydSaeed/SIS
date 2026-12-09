@@ -3225,6 +3225,7 @@ export const ar = {
             reports: 'التقارير الأكاديمية',
             publish: 'نشر النتائج للطلاب',
             access: 'دخول الطلاب وعرض النتائج',
+            studentReports: 'تقارير الطلاب',
         },
         // «دخول الطلاب وعرض النتائج» (owner's request, 2026-12-07): from the sign-ins and result views in the security audit.
         studentAccess: {

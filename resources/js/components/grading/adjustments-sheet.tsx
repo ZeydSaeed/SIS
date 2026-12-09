@@ -2,7 +2,7 @@ import { Ban, Check, LayoutGrid, Plus, X } from 'lucide-react';
 import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AttendanceTable, selectionGroup, useAttendanceSelection, useRowViewer, type AttendanceColumn } from '@/components/attendance/attendance-chrome';
-import { DECISION_TONE, GradingWindow, gradingPost, toggleId, useGradingAbility } from '@/components/grading/grading-chrome';
+import { DECISION_TONE, GradingWindow, markText, gradingPost, toggleId, useGradingAbility } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { t } from '@/i18n';
@@ -70,8 +70,8 @@ export function useAdjustmentsSheet({
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name ?? d.general },
         { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
         { id: 'type', header: d.type, kind: 'text', cell: (row) => g.adjustmentType[row.adjustment_type ?? 9] },
-        { id: 'amount', header: d.amount, kind: 'num', cell: (row) => <span dir="ltr">{row.amount}</span>, sort: (row) => Number(row.amount) },
-        { id: 'before', header: d.markBefore, kind: 'num', className: 'sis-decision-mark-col', cell: (row) => <span dir="ltr" className="sis-decision-mark">{row.mark_before ?? '—'}</span>, text: (row) => row.mark_before ?? '', sort: (row) => Number(row.mark_before ?? -1) },
+        { id: 'amount', header: d.amount, kind: 'num', cell: (row) => <span dir="ltr">{markText(row.amount)}</span>, sort: (row) => Number(row.amount) },
+        { id: 'before', header: d.markBefore, kind: 'num', className: 'sis-decision-mark-col', cell: (row) => <span dir="ltr" className="sis-decision-mark">{markText(row.mark_before)}</span>, text: (row) => row.mark_before ?? '', sort: (row) => Number(row.mark_before ?? -1) },
         {
             id: 'after',
             header: d.markAfter,
@@ -85,11 +85,11 @@ export function useAdjustmentsSheet({
 
                 return (
                     <span className={`sis-decision-after${row.mark_expected ? ' is-expected' : ''}`} title={row.mark_expected ? d.expectedHelp : undefined}>
-                        <span dir="ltr" className="sis-decision-mark">{row.mark_after}</span>
+                        <span dir="ltr" className="sis-decision-mark">{markText(row.mark_after)}</span>
                         {delta !== 0 ? (
                             <span dir="ltr" className={`sis-decision-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>
                                 {delta > 0 ? '+' : '−'}
-                                {Math.abs(delta).toFixed(2)}
+                                {markText(Math.abs(delta))}
                             </span>
                         ) : null}
                         {row.mark_expected ? <span className="sis-decision-expected">{d.expected}</span> : null}

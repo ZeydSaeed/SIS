@@ -1,10 +1,11 @@
 import {
     CalendarDays,
     ChevronUp,
+    PanelLeftClose,
+    PanelLeftOpen,
     Percent,
 } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
-import { useRegisterPageTitlebarToggle } from '@/components/sis/page-titlebar-toggle-context';
 import { t } from '@/i18n';
 
 /** The panels a page may hide so its table is seen whole: the quick-link rail, the side calendar and the day's totals. */
@@ -66,6 +67,13 @@ export function useShellPanels() {
                 current.includes(panel)
                     ? current.filter((item) => item !== panel)
                     : [...current, panel],
+            ),
+        /** Several panels hidden or shown at once (a whole side column, owner's request 2026-12-08). */
+        set: (panels: ShellPanel[], hide: boolean) =>
+            setHidden(
+                hide
+                    ? [...current.filter((item) => !panels.includes(item)), ...panels]
+                    : current.filter((item) => !panels.includes(item)),
             ),
     };
 }
@@ -138,15 +146,24 @@ export function SideStrip() {
     );
 }
 
-/** The rail's fold switch lives in the title bar (next to the close button): registers it while the rail is on the page. */
-export function useRailTitlebarToggle(): void {
+/** The rail's fold switch in its top corner (owner's request, 2026-12-09: no switch in the title bar). */
+export function RailFoldToggle() {
     const text = t().shellPanels;
     const state = useShellPanels();
-    const shown = !state.isHidden('rail');
+    const collapsed = state.isHidden('rail');
 
-    useRegisterPageTitlebarToggle({
-        pressed: shown,
-        label: `${shown ? text.hide : text.show}: ${text.side}`,
-        onToggle: () => state.toggle('rail'),
-    });
+    return (
+        <div className="sis-bar-toggle-row sis-bar-toggle-row--rail">
+            <button
+                type="button"
+                className="sis-bar-toggle"
+                aria-expanded={!collapsed}
+                title={`${collapsed ? text.show : text.hide}: ${text.side}`}
+                aria-label={`${collapsed ? text.show : text.hide}: ${text.side}`}
+                onClick={() => state.toggle('rail')}
+            >
+                {collapsed ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
+            </button>
+        </div>
+    );
 }

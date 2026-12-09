@@ -57,6 +57,28 @@ export type TableColumnsApi = {
 export type TablePrintSource = { caption: string; columns: AttendanceColumn<any>[]; rows: unknown[] };
 export const TableColumnsContext = createContext<TableColumnsApi | null>(null);
 
+/**
+ * «طباعة البيانات» prints the page as it is (owner's request, 2026-12-08): while it copies the page, every table shows
+ * all its rows (not one page of them); then the tables return to their pages.
+ */
+let printAllRows = false;
+const printAllListeners = new Set<() => void>();
+export function setTablesPrintAll(on: boolean): void {
+    printAllRows = on;
+    printAllListeners.forEach((listener) => listener());
+}
+function usePrintAllRows(): boolean {
+    return useSyncExternalStore(
+        (listener) => {
+            printAllListeners.add(listener);
+
+            return () => printAllListeners.delete(listener);
+        },
+        () => printAllRows,
+        () => false,
+    );
+}
+
 /** The plain text of a column header (a string, or the text inside an element). */
 export function headerText(node: ReactNode): string {
     if (node === null || node === undefined || typeof node === 'boolean') {
@@ -1022,6 +1044,7 @@ export function AttendanceTable<T>({
     const cardRef = useRef<HTMLDivElement | null>(null);
     const scrollerRef = useRef<HTMLDivElement | null>(null);
     const sizing = useContext(TableSizingContext);
+    const printingAll = usePrintAllRows();
     /** Each column's width when its text is at full size (set by the last measure): the font shrinks only below it. */
     const neededRef = useRef<number[]>([]);
     const tableRef = useRef<HTMLTableElement | null>(null);
@@ -1117,8 +1140,10 @@ export function AttendanceTable<T>({
     const page = server ? server.page : Math.min(clientPage, lastPage);
     const shown = server
         ? sortedRows.slice(0, size)
-        : sortedRows.slice((page - 1) * size, page * size);
-    const offset = (page - 1) * (server ? server.perPage : size);
+        : printingAll
+          ? sortedRows
+          : sortedRows.slice((page - 1) * size, page * size);
+    const offset = printingAll && !server ? 0 : (page - 1) * (server ? server.perPage : size);
 
     // A window's table is measured again when its rows arrive (the student record loads after the window opens).
     // The room the table has changes when the sidebar, the section rail or the side cards open or fold (or the window is
@@ -1217,12 +1242,9 @@ export function AttendanceTable<T>({
                     const dialog = scrollerRef.current?.closest<HTMLElement>('.sis-admission-sheet-dialog');
                     dialog?.style.setProperty('--sis-sheet-w', `min(96vw, ${Math.ceil(total + (dialog.offsetWidth - room) + 4)}px)`);
                 }
-                if (room <= total || total <= 0) {
-                    return needed;
-                }
-                const spare = room - total;
-
-                return needed.map((w) => w + Math.floor((spare * w) / total));
+                // Each column exactly as wide as its content (owner's request, 2026-12-08: «بعرض مناسب للمحتوى»): the spare
+                // room is not shared out — the table is as wide as its columns.
+                return needed;
             }
             // Too narrow: the columns shrink in proportion (never below their header) so the whole table is on screen.
             if (room > 0 && total > room) {
@@ -1297,7 +1319,8 @@ export function AttendanceTable<T>({
         [columnSignature, headFixed],
     );
     // «تحديد»: a wider fixed column (scaled with the zoom like the checkbox itself).
-    const selectWidth = Math.round((selectColumnPx ?? SELECT_COLUMN_PX) * zoom);
+    // A table sized to its content (every «نظام الدرجات» table): the «تحديد» column fits its checkbox (2026-12-08).
+    const selectWidth = Math.round((selectColumnPx ?? (sizing === 'content' ? 34 : SELECT_COLUMN_PX)) * zoom);
     // A column with a chosen header direction: exactly its header text's width (the text kept on one line) + padding.
     const dirKey = columns.map((c) => `${c.id}:${c.headerDir ?? ''}`).join('|');
     useLayoutEffect(() => {

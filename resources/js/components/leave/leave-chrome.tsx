@@ -41,7 +41,7 @@ import {
 } from '@/components/sis/page-ribbon-context';
 import { t } from '@/i18n';
 import {
-    useRailTitlebarToggle,
+    RailFoldToggle,
     SideStrip,
     useShellPanels,
 } from '@/components/sis/shell-panels';
@@ -359,7 +359,6 @@ export function LeaveRail({
 }) {
     const l = t().leave;
     const collapsed = useShellPanels().isHidden('rail');
-    useRailTitlebarToggle();
     const badges = usePage<{ badges?: LeaveBadges }>().props.badges ?? {
         unread: 0,
         awaiting: 0,
@@ -372,6 +371,7 @@ export function LeaveRail({
             className={`sis-att-board__rail sis-rail-card sis-leave-rail${collapsed ? ' sis-att-board__rail--collapsed' : ''}`}
             aria-label={l.sections}
         >
+            <RailFoldToggle />
             <>
                     <div className="sis-rail-card__list">
                         {items

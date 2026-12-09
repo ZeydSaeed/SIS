@@ -43,6 +43,7 @@ import {
 } from "@/components/attendance/attendance-chrome";
 import { type DayTotalRow } from "@/components/attendance/day-board";
 import {
+    SideFoldStrip,
     SystemSidePanel,
     printGradingData,
     specGroup,
@@ -61,8 +62,7 @@ import {
 } from "@/components/sis/page-ribbon-context";
 import { useRegisterPageTitlebarHome } from "@/components/sis/page-titlebar-home-context";
 import {
-    SideStrip,
-    useRailTitlebarToggle,
+    RailFoldToggle,
     useShellPanels,
 } from "@/components/sis/shell-panels";
 import { t } from "@/i18n";
@@ -79,7 +79,8 @@ export type ResultsSection =
     | "teacher-view"
     | "subjects"
     | "access"
-    | "publish";
+    | "publish"
+    | "student-reports";
 
 const SECTIONS: Array<{
     key: ResultsSection;
@@ -150,6 +151,13 @@ const SECTIONS: Array<{
         icon: Megaphone,
         tone: "education",
     },
+    // «تقارير الطلاب» live in «النتائج» only (owner's request, 2026-12-09).
+    {
+        key: "student-reports",
+        href: "/results/reports",
+        icon: FileChartColumn,
+        tone: "sky",
+    },
 ];
 
 type ResultsShell = {
@@ -181,13 +189,13 @@ export function sectionLabel(key: ResultsSection): string {
         subjects: b.subjects,
         access: b.access,
         publish: b.publish,
+        "student-reports": b.studentReports,
     }[key];
 }
 
 /** The rail of the «النتائج» sections — the attendance rail (same markup and classes). */
 function ResultsRail({ current }: { current: ResultsSection | null }) {
     const collapsed = useShellPanels().isHidden("rail");
-    useRailTitlebarToggle();
     const counts =
         usePage<{ resultsShell?: ResultsShell | null }>().props.resultsShell
             ?.counts ?? {};
@@ -197,6 +205,7 @@ function ResultsRail({ current }: { current: ResultsSection | null }) {
             className={`sis-att-board__rail sis-rail-card${collapsed ? " sis-att-board__rail--collapsed" : ""}`}
             aria-label={t().modules.results}
         >
+            <RailFoldToggle />
             <div className="sis-rail-card__list">
                 {SECTIONS.map((item) => {
                     const label = sectionLabel(item.key);
@@ -333,7 +342,7 @@ export function ResultsPage({
                                 aria-label={t().results.shell.side}
                             >
                                 {hideSide ? (
-                                    <SideStrip />
+                                    <SideFoldStrip groups={groups} />
                                 ) : (
                                     <SystemSidePanel
                                         groups={groups}

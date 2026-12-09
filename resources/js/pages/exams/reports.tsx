@@ -3,12 +3,16 @@ import { BarChart3, ClipboardList, Columns3, Download, Eye, FileChartColumn, Git
 import { useMemo, useState } from 'react';
 import {
     AttendanceTable,
+    selectionGroup,
     useAttendanceHomeFilters,
+    useAttendanceSelection,
+    useRowViewer,
     useYearFilterSpec,
     visitWith,
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
 import {
+    markText,
     chosenIds,
     filtersQuery,
     GradingPage,
@@ -20,6 +24,7 @@ import {
     visitFilters,
     type PanelGroup,
 } from '@/components/grading/grading-chrome';
+import { ResultsPage } from '@/components/results/results-chrome';
 import { useRegisterPageRibbon, type PageRibbonCommand, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
@@ -30,7 +35,23 @@ type SubjectRow = Stats & { id: number; name: string; b0: number; b50: number; b
 type SectionRow = Stats & { id: number; name: string; class_name: string; branch_name: string | null };
 type ClassRow = Stats & { id: number; name: string };
 type BranchRow = Stats & { id: number; name: string; department_name: string | null };
-type TeacherResultRow = Stats & { id: number; teacher_id: number; name: string; subject_name: string; sections: number };
+type Bands = { b0: number; b50: number; b60: number; b70: number; b80: number; b90: number };
+/** A teacher in a subject (owner's request, 2026-12-08: the teachers' reports, with the employee number). */
+type TeacherResultRow = Stats & Bands & { id: number; teacher_id: number; code: string | null; name: string; subject_id: number; subject_name: string; sections: number };
+/** A teacher over all their subjects. */
+type TeacherSummaryRow = Stats & { id: number; teacher_id: number; code: string | null; name: string; subjects: number; sections: number };
+/** The sheets a teacher's assignments cover, by state. */
+type TeacherProgressRow = { id: number; code: string | null; name: string; subjects: number; sheets: number; draft: number; in_review: number; approved: number; last_change: string | null };
+/** «تقارير الطلاب»: the exemptions (DEC-080), the sign-ins and the objections. */
+type ExemptionRow = { id: number; name: string; code: string | null; class_name: string; section_name: string; average: string | null; general: boolean; individual: number; individual_subjects: string };
+type SignInRow = { id: number; name: string; code: string | null; class_name: string; section_name: string; sign_ins: number; last_sign_in: string | null; views: number; state: string };
+type ObjectionRow = { id: number; number: string; student_name: string; student_code: string | null; class_name: string; section_name: string; subject_name: string; status: string; score: string | null; reason: string; requested_at: string; decided_at: string | null };
+type StudentsExtra = {
+    exemptions: ExemptionRow[];
+    sign_ins: SignInRow[];
+    sign_in_summary: { students: number; accounts: number; signed_in: number; viewed: number; saved: number; forgotten: number };
+    objections: ObjectionRow[];
+};
 type RankRow = {
     id: number;
     name: string;
@@ -50,13 +71,15 @@ type RankRow = {
 };
 type FailingRow = { id: number; name: string; code: string | null; class_name: string; section_name: string; branch_name: string | null; subjects: number; failed: number; absent: number; failed_subjects: string };
 type ProgressRow = { id: number; name: string; sheets: number; draft: number; in_review: number; approved: number };
-type ActivityRow = { id: number; name: string; entries: number; current: number; corrections: number; last_entry: string | null };
+type ActivityRow = { id: number; name: string; code: string | null; entries: number; current: number; corrections: number; last_entry: string | null };
 type Reports = {
     subjects: SubjectRow[];
     sections: SectionRow[];
     classes: ClassRow[];
     branches: BranchRow[];
     teacher_results: TeacherResultRow[];
+    teacher_summary: TeacherSummaryRow[];
+    teacher_progress: TeacherProgressRow[];
     ranking: RankRow[];
     failing: FailingRow[];
     progress: ProgressRow[];
@@ -74,9 +97,13 @@ type Academic = {
 type FactRow = { id: number; item: string; value: string | number; tone: number };
 type MarksRow = { id: number; subject: string; place: string; marks: number; students: number };
 type AdviceRow = { id: number; level: string; text: string; action: string; tone: number };
-type Props = { yearId: number; filters: Filters; reports: Reports; academic: Academic };
+/** «التقارير الأكاديمية» = the teachers' reports; «تقارير الطلاب» (from «النتائج») = the students' (2026-12-08). */
+type Mode = 'teachers' | 'students';
+type Props = { yearId: number; mode?: Mode; filters: Filters; reports: Reports; academic: Academic | null; students: StudentsExtra | null };
 
-const VIEWS = ['overview', 'subjects', 'distribution', 'sections', 'classes', 'branches', 'teacherResults', 'ranking', 'failing', 'progress', 'teachers', 'marks', 'advice'] as const;
+const TEACHER_VIEWS = ['teacherSummary', 'teacherResults', 'teacherDistribution', 'teacherProgress', 'teachers'] as const;
+const STUDENT_VIEWS = ['overview', 'subjects', 'distribution', 'sections', 'classes', 'branches', 'ranking', 'failing', 'exemptions', 'signIns', 'objections', 'progress', 'marks', 'advice'] as const;
+const VIEWS = [...TEACHER_VIEWS, ...STUDENT_VIEWS] as const;
 type View = (typeof VIEWS)[number];
 
 /** One report column: its value is what the table shows, sorts, prints and downloads. */
@@ -98,6 +125,8 @@ type MarkClass = (value: string | null | undefined, max: string | number | null 
 type Report<T> = { key: View; label: string; icon: typeof BarChart3; tone: string; rows: T[]; columns: Col<T>[]; open?: (row: T) => void; empty: string };
 
 const VIEW_KEY = 'grading-reports.view';
+/** An objection's state in the shared status palette: submitted amber, under review neutral, accepted green, rejected rose. */
+const OBJECTION_TONE: Record<string, number> = { submitted: 3, under_review: 0, accepted: 1, rejected: 2, withdrawn: 4 };
 const HIDDEN_KEY = 'grading-reports.hidden';
 const show = (v: string | number | null | undefined) => (v === null || v === undefined || v === '' ? '—' : String(v));
 const pct = (part: number, whole: number) => (whole === 0 ? null : Number(((part / whole) * 100).toFixed(1)));
@@ -160,11 +189,17 @@ function toColumn<T>(c: Col<T>, markClass: MarkClass): AttendanceColumn<T> {
  * Prints the report's data alone (owner's request, 2026-12-05): a plain table of the shown columns and every row, under
  * the report's title and the chosen filters — not the page around it.
  */
-function printReport<T>(title: string, lines: string[], columns: Col<T>[], rows: T[]): void {
-    const rp = t().grading.reports;
+function printReport<T>(title: string, columns: Col<T>[], rows: T[], markClass: MarkClass): void {
     const head = columns.map((c) => `<th>${esc(c.header)}</th>`).join('');
+    // A coloured cell prints in its colour (the same rule as on the screen).
+    const cell = (c: Col<T>, r: T) => {
+        const v = c.value(r);
+        const cls = v === null || v === '' ? '' : c.band !== undefined ? (Number(v) > 0 ? markClass(String(c.band), 100) : '') : c.percent ? markClass(String(v), 100) : '';
+
+        return cls === '' ? esc(show(v)) : `<span class="${cls}">${esc(show(v))}</span>`;
+    };
     const body = rows
-        .map((r, i) => `<tr><td class="n">${i + 1}</td>${columns.map((c) => `<td class="${c.kind === 'num' || c.kind === 'status' ? 'n' : ''}">${esc(show(c.value(r)))}</td>`).join('')}</tr>`)
+        .map((r, i) => `<tr><td class="n">${i + 1}</td>${columns.map((c) => `<td class="${c.kind === 'num' || c.kind === 'status' ? 'n' : ''}">${cell(c, r)}</td>`).join('')}</tr>`)
         .join('');
     const css = `
         @page { size: A4 ${columns.length > 8 ? 'landscape' : 'portrait'}; margin: 10mm; }
@@ -178,9 +213,11 @@ function printReport<T>(title: string, lines: string[], columns: Col<T>[], rows:
         thead { display: table-header-group; }
         tr { break-inside: avoid; }
         td.n { text-align: center; direction: ltr; unicode-bidi: plaintext; white-space: nowrap; }
-        tbody tr:nth-child(even) td { background: #f4f5f2; }`;
-    const meta = [...lines, `${rp.rowCount}: ${rows.length}`, `${rp.printedAt}: ${new Date().toLocaleString('ar-IQ')}`].map(esc).join('<br>');
-    const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body><h1>${esc(title)}</h1><p class="meta">${meta}</p><table><thead><tr><th>#</th>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+        tbody td { background: #ffffff; }`;
+    // Only what the page shows (owner's request, 2026-12-08): the table with its shown columns — no title or filter
+    // lines; the page's styles so the marks keep their colours.
+    const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((el) => el.outerHTML).join('');
+    const html = `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>${styles}<style>${css}</style></head><body><table><thead><tr><th>#</th>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
 
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
@@ -226,10 +263,17 @@ function downloadReport<T>(title: string, columns: Col<T>[], rows: T[]): void {
 
 /** «التقارير» — every report at the side panel's filters (as on «سجل الدرجات»); each column shown or hidden; printed alone. */
 export default function GradingReports(props: Props) {
-    const breadcrumbs: BreadcrumbItem[] = [
-        { title: t().grading.title, href: '/exams' },
-        { title: t().grading.reports.title, href: '/exams/reports' },
-    ];
+    // «تقارير الطلاب» are in «إدخال / نشر النتائج» only (owner's request, 2026-12-09).
+    const breadcrumbs: BreadcrumbItem[] =
+        props.mode === 'students'
+            ? [
+                  { title: t().modules.results, href: '/results' },
+                  { title: t().grading.reports.studentsTitle, href: '/results/reports' },
+              ]
+            : [
+                  { title: t().grading.title, href: '/exams' },
+                  { title: t().grading.reports.title, href: '/exams/reports' },
+              ];
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -238,21 +282,26 @@ export default function GradingReports(props: Props) {
     );
 }
 
-function ReportsContent({ yearId, filters, reports, academic }: Props) {
+function ReportsContent({ yearId, mode = 'teachers', filters, reports, academic: academicProp, students: studentsExtra }: Props) {
     // The marks' conditional formatting colours the reports' cells too (owner's request, 2026-12-08).
     const markClass = useGradeFormat().className;
     const g = t().grading;
     const rp = g.reports;
     const p = g.panel;
     const lookups = useGradingShell()?.lookups;
+    // «التقارير الأكاديمية» = the teachers' reports, «تقارير الطلاب» = the students' (owner's request, 2026-12-08).
+    const views: readonly View[] = mode === 'students' ? STUDENT_VIEWS : TEACHER_VIEWS;
+    const path = mode === 'students' ? '/results/reports' : '/exams/reports';
+    const viewKey = `${VIEW_KEY}.${mode}`;
+    const academic: Academic = academicProp ?? { sections: [], subjects: [], marks: [] };
     const [view, setViewState] = useState<View>(() => {
-        const v = stored<string>(VIEW_KEY, 'subjects');
+        const v = stored<string>(viewKey, views[0]);
 
-        return (VIEWS as readonly string[]).includes(v) ? (v as View) : 'subjects';
+        return (views as readonly string[]).includes(v) ? (v as View) : views[0];
     });
     const setView = (v: View) => {
         setViewState(v);
-        window.localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+        window.localStorage.setItem(viewKey, JSON.stringify(v));
     };
     // The hidden columns of each report — kept in the browser, so a filter or a reload keeps them.
     const [hidden, setHiddenState] = useState<Record<string, string[]>>(() => stored(HIDDEN_KEY, {}));
@@ -399,6 +448,22 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             ],
             empty: g.results.empty,
         },
+        // ── The teachers (owner's request, 2026-12-08): with each one's employee number.
+        {
+            key: 'teacherSummary',
+            label: rp.teacherSummary,
+            icon: Users,
+            tone: 'authority',
+            rows: reports.teacher_summary ?? [],
+            columns: [
+                { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherSummaryRow) => r.name },
+                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherSummaryRow) => r.code },
+                { id: 'subjects', header: rp.subjectsCount, kind: 'num', value: (r: TeacherSummaryRow) => r.subjects },
+                { id: 'sections', header: rp.sections, kind: 'num', value: (r: TeacherSummaryRow) => r.sections },
+                ...statCols<TeacherSummaryRow>(),
+            ],
+            empty: g.results.empty,
+        },
         {
             key: 'teacherResults',
             label: rp.byTeacher,
@@ -407,11 +472,105 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             rows: reports.teacher_results,
             columns: [
                 { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherResultRow) => r.name },
+                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherResultRow) => r.code },
                 { id: 'subject', header: g.common.subject, kind: 'text', value: (r: TeacherResultRow) => r.subject_name },
                 { id: 'sections', header: rp.sections, kind: 'num', value: (r: TeacherResultRow) => r.sections },
                 ...statCols<TeacherResultRow>(),
             ],
             empty: g.results.empty,
+        },
+        {
+            key: 'teacherDistribution',
+            label: rp.teacherDistribution,
+            icon: BarChart3,
+            tone: 'sky',
+            rows: reports.teacher_results,
+            columns: [
+                { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherResultRow) => r.name },
+                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherResultRow) => r.code },
+                { id: 'subject', header: g.common.subject, kind: 'text', value: (r: TeacherResultRow) => r.subject_name },
+                { id: 'results', header: rp.results, kind: 'num', value: (r: TeacherResultRow) => r.results },
+                ...(['b0', 'b50', 'b60', 'b70', 'b80', 'b90'] as const).map((k, i): Col<TeacherResultRow> => ({ id: k, header: ['< 50', '50–59', '60–69', '70–79', '80–89', '≥ 90'][i], kind: 'num', value: (r) => r[k], band: [25, 55, 65, 75, 85, 95][i] })),
+                { id: 'avg', header: rp.average, kind: 'num', value: (r: TeacherResultRow) => r.average, percent: true },
+            ],
+            empty: g.results.empty,
+        },
+        {
+            key: 'teacherProgress',
+            label: rp.teacherProgress,
+            icon: ClipboardList,
+            tone: 'amber',
+            rows: reports.teacher_progress ?? [],
+            columns: [
+                { id: 'teacher', header: p.teacher, kind: 'name', value: (r: TeacherProgressRow) => r.name },
+                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: TeacherProgressRow) => r.code },
+                { id: 'subjects', header: rp.subjectsCount, kind: 'num', value: (r: TeacherProgressRow) => r.subjects },
+                { id: 'sheets', header: rp.teacherGradebook, kind: 'num', value: (r: TeacherProgressRow) => r.sheets },
+                { id: 'draft', header: g.dashboard.draftCol, kind: 'num', value: (r: TeacherProgressRow) => r.draft },
+                { id: 'review', header: g.dashboard.reviewCol, kind: 'num', value: (r: TeacherProgressRow) => r.in_review },
+                { id: 'approved', header: g.dashboard.approvedCol, kind: 'status', value: (r: TeacherProgressRow) => r.approved, tone: (r: TeacherProgressRow) => (r.approved === r.sheets && r.sheets > 0 ? 1 : 0) },
+                { id: 'done', header: rp.doneRate, kind: 'num', value: (r: TeacherProgressRow) => pct(r.approved, r.sheets), percent: true },
+                { id: 'last', header: rp.lastChange, kind: 'num', value: (r: TeacherProgressRow) => r.last_change?.slice(0, 16) ?? null },
+            ],
+            empty: g.dashboard.noSheets,
+        },
+        // ── The students' extras (owner's request, 2026-12-08): exemptions, sign-ins, objections.
+        {
+            key: 'exemptions',
+            label: rp.exemptionsReport,
+            icon: ListChecks,
+            tone: 'growth',
+            rows: studentsExtra?.exemptions ?? [],
+            columns: [
+                { id: 'student', header: g.common.student, kind: 'name', value: (r: ExemptionRow) => r.name },
+                { id: 'code', header: rp.code, kind: 'num', value: (r: ExemptionRow) => r.code },
+                { id: 'class', header: g.common.className, kind: 'text', value: (r: ExemptionRow) => r.class_name },
+                { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: ExemptionRow) => r.section_name },
+                { id: 'avg', header: rp.average, kind: 'num', value: (r: ExemptionRow) => (r.average === null ? null : Number(r.average)), percent: true },
+                { id: 'general', header: g.final.verdicts[5], kind: 'status', value: (r: ExemptionRow) => (r.general ? rp.yes : '—'), tone: (r: ExemptionRow) => (r.general ? 5 : 0) },
+                { id: 'individual', header: g.final.verdicts[6], kind: 'num', value: (r: ExemptionRow) => r.individual },
+                { id: 'subjects', header: rp.individualSubjects, kind: 'text', value: (r: ExemptionRow) => r.individual_subjects || null },
+            ],
+            open: (r: ExemptionRow) => router.visit(withYear(`/exams/results?sheet=students&student=${r.id}`)),
+            empty: g.common.noData,
+        },
+        {
+            key: 'signIns',
+            label: rp.signIns,
+            icon: UserRound,
+            tone: 'sky',
+            rows: studentsExtra?.sign_ins ?? [],
+            columns: [
+                { id: 'student', header: g.common.student, kind: 'name', value: (r: SignInRow) => r.name },
+                { id: 'code', header: rp.code, kind: 'num', value: (r: SignInRow) => r.code },
+                { id: 'class', header: g.common.className, kind: 'text', value: (r: SignInRow) => r.class_name },
+                { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: SignInRow) => r.section_name },
+                { id: 'sign_ins', header: rp.signInsCount, kind: 'num', value: (r: SignInRow) => r.sign_ins },
+                { id: 'last', header: rp.lastSignIn, kind: 'num', value: (r: SignInRow) => r.last_sign_in?.slice(0, 16) ?? null },
+                { id: 'views', header: rp.resultViews, kind: 'num', value: (r: SignInRow) => r.views },
+                { id: 'state', header: rp.idState, kind: 'status', value: (r: SignInRow) => t().results.studentAccess.states[r.state] ?? r.state, tone: (r: SignInRow) => (r.state === 'saved' ? 1 : r.state === 'forgotten' ? 2 : r.state === 'never' ? 3 : 0) },
+            ],
+            empty: g.common.noData,
+        },
+        {
+            key: 'objections',
+            label: rp.objections,
+            icon: UserX,
+            tone: 'rose',
+            rows: studentsExtra?.objections ?? [],
+            columns: [
+                { id: 'number', header: rp.objectionNumber, kind: 'num', value: (r: ObjectionRow) => r.number },
+                { id: 'student', header: g.common.student, kind: 'name', value: (r: ObjectionRow) => r.student_name },
+                { id: 'class', header: g.common.className, kind: 'text', value: (r: ObjectionRow) => r.class_name },
+                { id: 'section', header: g.common.sectionName, kind: 'num', value: (r: ObjectionRow) => r.section_name },
+                { id: 'subject', header: g.common.subject, kind: 'text', value: (r: ObjectionRow) => r.subject_name },
+                { id: 'score', header: rp.scoreAtRequest, kind: 'num', value: (r: ObjectionRow) => (r.score === null ? null : markText(r.score)) },
+                { id: 'status', header: g.common.status, kind: 'status', value: (r: ObjectionRow) => rp.objectionStatuses[r.status] ?? r.status, tone: (r: ObjectionRow) => OBJECTION_TONE[r.status] ?? 0 },
+                { id: 'reason', header: g.common.reason, kind: 'text', value: (r: ObjectionRow) => r.reason },
+                { id: 'requested', header: rp.requestedAt, kind: 'num', value: (r: ObjectionRow) => r.requested_at.slice(0, 16) },
+                { id: 'decided', header: rp.decidedAt, kind: 'num', value: (r: ObjectionRow) => r.decided_at?.slice(0, 16) ?? null },
+            ],
+            empty: g.common.noData,
         },
         {
             key: 'ranking',
@@ -466,7 +625,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             rows: reports.progress,
             columns: [
                 { id: 'name', header: g.common.subject, kind: 'name', value: (r: ProgressRow) => r.name },
-                { id: 'sheets', header: g.dashboard.sheetsCol, kind: 'num', value: (r: ProgressRow) => r.sheets },
+                { id: 'sheets', header: rp.teacherGradebook, kind: 'num', value: (r: ProgressRow) => r.sheets },
                 { id: 'draft', header: g.dashboard.draftCol, kind: 'num', value: (r: ProgressRow) => r.draft },
                 { id: 'review', header: g.dashboard.reviewCol, kind: 'num', value: (r: ProgressRow) => r.in_review },
                 { id: 'approved', header: g.dashboard.approvedCol, kind: 'status', value: (r: ProgressRow) => r.approved, tone: (r: ProgressRow) => (r.approved === r.sheets && r.sheets > 0 ? 1 : 0) },
@@ -483,6 +642,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             rows: reports.teachers,
             columns: [
                 { id: 'name', header: g.assignments.teacher, kind: 'name', value: (r: ActivityRow) => r.name },
+                { id: 'code', header: rp.teacherCode, kind: 'num', value: (r: ActivityRow) => r.code },
                 { id: 'entries', header: rp.entries, kind: 'num', value: (r: ActivityRow) => r.entries },
                 { id: 'current', header: rp.current, kind: 'num', value: (r: ActivityRow) => r.current },
                 { id: 'corrections', header: rp.corrections, kind: 'num', value: (r: ActivityRow) => r.corrections },
@@ -518,6 +678,9 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             empty: g.common.noData,
         },
     ] as unknown as Array<Report<never>>;
+    // Only this page's reports, in its order.
+    const own = views.map((k) => (all as unknown as Array<{ key: View }>).find((r) => r.key === k)).filter(Boolean) as unknown as Array<Report<never>>;
+    all.splice(0, all.length, ...own);
 
     const report = (all.find((r) => r.key === view) ?? all[0]) as unknown as Report<Record<string, unknown>>;
     const hiddenHere = hidden[report.key] ?? [];
@@ -549,8 +712,15 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
         return chosen.length === 0 ? [`${rp.filters}: ${rp.allData}`] : chosen;
     }, [filters, lookups]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const title = `${rp.title} — ${report.label}${reports.by_period ? ` · ${rp.byPeriod}` : ''}`;
-    const printNow = () => printReport(title, filterLines, shownColumns, report.rows);
+    const pageTitle = mode === 'students' ? rp.studentsTitle : rp.title;
+    const title = `${pageTitle} — ${report.label}${reports.by_period ? ` · ${rp.byPeriod}` : ''}`;
+    // The table's first column = «تحديد» and «تحرير» › «التحديد» (owner's request, 2026-12-08): view the chosen rows.
+    const tableColumns = shownColumns.map((c) => toColumn(c, markClass));
+    // Rows built on the page (the summary, the advice …) are new arrays each render: the selection keeps one per data.
+    const selectionRows = useMemo(() => report.rows, [view, reports, academicProp, studentsExtra]); // eslint-disable-line react-hooks/exhaustive-deps
+    const selection = useAttendanceSelection(selectionRows, (r) => Number(r.id), `grading-report-${report.key}`);
+    const viewer = useRowViewer(tableColumns, (r) => String(tableColumns[0]?.text?.(r) ?? ''));
+    const printNow = () => printReport(title, shownColumns, report.rows, markClass);
     const downloadNow = () => downloadReport(title, shownColumns, report.rows);
 
     // ── Ribbon: «تحرير» = the report and its columns; «تقارير» / «القوائم» = the reports; «أدوات» / «الملف» = print, download.
@@ -571,6 +741,7 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
     const countsKey = all.map((r) => r.rows.length).join(',');
     const edit = useMemo(
         (): PageRibbonGroup[] => [
+            selectionGroup('grading-reports-selection', selection.targets, viewer.open, null),
             { id: 'grading-reports-views', label: rp.report, commands: viewCommands },
             {
                 id: 'grading-reports-columns',
@@ -586,12 +757,12 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
             },
             {
                 id: 'grading-reports-output',
-                label: rp.title,
+                label: pageTitle,
                 commands: [{ id: 'grading-report-show-all', label: rp.showAll, icon: Eye, iconTone: 'authority', disabled: hiddenHere.length === 0, onSelect: showAll }, ...outputCommands],
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [view, hiddenKey, countsKey, filterLines],
+        [view, hiddenKey, countsKey, filterLines, selection.targets],
     );
     const lists = useMemo((): PageRibbonGroup[] => [{ id: 'grading-reports-lists', label: rp.title, commands: viewCommands }], [view, countsKey]); // eslint-disable-line react-hooks/exhaustive-deps
     useGradingRibbon('reports', {
@@ -609,14 +780,14 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
     );
     useRegisterPageRibbon('file', file);
 
-    const yearSpec = useYearFilterSpec(yearId, (year) => visitWith('/exams/reports', { academic_year_id: year }));
+    const yearSpec = useYearFilterSpec(yearId, (year) => visitWith(path, { academic_year_id: year }));
     useAttendanceHomeFilters([yearSpec], null, [yearId, yearSpec.options.length]);
 
     // ── Side panel: the same filters as «سجل الدرجات» (and the teacher, the result's state), the report, its columns.
     const statuses = chosenIds(filters.status);
     const panel: PanelGroup[] = [
-        ...usePlaceFilters('/exams/reports', { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher']),
-        statusGroup(p.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => visitFilters('/exams/reports', yearId, filters as Record<string, unknown>, { status: v })),
+        ...usePlaceFilters(path, { academic_year_id: yearId, ...filters }, ['branch', 'department', 'class', 'section', 'subject', 'plan', 'period', 'teacher']),
+        statusGroup(p.status, g.resultStatus, [1, 2, 3, 4, 5], statuses, (v) => visitFilters(path, yearId, filters as Record<string, unknown>, { status: v })),
         {
             id: 'report-view',
             title: rp.report,
@@ -638,19 +809,31 @@ function ReportsContent({ yearId, filters, reports, academic }: Props) {
         },
     ];
 
-    return (
-        <GradingPage title={title} current="reports" panel={panel}>
+    const table = (
+        <>
             <AttendanceTable
                 key={report.key}
                 caption={report.label}
                 storageKey={`grading-report-${report.key}`}
                 rows={report.rows}
                 rowKey={(r) => Number(r.id)}
-                columns={shownColumns.map((c) => toColumn(c, markClass))}
+                columns={tableColumns}
                 emptyText={shownColumns.length === 0 ? rp.noColumns : report.empty}
-                onOpen={report.open}
+                selection={selection}
+                onOpen={report.open ?? ((r) => viewer.open([r]))}
                 columnsPanel={false}
             />
+            {viewer.element}
+        </>
+    );
+
+    return mode === 'students' ? (
+        <ResultsPage title={title} current="student-reports" panel={panel}>
+            {table}
+        </ResultsPage>
+    ) : (
+        <GradingPage title={title} current="reports" panel={panel}>
+            {table}
         </GradingPage>
     );
 }

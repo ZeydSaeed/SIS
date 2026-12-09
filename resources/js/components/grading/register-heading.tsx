@@ -222,7 +222,8 @@ export function RegisterHeadingSheet({
         setDraft((d) => ({ ...d, margins: { ...d.margins, [side]: Math.max(0, Math.min(120, Number(value) || 0)) } }));
 
     return (
-        <div className={`sis-reg-head-wrap${editing ? ' is-editing' : ''}`}>
+        // `data-print-head`: «طباعة البيانات» prints this heading as shown (owner's request, 2026-12-08); its toolbar not.
+        <div className={`sis-reg-head-wrap${editing ? ' is-editing' : ''}`} data-print-head>
             {editing ? (
                 <div className="sis-reg-head-toolbar" role="toolbar" aria-label={h.toolbar}>
                     <div className="sis-reg-head-toolbar__group">

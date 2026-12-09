@@ -61,6 +61,9 @@ type Filters = { branch_id: number[] | null; department_id: number[] | null; cla
 type Props = { yearId: number; rows: Assignment[]; mineOnly: boolean; filters?: Filters };
 
 /** «تكليفات المعلمين» — who may enter which subject, place and part (read from teachers.teaching_assignments, the one source). */
+/** The parts of a subject in the shared status palette: basic, specialization, practical, theory. */
+const PART_TONE: Record<number, number> = { 1: 3, 2: 1, 3: 5, 4: 0 };
+
 export default function GradingAssignments(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         { title: t().grading.title, href: '/exams' },
@@ -111,7 +114,8 @@ function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
         { id: 'employment', header: tc.employmentType, kind: 'text', cell: (row) => (row.employment === null ? '—' : (tc.employmentTypes as Record<number, string>)[row.employment] ?? '—') },
         { id: 'class', header: tc.classColumn, kind: 'text', cell: (row) => row.classes || '—' },
         { id: 'section', header: tc.section, kind: 'text', cell: (row) => row.sections || '—' },
-        { id: 'count', header: tc.subjectsCountColumn, kind: 'num', cell: (row) => <span dir="ltr">{row.subjects.length}</span>, sort: (row) => row.subjects.length },
+        // A teacher with no subject stands out (owner's request, 2026-12-08: the values coloured).
+        { id: 'count', header: tc.subjectsCountColumn, kind: 'status', tone: (row) => (row.subjects.length === 0 ? 2 : 1), cell: (row) => <span dir="ltr">{row.subjects.length}</span>, sort: (row) => row.subjects.length },
         { id: 'subjects', header: tc.subjectsColumn, kind: 'text', cell: (row) => row.subjects.join('، ') || '—', text: (row) => row.subjects.join('، ') },
         { id: 'hours', header: tc.totalHours, kind: 'num', cell: (row) => <span dir="ltr">{row.hours ?? '—'}</span>, sort: (row) => row.hours ?? -1 },
         { id: 'status', header: tc.statusColumn, kind: 'status', tone: (row) => (row.status === 1 ? 1 : 4), cell: (row) => (row.status === 1 ? tc.statusActive : tc.statusInactive) },
@@ -119,12 +123,13 @@ function AssignmentsContent({ yearId, rows, mineOnly, filters }: Props) {
     // A teacher's assignments (double click): subject, part, place, role and state of each.
     const assignmentColumns: AttendanceColumn<Assignment>[] = [
         { id: 'subject', header: g.common.subject, kind: 'name', cell: (row) => row.subject_name },
-        { id: 'part', header: a.part, kind: 'text', cell: (row) => (row.subject_type === null ? a.whole : a.parts[row.subject_type]) },
+        // Each part of a subject in its own colour; the whole subject neutral (owner's request, 2026-12-08).
+        { id: 'part', header: a.part, kind: 'status', tone: (row) => (row.subject_type === null ? 4 : (PART_TONE[row.subject_type] ?? 0)), cell: (row) => (row.subject_type === null ? a.whole : a.parts[row.subject_type]) },
         { id: 'branch', header: g.common.branch, kind: 'text', cell: (row) => row.branch_name },
         { id: 'department', header: g.common.specialization, kind: 'text', cell: (row) => row.department_name ?? g.common.all },
         { id: 'class', header: g.common.className, kind: 'text', cell: (row) => row.class_name ?? g.common.all },
         { id: 'section', header: g.common.sectionName, kind: 'text', cell: (row) => row.section_name ?? g.common.all },
-        { id: 'role', header: a.role, kind: 'text', cell: (row) => (row.role === 1 ? a.main : a.assistant) },
+        { id: 'role', header: a.role, kind: 'status', tone: (row) => (row.role === 1 ? 1 : 5), cell: (row) => (row.role === 1 ? a.main : a.assistant) },
         { id: 'status', header: g.common.status, kind: 'status', tone: (row) => (row.active ? 1 : 4), cell: (row) => (row.active ? a.active : a.ended) },
     ];
     const viewer = useRowViewer(columns, (row) => row.name);

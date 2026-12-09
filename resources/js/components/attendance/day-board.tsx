@@ -42,7 +42,7 @@ import { dayOfWeekLabel } from '@/components/sis/status-chip';
 import {
     PanelHead,
     SideStrip,
-    useRailTitlebarToggle,
+    RailFoldToggle,
     useShellPanels,
 } from '@/components/sis/shell-panels';
 import { t } from '@/i18n';
@@ -556,7 +556,6 @@ export function AttendanceRail({
 }) {
     const a = t().attendanceSystem;
     const collapsed = useShellPanels().isHidden('rail');
-    useRailTitlebarToggle();
     const page = usePage<{
         attendanceShell?: { counts?: Record<string, number> } | null;
     }>();
@@ -573,6 +572,7 @@ export function AttendanceRail({
             className={`sis-att-board__rail sis-rail-card${collapsed ? ' sis-att-board__rail--collapsed' : ''}`}
             aria-label={a.nav.label}
         >
+            <RailFoldToggle />
             <>
                     <div className="sis-rail-card__list">
                         {rail.map((item) => (
