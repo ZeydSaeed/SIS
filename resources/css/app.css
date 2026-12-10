@@ -23668,3 +23668,20 @@ body.sis-student-result-print .sis-student-result__table tr {
     pointer-events: none;
 }
 .sis-grading-panel__head .sis-grading-icon-btn + .sis-grading-icon-btn::before { background: rgb(255 255 255 / 0.7); }
+
+/* «المستخدمون» (owner's request, 2026-12-11): a page of 25 accounts that glides up and down inside the table, both
+   scrollbars hidden (the wheel and Shift + wheel still move it), as tall as the page allows, the pages under it. */
+[data-grading-page] .sis-users-table.sis-attendance-table--embedded .sis-admission-drafts-table__scroller {
+    max-height: calc(100dvh - 10.5rem) !important;
+    scrollbar-width: none;
+}
+[data-grading-page] .sis-users-table.sis-attendance-table--embedded .sis-admission-drafts-table__scroller::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+[data-grading-page] .sis-users-table.sis-attendance-table--embedded thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}

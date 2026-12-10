@@ -670,7 +670,8 @@ export function useSmoothWindowScroll(): void {
             s.frame = requestAnimationFrame(step);
         };
         const onWheel = (event: WheelEvent) => {
-            if (event.ctrlKey || !(event.target instanceof Element)) {
+            // A table that glides by itself (`useSmoothVerticalScroll`) has taken the turn already: one glide, not two.
+            if (event.defaultPrevented || event.ctrlKey || !(event.target instanceof Element)) {
                 return;
             }
             const unit = (el: HTMLElement, axis: Axis) => (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? (axis === 'y' ? el.clientHeight : el.clientWidth) : 1);
