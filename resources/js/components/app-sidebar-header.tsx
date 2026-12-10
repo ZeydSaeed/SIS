@@ -38,6 +38,7 @@ import {
     isCurriculaWorkspacePath,
     isSubjectsWorkspacePath,
 } from '@/lib/curriculum-create-subject-event';
+import { isGradingLayoutPath } from '@/components/sis/titlebar-ssot';
 import appearance from '@/routes/appearance';
 import { edit as profileEdit } from '@/routes/profile';
 import { dashboard } from '@/routes';
@@ -397,9 +398,11 @@ export function AppSidebarHeader({
     const isCurriculumPage =
         currentPath === '/curriculum' || currentPath.startsWith('/curriculum/');
     // «النتائج» (2026-11-28): the same Word tabs as «المناهج» (owner's request).
-    const hasWordTabs = ['/curriculum', '/students', '/admission', '/enrollments', '/organization', '/teachers', '/timetable', '/attendance', '/leave', '/results', '/exams'].some(
-        (base) => currentPath === base || currentPath.startsWith(`${base}/`),
-    );
+    const hasWordTabs =
+        isGradingLayoutPath(currentPath) ||
+        ['/curriculum', '/students', '/admission', '/enrollments', '/organization', '/teachers', '/timetable', '/attendance', '/leave', '/results'].some(
+            (base) => currentPath === base || currentPath.startsWith(`${base}/`),
+        );
 
     // القبول / الطلاب / التسجيل / المناهج / المعلمون / الغرف الدراسية / الجدول المدرسي / الحضور:
     // windows open centred and fully visible in the viewport; maximized they cover the title bar + ribbon.
@@ -414,11 +417,9 @@ export function AppSidebarHeader({
         '/attendance',
         // «النتائج» (owner's request, 2026-11-30): every window centred and fully visible, as on «الحضور».
         '/results',
-        // «نظام الدرجات» (2026-12-04): the same centred windows.
-        '/exams',
     ].some(
         (base) => currentPath === base || currentPath.startsWith(`${base}/`),
-    );
+    ) || isGradingLayoutPath(currentPath); // «نظام الدرجات» and the modules laid out as it: the same centred windows.
 
     const chromeClassName = [
         'sis-chrome',

@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // Each action's fine permission (PermissionCatalog) on top of the module checks; false = the module checks only.
+    'fine_permissions' => env('SECURITY_FINE_PERMISSIONS', true),
+
     'permissions' => [
         'students.view' => 'View student records',
         'students.create' => 'Create student records',

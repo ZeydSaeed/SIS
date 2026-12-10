@@ -2430,6 +2430,14 @@ An approver lets another user decide leave in the school between two dates. The 
 
 **Indexes:** `UNIQUE(email)`, `PARTIAL(status) WHERE status = 1`
 
+> **Physical table (2026-12-09, migration `2026_12_09_120000_add_account_fields_to_users_and_roles`, PD-013..PD-015):** the
+> accounts live in Laravel's `public.users` (`name`, `email`, `password`, 2FA columns). Added: `username VARCHAR(50)`
+> (UNIQUE on `LOWER(username)` where not null — sign-in by username), `phone VARCHAR(20)`, `staff_code VARCHAR(30)`
+> (الرقم التعريفي, UNIQUE on `UPPER(staff_code)`), `status SMALLINT NOT NULL DEFAULT 1` (CHECK 1 active / 2 inactive,
+> BTREE — the users page filters by it), `must_change_password BOOLEAN NOT NULL DEFAULT false`, `last_login_at TIMESTAMP`,
+> `updated_by BIGINT FK → users (SET NULL)`. `email` became nullable (a teacher's account has none). An account is never
+> deleted: it is stopped (`status = 2`). A teacher's account is linked by the existing `teachers.teachers.user_id`.
+
 ### `security.roles`
 
 | Column | Type | Constraints |
@@ -2440,8 +2448,13 @@ An approver lets another user decide leave in the school between two dates. The 
 | description | TEXT | |
 | is_system | BOOLEAN | NOT NULL DEFAULT false |
 | created_at | TIMESTAMPTZ | NOT NULL |
+| is_active | BOOLEAN | NOT NULL DEFAULT true (2026-12-09 — a stopped role gives nothing; never deleted) |
+| updated_at | TIMESTAMP | nullable (2026-12-09) |
 
 **Indexes:** `UNIQUE(code)`
+
+**Catalog (2026-12-09):** the permissions and the job roles are seeded from `App\Security\Authorization\PermissionCatalog`
+(227 permissions, 9 job roles); roles made on «المستخدمون» are `is_system = false` with code `custom_<hex>`.
 
 ### `security.permissions`
 
@@ -2476,8 +2489,12 @@ An approver lets another user decide leave in the school between two dates. The 
 | effective_from | DATE | NOT NULL |
 | effective_to | DATE | |
 | created_at | TIMESTAMPTZ | NOT NULL |
+| assigned_by | BIGINT | FK → users (SET NULL), nullable (2026-12-09) |
+| ended_by | BIGINT | FK → users (SET NULL), nullable (2026-12-09) |
 
 **Indexes:** `BTREE(user_id)`, `BTREE(school_id)`, `BTREE(user_id, role_id)`
+
+**History (2026-12-09):** ending a role sets `effective_to` (yesterday, so it stops at once) and `ended_by`; the row is kept.
 
 ### `security.scopes`
 

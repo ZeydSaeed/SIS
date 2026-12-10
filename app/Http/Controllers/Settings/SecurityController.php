@@ -58,6 +58,10 @@ class SecurityController extends Controller
         $request->user()->update([
             'password' => $request->password,
         ]);
+        // «المستخدمون» (2026-12-09): the temporary password is replaced — the account may open the system again.
+        if ($request->user()->must_change_password) {
+            $request->user()->forceFill(['must_change_password' => false])->save();
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'flash.passwordUpdated']);
 

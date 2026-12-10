@@ -32,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(append: [
             RequestTelemetryMiddleware::class,
             SecurityHeadersMiddleware::class,
+            \App\Security\Middleware\EnforceRoutePermission::class,
         ]);
 
         $middleware->throttleApi('api');
@@ -42,11 +43,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->web(append: [
             CorrelationIdMiddleware::class,
+            // «المستخدمون» (2026-12-09): a stopped account is signed out; a forced password change comes first.
+            \App\Security\Middleware\EnsureAccountUsable::class,
             SchoolContextMiddleware::class,
             HandleAppearance::class,
             HandleLocale::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            // «المستخدمون والصلاحيات» (2026-12-09): each action's fine permission (PermissionCatalog::ROUTES).
+            \App\Security\Middleware\EnforceRoutePermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

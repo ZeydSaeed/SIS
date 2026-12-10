@@ -25,6 +25,9 @@ import {
     ScrollText,
     UserPlus,
     UserRound,
+    UserCog,
+    Gavel,
+    Inbox,
     Users,
     Workflow,
     Plane,
@@ -78,7 +81,10 @@ type ModuleKey =
     | 'documents'
     | 'communication'
     | 'workflow'
-    | 'reports';
+    | 'reports'
+    | 'users'
+    | 'committee'
+    | 'committeeInbox';
 
 const MODULE_DEFS: Record<
     ModuleKey,
@@ -112,6 +118,9 @@ const MODULE_DEFS: Record<
     communication: { href: '/communication', icon: MessagesSquare },
     workflow: { href: '/workflow', icon: Workflow },
     reports: { href: '/reports', icon: FileBarChart },
+    users: { href: '/users', icon: UserCog },
+    committee: { href: '/committee', icon: Gavel },
+    committeeInbox: { href: '/committee/inbox', icon: Inbox },
 };
 
 function moduleItem(key: ModuleKey): SisModuleNavItem {
@@ -167,6 +176,8 @@ export function getSisSidebarSections(): SisNavSection[] {
                 moduleItem('exams'),
                 moduleItem('grades'),
                 moduleItem('results'),
+                moduleItem('committee'),
+                moduleItem('committeeInbox'),
             ],
         },
         {
@@ -196,6 +207,7 @@ export function getSisSidebarSections(): SisNavSection[] {
                 moduleItem('documents'),
                 moduleItem('reports'),
                 moduleItem('workflow'),
+                moduleItem('users'),
             ],
         },
     ];

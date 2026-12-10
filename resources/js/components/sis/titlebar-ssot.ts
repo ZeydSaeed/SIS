@@ -24,7 +24,21 @@ export const TITLEBAR_OPS_ACCENT_PREFIXES = [
     '/attendance',
     // «نظام الدرجات» (2026-12-04): the same coloured outline ribbon icons as «المعلمين».
     '/exams',
+    // «المستخدمون والصلاحيات» و«اللجنة الامتحانية» (2026-12-09): laid out as «نظام الدرجات».
+    '/users',
+    '/committee',
 ] as const;
+
+/**
+ * The modules laid out as «نظام الدرجات» (2026-12-09): its ribbon look (groups apart), Word tabs and centred windows.
+ */
+export const GRADING_LAYOUT_PREFIXES = ['/exams', '/users', '/committee'] as const;
+
+export function isGradingLayoutPath(path: string): boolean {
+    const normalized = path.split('?')[0] ?? path;
+
+    return GRADING_LAYOUT_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`));
+}
 
 /** Colored outline ribbon icons (ops accent) for student-management surfaces. */
 export function isTitlebarOpsAccentPath(path: string): boolean {

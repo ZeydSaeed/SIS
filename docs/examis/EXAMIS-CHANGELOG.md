@@ -2,6 +2,14 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-10 (102 — جلسة 35e7b9a5) — «اللجنة الامتحانية» وفرض مواعيد الإدخال (DEC-081، PD-016)
+
+- **migration `2026_12_09_160000_create_grading_committee_tables`** (طُبّقت على `sis` بعد نسخة `storage/app/backups/sis-before-committee-20261210.dump`): `grading.committees`، `committee_members`، `entry_deadlines`، `deadline_extensions`، `sheet_audits`، `committee_notices`، `committee_notice_recipients` — school_id + FORCE RLS، لا حذف.
+- **فرض الموعد:** `GradebookService::save` يقرأ `EntryDeadlinePort` (`DbEntryDeadlineGate`) ويطبّق `CommitteeRules::entryBlock` على من لا يملك `enterAny` بجانب نافذة «النتائج» القائمة. رسائل جديدة: `grading.deadline_passed`، `grading.entry_not_open` (ar-grading).
+- **الطبقات:** Domain/Committee (القواعد، المستودع، الحدث)، Application/Committee (11 أمراً + `CommitteeWriter` + منفذ قراءة)، Infrastructure/Committee، 9 صفحات `/committee/*` بهيكل «نظام الدرجات» (`SystemModulePage`)، و«تبليغاتي» للمدرس (`/committee/inbox`، يكفيه `grades.view`).
+- **الاعتماد والإعادة** في صفحة اللجنة تمر بـ `/exams/review/apply` (لم يُضف مسار ثانٍ).
+- **لم يُعدَّل:** `grading-chrome.tsx`، `results-chrome.tsx`. التعديل الوحيد في كود EXAMIS: `GradebookService` (14 سطراً) و`GradingException` (مصنعان) و`ar-grading.ts` (رسالتان).
+- T-0241 PASS.
 ## 2026-12-09 (101 — جلسة 0bfff212) — الشريط الأيمن في «النتائج» كـ«نظام الدرجات»، الجداول بعرض المحتوى فعلاً
 
 - **`ResultsPage`** بتخطيط «نظام الدرجات» كاملاً: `data-grading-page` (اللوحة الجانبية حتى أسفل الصفحة، الجداول البيضاء، العناوين في الوسط) و`TableSizingContext="content"`.

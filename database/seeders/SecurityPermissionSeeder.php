@@ -4,43 +4,94 @@ namespace Database\Seeders;
 
 use App\Database\SchemaHelper;
 use App\Models\User;
+use App\Security\Authorization\PermissionCatalog;
+use App\Security\Middleware\EnforceRoutePermission;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class SecurityPermissionSeeder extends Seeder
 {
+    /**
+     * The permission catalog (PermissionCatalog, 2026-12-09) and its roles. Additive only, and safe to run again:
+     *  - every permission is inserted once (its Arabic name and module kept up to date);
+     *  - each module role keeps its config permissions (as before) and receives the fine permissions of its modules
+     *    only when they are new — a fine permission an administrator later takes away is not given back;
+     *  - each job role receives its permissions when it is created, and the new permissions it matches afterwards.
+     */
     public function run(): void
     {
         $rolesTable = SchemaHelper::qualified('security', 'roles');
         $permissionsTable = SchemaHelper::qualified('security', 'permissions');
         $rolePermissionsTable = SchemaHelper::qualified('security', 'role_permissions');
 
+        // ── Permissions ──
+        $wanted = [];
         foreach (config('security.permissions', []) as $code => $name) {
-            DB::table($permissionsTable)->updateOrInsert(
-                ['code' => $code],
-                ['name' => $name, 'module' => explode('.', $code)[0] ?? 'core'],
-            );
+            $wanted[$code] = ['name' => $name, 'module' => explode('.', $code)[0]];
+        }
+        foreach (PermissionCatalog::definitions() as $def) {
+            $wanted[$def['code']] = ['name' => $def['name'], 'module' => $def['module']];
+        }
+        $existing = DB::table($permissionsTable)->get(['id', 'code', 'name', 'module'])->keyBy('code');
+        $newCodes = [];
+        foreach ($wanted as $code => $row) {
+            $have = $existing->get($code);
+            if ($have === null) {
+                DB::table($permissionsTable)->insert(['code' => $code, 'name' => $row['name'], 'module' => $row['module']]);
+                $newCodes[$code] = true;
+            } elseif ($have->name !== $row['name'] || $have->module !== $row['module']) {
+                DB::table($permissionsTable)->where('id', $have->id)->update(['name' => $row['name'], 'module' => $row['module']]);
+            }
+        }
+        $permissionIds = DB::table($permissionsTable)->pluck('id', 'code')->map(static fn ($id): int => (int) $id)->all();
+
+        // ── Roles ──
+        $roles = DB::table($rolesTable)->get(['id', 'code', 'name'])->keyBy('code');
+        $role = function (string $code, string $name, ?string $description) use ($rolesTable, &$roles): array {
+            $have = $roles->get($code);
+            if ($have === null) {
+                $id = (int) DB::table($rolesTable)->insertGetId(['code' => $code, 'name' => $name, 'description' => $description, 'is_system' => true]);
+
+                return [$id, true];
+            }
+            // The old English name made from the code becomes the Arabic one; a name changed on the users page stays.
+            if ($have->name === str_replace('_', ' ', ucfirst($code)) && $have->name !== $name) {
+                DB::table($rolesTable)->where('id', $have->id)->update(['name' => $name, 'description' => $description]);
+            }
+
+            return [(int) $have->id, false];
+        };
+
+        $grants = [];
+        $isNew = static fn (string $code): bool => isset($newCodes[$code]);
+        foreach (config('security.roles', []) as $roleCode => $permissionCodes) {
+            [$roleId, $created] = $role($roleCode, PermissionCatalog::BUNDLE_NAMES[$roleCode] ?? str_replace('_', ' ', ucfirst($roleCode)), null);
+            $fine = PermissionCatalog::derivedFor($permissionCodes);
+            foreach ([...$permissionCodes, ...($created ? $fine : array_filter($fine, $isNew))] as $code) {
+                $grants[] = [$roleId, $code];
+            }
+        }
+        foreach (PermissionCatalog::JOB_ROLES as $roleCode => [$name, $description, $patterns]) {
+            [$roleId, $created] = $role($roleCode, $name, $description);
+            $codes = PermissionCatalog::expand($patterns);
+            foreach (PermissionCatalog::withBases($created ? $codes : array_values(array_filter($codes, $isNew))) as $code) {
+                $grants[] = [$roleId, $code];
+            }
         }
 
-        foreach (config('security.roles', []) as $roleCode => $permissionCodes) {
-            DB::table($rolesTable)->updateOrInsert(
-                ['code' => $roleCode],
-                ['name' => str_replace('_', ' ', ucfirst($roleCode)), 'description' => null, 'is_system' => true],
-            );
-
-            $roleId = (int) DB::table($rolesTable)->where('code', $roleCode)->value('id');
-
-            foreach ($permissionCodes as $permissionCode) {
-                $permissionId = (int) DB::table($permissionsTable)->where('code', $permissionCode)->value('id');
-                if ($permissionId === 0) {
-                    continue;
-                }
-
-                DB::table($rolePermissionsTable)->updateOrInsert(
-                    ['role_id' => $roleId, 'permission_id' => $permissionId],
-                    ['role_id' => $roleId, 'permission_id' => $permissionId],
-                );
+        $rows = [];
+        foreach ($grants as [$roleId, $code]) {
+            $permissionId = $permissionIds[$code] ?? 0;
+            if ($permissionId > 0) {
+                $rows[$roleId.':'.$permissionId] = ['role_id' => $roleId, 'permission_id' => $permissionId];
             }
+        }
+        foreach (array_chunk(array_values($rows), 500) as $chunk) {
+            DB::table($rolePermissionsTable)->insertOrIgnore($chunk);
+        }
+        if ($newCodes !== []) {
+            Cache::forget(EnforceRoutePermission::SEEDED_CACHE_KEY);
         }
     }
 

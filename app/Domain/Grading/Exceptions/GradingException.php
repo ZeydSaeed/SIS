@@ -73,6 +73,18 @@ final class GradingException extends SisDomainException
         return new self('Mark entry is closed for teachers here (results › entry window / teacher access).', 'grading.entry_closed');
     }
 
+    /** «اللجنة الامتحانية» (PD-016): the committee's deadline for this sheet has passed and the teacher has no extension. */
+    public static function deadlinePassed(): self
+    {
+        return new self('The committee deadline for entering these marks has passed; ask the committee for an extension.', 'grading.deadline_passed');
+    }
+
+    /** «اللجنة الامتحانية»: the committee's entry window for this sheet has not opened yet. */
+    public static function entryNotOpen(): self
+    {
+        return new self('Mark entry for this sheet has not opened yet (committee deadlines).', 'grading.entry_not_open');
+    }
+
     /**
      * Publishing (DEC-077): every gradebook sheet of the section must be approved or locked, and every active student
      * must have an up-to-date calculated result.

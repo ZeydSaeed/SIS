@@ -99,11 +99,12 @@ export function RegistryTextField({
     onChange: (value: string) => void;
     dir?: 'rtl' | 'ltr';
     required?: boolean;
-    type?: 'text' | 'email' | 'tel' | 'date' | 'number';
+    /** `password` (2026-12-09, «المستخدمون»): typed hidden, never shown in read mode. */
+    type?: 'text' | 'email' | 'tel' | 'date' | 'number' | 'password' | 'datetime-local';
     fieldClassName?: string;
     inputRef?: RefObject<HTMLInputElement | null>;
 }) {
-    const display = value.trim() === '' ? '—' : value;
+    const display = value.trim() === '' ? '—' : type === 'password' ? '••••••••' : value;
 
     return (
         <label className={`sis-admission-sheet__field ${fieldClassName}`.trim()}>

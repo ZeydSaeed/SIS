@@ -37,7 +37,7 @@ final class PermissionCatalog
         'grading' => ['نظام الدرجات', 'Grading', 'notebook-pen', ['grades.', 'exam.', 'results.'], 'grades.view'],
         'committee' => ['اللجنة الامتحانية', 'Exam committee', 'gavel', ['grades.finalize', 'grades.review.decide'], 'grades.view'],
         'bank' => ['بنك الأسئلة', 'Question bank', 'library', ['bank.'], 'bank.question.view'],
-        'results' => ['النتائج', 'Results', 'scroll-text', ['results.'], 'results.view'],
+        'results' => ['النتائج', 'Results', 'scroll-text', ['results.', 'grades.'], 'results.view'],
         'portal' => ['بوابة الطلبة وأولياء الأمور', 'Portal', 'door-open', ['portal.'], null],
         'promotion' => ['الترحيل', 'Promotion', 'award', ['promotion.'], 'promotion.view'],
         'transfers' => ['النقل', 'Transfers', 'arrow-left-right', ['transfers.'], 'transfers.view'],
@@ -448,6 +448,31 @@ final class PermissionCatalog
         ],
     ];
 
+    /**
+     * The module permissions the policies check: Permission::all() and the four that config/security.php declares
+     * without a place in that list.
+     *
+     * @return list<string>
+     */
+    public static function modulePermissions(): array
+    {
+        return [...Permission::all(), Permission::ADMISSION_VIEW, Permission::ADMISSION_MANAGE,
+            Permission::ORGANIZATION_SCHOOLS_MANAGE, Permission::ORGANIZATION_DIRECTORATES_MANAGE];
+    }
+
+    /**
+     * Fine permissions whose action is checked today by another module's permission (found by the test suite): the
+     * roles holding these parents receive them too, so no one loses the action.
+     *
+     * @var array<string, list<string>>
+     */
+    private const EXTRA_PARENTS = [
+        // «العطل» is managed by the school's managers (organization / enrollment), not only by leave staff.
+        'leave.holidays.manage' => ['organization.', 'enrollment.'],
+        // Applying a curriculum to the enrollments is an enrollment manager's action.
+        'curriculum.plans.apply' => ['enrollment.'],
+    ];
+
     /** Permissions that change official records or access — the users page marks them. */
     public const SENSITIVE = [
         'security.users.password', 'security.users.roles', 'security.users.status', 'security.roles.permissions', 'security.manage_users',
@@ -468,8 +493,21 @@ final class PermissionCatalog
      */
     public const ROUTES = [
         // المستخدمون والصلاحيات
+        'users.index' => 'security.users.view',
+        'users.list' => 'security.users.view',
+        'users.teachers' => 'security.users.view',
+        'users.roles' => 'security.roles.view',
+        'users.permissions' => 'security.roles.view',
+        'users.activity' => 'security.audit.view',
+        'users.accounts.store' => 'security.users.create',
+        'users.accounts.update' => 'security.users.update',
+        'users.accounts.status' => 'security.users.status',
+        'users.accounts.password' => 'security.users.password',
+        'users.accounts.roles' => 'security.users.roles',
+        'users.accounts.sessions' => 'security.users.sessions',
+        'users.teachers.accounts' => 'security.users.create',
+        'users.roles.permissions' => 'security.roles.permissions',
         'users.roles.*' => 'security.roles.manage',
-        'users.export' => 'security.users.export',
         // الهيكل التنظيمي
         'organization.directorates-schools.index' => 'organization.directorates.view',
         'organization.directorates.archive' => 'organization.directorates.archive',
@@ -649,15 +687,18 @@ final class PermissionCatalog
         'exams.student_reports' => 'grading.reports.view',
         'exams.assignments' => 'grading.assignments.view',
         // اللجنة الامتحانية
-        'committee.index' => 'committee.view',
+        // A teacher reads the committee's notices to them (no committee permission needed).
+        'committee.inbox' => 'grades.view',
+        'committee.inbox.read' => 'grades.view',
         'committee.committees.*' => 'committee.manage',
+        'committee.members.*' => 'committee.manage',
         'committee.deadlines.*' => 'committee.deadlines',
         'committee.extensions.*' => 'committee.extensions',
         'committee.notices.*' => 'committee.notify',
-        'committee.sheets.approve' => 'committee.approve',
-        'committee.sheets.return' => 'committee.return',
         'committee.sheets.audit' => 'committee.audit',
-        'committee.reports*' => 'committee.reports',
+        'committee.monitor' => 'committee.monitor',
+        'committee.review' => 'committee.audit',
+        'committee.reports' => 'committee.reports',
         'committee.*' => 'committee.view',
         // النتائج
         'results.entry_progress' => 'results.progress',
@@ -668,9 +709,7 @@ final class PermissionCatalog
         'results.settings.save' => 'results.settings',
         'results.sheet.marks.*' => 'results.sheet.enter',
         'results.sheet.submit' => 'results.sheet.enter',
-        'results.publications.*' => 'results.publish',
-        'results.grading_publications.store' => 'results.publish',
-        'results.term_publications.store' => 'results.publish',
+        // Publishing is left to its handlers: they check results.publish themselves and give their own reasons.
         // النقل والمالية والتواصل والموارد البشرية
         'api.transfers.requests.approve' => 'transfers.decide',
         'api.transfers.requests.reject' => 'transfers.decide',
@@ -777,7 +816,7 @@ final class PermissionCatalog
      */
     public static function definitions(): array
     {
-        $legacy = array_flip(Permission::all());
+        $legacy = array_flip(self::modulePermissions());
         $out = [];
         foreach (self::TREE as $module => $groups) {
             foreach ($groups as $group => $permissions) {
@@ -839,14 +878,14 @@ final class PermissionCatalog
      */
     public static function derivedFor(array $held): array
     {
-        $legacy = array_flip(Permission::all());
+        $legacy = array_flip(self::modulePermissions());
         $base = array_values(array_filter($held, static fn (string $c): bool => isset($legacy[$c])));
         $out = [];
         foreach (self::definitions() as $def) {
             if (! $def['fine']) {
                 continue;
             }
-            foreach (self::MODULES[$def['module']][3] as $parent) {
+            foreach ([...self::MODULES[$def['module']][3], ...(self::EXTRA_PARENTS[$def['code']] ?? [])] as $parent) {
                 $hit = str_ends_with($parent, '.')
                     ? array_filter($base, static fn (string $c): bool => str_starts_with($c, $parent)) !== []
                     : in_array($parent, $base, true);

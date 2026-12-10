@@ -2,6 +2,8 @@ import { arAttendance } from '@/i18n/ar-attendance';
 import { arExamsPlans } from '@/i18n/ar-exams-plans';
 import { arGrading } from '@/i18n/ar-grading';
 import { arStudentResult } from '@/i18n/ar-student-result';
+import { arCommittee } from '@/i18n/ar-committee';
+import { arUsers } from '@/i18n/ar-users';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -11,6 +13,8 @@ import { arStudentResult } from '@/i18n/ar-student-result';
  */
 export const ar = {
     grading: arGrading,
+    users: arUsers,
+    committee: arCommittee,
     studentResult: arStudentResult,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',
@@ -1147,6 +1151,11 @@ export const ar = {
         resultsDesc: 'فصل / سنوي / معدل رسمي',
         exams: 'نظام الدرجات',
         examsDesc: 'نظام الدرجات',
+        users: 'المستخدمون والصلاحيات',
+        usersDesc: 'الحسابات والأدوار والصلاحيات',
+        committee: 'اللجنة الامتحانية',
+        committeeDesc: 'المواعيد والتدقيق والاعتماد',
+        committeeInbox: 'تبليغات اللجنة',
         grades: 'الدرجات',
         gradesDesc: 'إدخال واعتماد',
         promotion: 'الترقية',
@@ -2433,8 +2442,9 @@ export const ar = {
     auth: {
         loginTitle: 'تسجيل الدخول',
         loginHead: 'تسجيل الدخول إلى حسابك',
-        loginLead: 'أدخل البريد وكلمة المرور لتسجيل الدخول',
+        loginLead: 'أدخل البريد أو اسم المستخدم وكلمة المرور لتسجيل الدخول',
         email: 'البريد الإلكتروني',
+        login: 'البريد الإلكتروني أو اسم المستخدم',
         password: 'كلمة المرور',
         forgot: 'نسيت كلمة المرور؟',
         remember: 'تذكرني',

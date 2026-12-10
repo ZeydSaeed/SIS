@@ -480,6 +480,61 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/grading-publications', [\App\Http\Controllers\Results\GradingPublicationController::class, 'store'])->name('grading_publications.store');
     });
 
+    // «المستخدمون والصلاحيات» (owner's request, 2026-12-09 — PD-013..PD-017): accounts, roles, the permission catalog,
+    // the teachers' accounts and the activity log. Each route's permission is in PermissionCatalog::ROUTES.
+    Route::prefix('users')->name('users.')->middleware('require.school.context')->group(function (): void {
+        Route::get('/', [\App\Http\Controllers\Users\UsersPageController::class, 'index'])->name('index');
+        Route::get('/list', [\App\Http\Controllers\Users\UsersPageController::class, 'list'])->name('list');
+        Route::get('/roles', [\App\Http\Controllers\Users\UsersPageController::class, 'roles'])->name('roles');
+        Route::get('/permissions', [\App\Http\Controllers\Users\UsersPageController::class, 'permissions'])->name('permissions');
+        Route::get('/teachers', [\App\Http\Controllers\Users\UsersPageController::class, 'teachers'])->name('teachers');
+        Route::get('/activity', [\App\Http\Controllers\Users\UsersPageController::class, 'activity'])->name('activity');
+        Route::middleware('throttle:60,1')->group(function (): void {
+            Route::post('/accounts', [\App\Http\Controllers\Users\UsersActionController::class, 'store'])->name('accounts.store');
+            Route::post('/accounts/status', [\App\Http\Controllers\Users\UsersActionController::class, 'status'])->name('accounts.status');
+            Route::post('/accounts/password', [\App\Http\Controllers\Users\UsersActionController::class, 'password'])->name('accounts.password');
+            Route::post('/accounts/roles', [\App\Http\Controllers\Users\UsersActionController::class, 'roles'])->name('accounts.roles');
+            Route::post('/accounts/sessions', [\App\Http\Controllers\Users\UsersActionController::class, 'sessions'])->name('accounts.sessions');
+            Route::post('/accounts/{user}', [\App\Http\Controllers\Users\UsersActionController::class, 'update'])->whereNumber('user')->name('accounts.update');
+            Route::post('/roles', [\App\Http\Controllers\Users\UsersActionController::class, 'storeRole'])->name('roles.store');
+            Route::post('/roles/status', [\App\Http\Controllers\Users\UsersActionController::class, 'roleStatus'])->name('roles.status');
+            Route::post('/roles/{role}/permissions', [\App\Http\Controllers\Users\UsersActionController::class, 'rolePermissions'])->whereNumber('role')->name('roles.permissions');
+            Route::post('/roles/{role}', [\App\Http\Controllers\Users\UsersActionController::class, 'updateRole'])->whereNumber('role')->name('roles.update');
+            Route::post('/teacher-accounts', [\App\Http\Controllers\Users\UsersActionController::class, 'teacherAccounts'])->name('teachers.accounts');
+        });
+    });
+
+    // «اللجنة الامتحانية» (owner's request, 2026-12-09 — PD-013, PD-016): committees and members, entry deadlines and
+    // extensions, monitoring, audit, notices and reports. Each route's permission is in PermissionCatalog::ROUTES.
+    Route::prefix('committee')->name('committee.')->middleware('require.school.context')->group(function (): void {
+        $c = \App\Http\Controllers\Committee\CommitteePageController::class;
+        $a = \App\Http\Controllers\Committee\CommitteeActionController::class;
+        Route::get('/', [$c, 'index'])->name('index');
+        Route::get('/dashboard', [$c, 'dashboard'])->name('dashboard');
+        Route::get('/committees', [$c, 'committees'])->name('committees');
+        Route::get('/deadlines', [$c, 'deadlines'])->name('deadlines');
+        Route::get('/monitor', [$c, 'monitor'])->name('monitor');
+        Route::get('/review', [$c, 'review'])->name('review');
+        Route::get('/notices', [$c, 'notices'])->name('notices');
+        Route::get('/reports', [$c, 'reports'])->name('reports');
+        Route::get('/inbox', [$c, 'inbox'])->name('inbox');
+        Route::middleware('throttle:60,1')->group(function () use ($a): void {
+            Route::post('/committees', [$a, 'storeCommittee'])->name('committees.store');
+            Route::post('/committees/status', [$a, 'committeesStatus'])->name('committees.status');
+            Route::post('/committees/{committee}', [$a, 'updateCommittee'])->whereNumber('committee')->name('committees.update');
+            Route::post('/members', [$a, 'addMembers'])->name('members.store');
+            Route::post('/members/end', [$a, 'endMembers'])->name('members.end');
+            Route::post('/deadlines', [$a, 'storeDeadline'])->name('deadlines.store');
+            Route::post('/deadlines/cancel', [$a, 'cancelDeadlines'])->name('deadlines.cancel');
+            Route::post('/deadlines/{deadline}', [$a, 'updateDeadline'])->whereNumber('deadline')->name('deadlines.update');
+            Route::post('/extensions', [$a, 'grantExtension'])->name('extensions.store');
+            Route::post('/extensions/revoke', [$a, 'revokeExtensions'])->name('extensions.revoke');
+            Route::post('/audits', [$a, 'audit'])->name('sheets.audit');
+            Route::post('/notices', [$a, 'sendNotice'])->name('notices.store');
+            Route::post('/inbox/read', [$a, 'markRead'])->name('inbox.read');
+        });
+    });
+
     // «نظام الدرجات» (ADR-026, DEC-067): grades, assessment periods, schemes, gradebook, approval and results — no
     // examination management. Every page checks grades.view; every write is a FormRequest + an idempotent command.
     Route::prefix('exams')->name('exams.')->middleware('require.school.context')->group(function (): void {

@@ -77,7 +77,7 @@ import {
     usePageRibbonPinned,
     useSetPageRibbonPinned,
 } from '@/components/sis/page-ribbon-context';
-import { isTitlebarOpsAccentPath } from '@/components/sis/titlebar-ssot';
+import { isGradingLayoutPath, isTitlebarOpsAccentPath } from '@/components/sis/titlebar-ssot';
 import {
     usePageAlignment,
     type PageAlignment,
@@ -749,7 +749,7 @@ export function TitleBarRibbon({
         path === '/attendance' || path.startsWith('/attendance/');
     // «نظام الدرجات» (/exams, owner's request 2026-12-04): the «المعلمين» ribbon look — separators between groups.
     const isTeachersPage =
-        path === '/teachers' || path.startsWith('/teachers/') || path === '/exams' || path.startsWith('/exams/');
+        path === '/teachers' || path.startsWith('/teachers/') || isGradingLayoutPath(path);
     // «النتائج» pages take the «المناهج» ribbon surface (owner's request, 2026-11-28): styling only.
     const isResultsPage = path === '/results' || path.startsWith('/results/');
     // Pages may own any chrome tab via registration (SSOT). home/edit/add merge with

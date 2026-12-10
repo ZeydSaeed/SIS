@@ -42,11 +42,17 @@ final class DatabaseAuthorizationService implements AuthorizationServiceInterfac
         }
 
         $today = now()->toDateString();
+        // «المستخدمون والصلاحيات» (2026-12-09): an inactive account holds nothing, and a stopped role gives nothing.
+        $accountState = DB::getSchemaBuilder()->hasColumn($rolesTable, 'is_active');
+        if ($accountState && (int) (DB::table('users')->where('id', $user->id)->value('status') ?? 1) !== 1) {
+            return [];
+        }
 
         /** @var list<string> */
         return DB::table($permissionsTable.' as p')
             ->join($rolePermissionsTable.' as rp', 'rp.permission_id', '=', 'p.id')
             ->join($userRolesTable.' as ur', 'ur.role_id', '=', 'rp.role_id')
+            ->when($accountState, fn ($q) => $q->join($rolesTable.' as r', 'r.id', '=', 'ur.role_id')->where('r.is_active', true))
             ->where('ur.user_id', $user->id)
             ->where('ur.effective_from', '<=', $today)
             ->where(function ($query) use ($today): void {

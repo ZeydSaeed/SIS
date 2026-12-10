@@ -40,16 +40,16 @@ export default function Login({ status, canResetPassword }: Props) {
                     <>
                         <div className="grid gap-6">
                             <div className="grid gap-2">
-                                <Label htmlFor="email">{i18n.auth.email}</Label>
+                                <Label htmlFor="email">{i18n.auth.login}</Label>
                                 <Input
                                     id="email"
-                                    type="email"
+                                    type="text"
                                     name="email"
                                     required
                                     autoFocus
                                     tabIndex={1}
-                                    autoComplete="email"
-                                    placeholder="email@example.com"
+                                    autoComplete="username"
+                                    placeholder="email@example.com / t7sy-vu78"
                                     dir="ltr"
                                 />
                                 <InputError message={errors.email} />

@@ -263,6 +263,17 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->singleton(IdempotencyStore::class, EloquentIdempotencyStore::class);
         $this->app->singleton(\App\Application\Contracts\SafeDeleter::class, \App\Infrastructure\Persistence\SafeDelete\PostgresSafeDeleter::class);
 
+        // «المستخدمون والصلاحيات» (2026-12-09).
+        $this->app->bind(\App\Domain\Users\Repositories\UserAccountRepositoryInterface::class, \App\Infrastructure\Users\DbUserAccountRepository::class);
+        $this->app->bind(\App\Domain\Users\Repositories\RoleRepositoryInterface::class, \App\Infrastructure\Users\DbRoleRepository::class);
+        $this->app->bind(\App\Application\Users\Contracts\UsersReadPort::class, \App\Infrastructure\Users\DbUsersReadAdapter::class);
+        $this->app->bind(\App\Application\Users\Contracts\AccountSecurityPort::class, \App\Infrastructure\Users\LaravelAccountSecurity::class);
+        $this->app->bind(\App\Application\Users\Contracts\PermissionCatalogPort::class, \App\Infrastructure\Users\LaravelAccountSecurity::class);
+        // «اللجنة الامتحانية» (2026-12-09).
+        $this->app->bind(\App\Domain\Committee\Repositories\CommitteeRepositoryInterface::class, \App\Infrastructure\Committee\DbCommitteeRepository::class);
+        $this->app->bind(\App\Application\Committee\Contracts\CommitteeReadPort::class, \App\Infrastructure\Committee\DbCommitteeReadAdapter::class);
+        $this->app->bind(\App\Application\Grading\Contracts\EntryDeadlinePort::class, \App\Infrastructure\Committee\DbEntryDeadlineGate::class);
+
         $this->app->bind(EnrollmentRepositoryInterface::class, EloquentEnrollmentRepository::class);
         $this->app->bind(AdmissionRepositoryInterface::class, EloquentAdmissionRepository::class);
         $this->app->bind(AdmissionReadRepositoryInterface::class, EloquentAdmissionReadRepository::class);

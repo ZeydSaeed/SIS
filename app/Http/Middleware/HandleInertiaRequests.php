@@ -87,6 +87,8 @@ class HandleInertiaRequests extends Middleware
                 'engineBlockers' => fn () => $request->session()->get('engineBlockers'),
                 // Attendance: the confirmed server outcome of the last sheet / code action (sheet no., version, time, code once).
                 'attendanceResult' => fn () => $request->session()->get('attendanceResult'),
+                // «المستخدمون»: the temporary passwords of the last reset, shown once (2026-12-09).
+                'usersSecrets' => fn () => $request->session()->get('usersSecrets'),
             ],
         ];
     }

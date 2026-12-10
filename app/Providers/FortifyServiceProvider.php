@@ -4,12 +4,19 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
@@ -41,6 +48,36 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::createUsersUsing(CreateNewUser::class);
+
+        // «المستخدمون» (2026-12-09): sign in with the email or the username (a teacher's account has no email); an
+        // inactive account is refused with its reason (the wrong-password answer stays the same for both).
+        Fortify::authenticateUsing(function (Request $request): ?User {
+            $login = mb_strtolower(trim((string) $request->input(Fortify::username())));
+            if ($login === '') {
+                return null;
+            }
+            $hasUsername = Schema::hasColumn('users', 'username');
+            $user = User::query()
+                ->where(fn ($q) => $hasUsername
+                    ? $q->whereRaw('LOWER(email) = ?', [$login])->orWhereRaw('LOWER(username) = ?', [$login])
+                    : $q->whereRaw('LOWER(email) = ?', [$login]))
+                ->first();
+            if ($user === null || ! Hash::check((string) $request->input('password'), $user->password)) {
+                return null;
+            }
+            if ((int) ($user->getAttribute('status') ?? 1) !== 1) {
+                throw ValidationException::withMessages([Fortify::username() => 'هذا الحساب موقوف. راجع مدير النظام لتفعيله.']);
+            }
+
+            return $user;
+        });
+
+        // The last sign-in of each account (any way: password, passkey, remember-me) for the users page.
+        Event::listen(Login::class, static function (Login $event): void {
+            if ($event->user instanceof User && Schema::hasColumn('users', 'last_login_at')) {
+                DB::table('users')->where('id', $event->user->getAuthIdentifier())->update(['last_login_at' => now()]);
+            }
+        });
     }
 
     /**

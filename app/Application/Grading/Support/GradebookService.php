@@ -2,10 +2,12 @@
 
 namespace App\Application\Grading\Support;
 
+use App\Application\Grading\Contracts\EntryDeadlinePort;
 use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
 use App\Application\Grading\Contracts\ResultsEntryGatePort;
 use App\Application\Grading\Contracts\TeachingAssignmentsPort;
+use App\Domain\Committee\Services\CommitteeRules;
 use App\Domain\Exams\Data\PlanItemSnapshot;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
 use App\Domain\Exams\ValueObjects\PlanItemKind;
@@ -36,6 +38,7 @@ final class GradebookService
         private readonly GradingAuthorityPort $authority,
         private readonly TeachingAssignmentsPort $assignments,
         private readonly ResultsEntryGatePort $entryGate,
+        private readonly EntryDeadlinePort $deadlines,
     ) {}
 
     /**
@@ -131,6 +134,17 @@ final class GradebookService
         $policy = $this->teacherPolicy($ctx);
         if ($policy !== null && ! $policy->mayEnter($now)) {
             throw GradingException::entryClosed();
+        }
+        // «اللجنة الامتحانية» (PD-016): after the committee's deadline a teacher's marks are refused, unless the
+        // committee extended that teacher; whoever may enter any mark (staff) is not bound, as with the entry window.
+        if (! $ctx->enterAny) {
+            $block = CommitteeRules::entryBlock(
+                $this->deadlines->covering($ctx->schoolId, $ctx->academicYearId, $ctx->sectionId, $ctx->classId, $ctx->subjectId, $ctx->period->id, $actorUserId),
+                $now,
+            );
+            if ($block !== null) {
+                throw $block === 'grading.entry_not_open' ? GradingException::entryNotOpen() : GradingException::deadlinePassed();
+            }
         }
 
         $students = $ctx->studentsById();
