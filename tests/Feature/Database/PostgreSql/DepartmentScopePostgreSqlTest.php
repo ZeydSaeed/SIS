@@ -6,7 +6,6 @@ use App\Database\SchemaHelper;
 use App\Database\StudentGradesPartitionManager;
 use App\Models\User;
 use Database\Seeders\SecurityPermissionSeeder;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -126,10 +125,8 @@ final class DepartmentScopePostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->asHead($s, '/committee/monitor')->assertOk()
             ->assertInertia(fn (Assert $p) => $p->has('sheets', 1)->where('sheets.0.section_id', $s['sectionA'])->where('committeeShell.counts.sheets', 1));
 
-        // «سجل الدرجات»: the panel offers his department only; the register lists his students only. (A head with no
-        // teaching and no approval sees no register at all — the picker's rule; here he may approve too.)
-        app(SecurityPermissionSeeder::class)->grantGradesManager($s['head'], $s['school']);
-        Cache::flush();
+        // «سجل الدرجات»: the panel offers his department only; the register lists his students only — read only, with
+        // no teaching and no approval of his own (owner's request, 2026-12-11).
         $this->asHead($s, '/exams/gradebook?subject_id='.$s['subject'].'&class_id='.$s['class'])->assertOk()
             ->assertInertia(fn (Assert $p) => $p->has('gradingShell.lookups.departments', 1)->where('gradingShell.lookups.departments.0.id', $s['electric'])
                 ->where('filters.department_id', [$s['electric']])
@@ -138,14 +135,24 @@ final class DepartmentScopePostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->asHead($s, '/exams/gradebook?subject_id='.$s['subject'].'&department_id='.$s['mechanic'])->assertOk()
             ->assertInertia(fn (Assert $p) => $p->where('filters.department_id', [$s['electric']]));
 
+        // Stage 2: «المراجعة والاعتماد» lists his sections' sheets only; the dashboard, the reports, the assignments open narrowed («الإعفاءات» and
+        // «تقارير الطلاب» are not the head role's: refused by their own permissions).
+        $this->asHead($s, '/exams/review')->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->has('sheets', 1)->where('sheets.0.section_id', $s['sectionA'])->where('filters.department_id', [$s['electric']]));
+        $this->asHead($s, '/exams/dashboard')->assertOk()->assertInertia(fn (Assert $p) => $p->where('filters.department_id', [$s['electric']]));
+        $this->asHead($s, '/exams/reports')->assertOk();
+        $this->asHead($s, '/exams/assignments')->assertOk();
+
         // A page that does not narrow yet is refused; a student of another department too.
-        $this->asHead($s, '/exams/review')->assertForbidden();
+        $this->asHead($s, '/results')->assertOk();
+        $this->asHead($s, '/results/entry-progress')->assertForbidden();
         $this->asHead($s, '/exams/transcript/'.$s['students'][2])->assertForbidden();
 
         // Freed: the school again.
         $this->bind($s, [])->assertSessionHas('success');
         $this->asHead($s, '/committee/monitor')->assertOk()->assertInertia(fn (Assert $p) => $p->has('sheets', 2));
-        $this->asHead($s, '/exams/review')->assertOk();
+        $this->asHead($s, '/committee/monitor')->assertOk();
+        $this->asHead($s, '/results')->assertOk();
     }
 
     #[Test]

@@ -26,11 +26,20 @@ use Symfony\Component\HttpFoundation\Response;
 final class EnforceDepartmentScope
 {
     /** Pages whose reads take `department_id`: the filter is narrowed to the scope. */
-    private const NARROWED = ['exams.gradebook', 'exams.results', 'exams.results.export'];
+    private const NARROWED = [
+        'exams.gradebook', 'exams.results', 'exams.results.export',
+        // Stage 2 (2026-12-11): their reads take `department_id` too (sheets by their sections' students, results,
+        // decisions and reports by the student's department, assignments by theirs or the whole branch's).
+        'exams.review', 'exams.dashboard', 'exams.reports', 'exams.assignments', 'exams.decisions', 'results.reports',
+    ];
 
     /** Pages that show no student data (or narrow it themselves to the scope). */
     private const OPEN = [
         'exams.index', 'exams.schemes', 'exams.schemes.show',
+        // A redirect: to a student's page (checked there) or to «النتائج النهائية» (narrowed).
+        'exams.transcript',
+        // «النتائج» board: pictures and links only, no results read.
+        'results.index',
         'committee.index', 'committee.dashboard', 'committee.committees', 'committee.deadlines', 'committee.monitor',
         'committee.review', 'committee.notices', 'committee.reports', 'committee.minutes', 'committee.inbox', 'committee.inbox.read',
     ];

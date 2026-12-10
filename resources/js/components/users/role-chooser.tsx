@@ -18,6 +18,7 @@ import {
     UsersRound,
     type LucideIcon,
 } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import type { PanelGroup } from '@/components/grading/grading-chrome';
 import type { RoleRow } from '@/components/users/users-chrome';
 import { t } from '@/i18n';
@@ -171,15 +172,15 @@ export function RoleList({ held, roles }: { held: Array<{ role_id: number; name:
     const list = [...once.values()].sort((a, b) => (order.get(a.role_id) ?? 9999) - (order.get(b.role_id) ?? 9999) || a.name.localeCompare(b.name, 'ar'));
 
     return (
-        <ol className="sis-users-role-list">
+        <ol className="sis-users-role-list" style={{ '--role-cols': Math.min(4, list.length) } as CSSProperties}>
             {list.map((x) => {
                 const role = byId.get(x.role_id);
-                const [Icon, tone] = role ? roleIcon(role) : [Package, 'steel'];
 
+                // A small black dot as the bullet (owner's request, 2026-12-11).
                 return (
-                    <li key={x.role_id} className={x.active ? undefined : 'is-off'} title={role?.description ?? x.name}>
-                        <Icon className={`sis-att-tone sis-att-tone--${tone} size-3.5`} aria-hidden />
-                        <span>{x.name}</span>
+                    <li key={x.role_id} className={x.active ? undefined : 'is-off'} title={role?.description ? `${x.name} — ${role.description}` : x.name}>
+                        <span className="sis-users-role-list__dot" aria-hidden />
+                        <span className="sis-users-role-list__name">{x.name}</span>
                         {x.active ? null : <span className="sis-users-role-list__off">{u.status[2]}</span>}
                     </li>
                 );

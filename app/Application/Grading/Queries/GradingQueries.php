@@ -2,6 +2,7 @@
 
 namespace App\Application\Grading\Queries;
 
+use App\Application\Grading\Contracts\DepartmentViewPort;
 use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
 use App\Application\Grading\Contracts\GradingReadPort;
@@ -42,6 +43,7 @@ final class GradingQueries
         private readonly GradingAuthorityPort $authority,
         private readonly TeachingAssignmentsPort $assignments,
         private readonly DecisionMarksService $decisionMarks,
+        private readonly DepartmentViewPort $departments,
     ) {}
 
     /** @return array<string, bool> */
@@ -63,7 +65,37 @@ final class GradingQueries
             || $this->authority->allows($userId, $schoolId, GradingAbility::Approve);
         $sections = $lookups['sections'];
         $subjects = $lookups['subjects'];
-        if (! $any) {
+        // «رئيس القسم» bound to departments (PD-018, owner's request 2026-12-11): every section holding a student of
+        // his departments and the subjects of their curricula, read only (entry is checked on saving, as before).
+        $view = $any ? null : $this->departments->places($schoolId, $academicYearId);
+        if ($view !== null) {
+            $inView = array_flip($view['sections']);
+            $taught = [];
+            foreach ($lookups['curricula'] ?? [] as $c) {
+                if ($c['department_id'] === null || in_array((int) $c['department_id'], $view['departments'], true)) {
+                    foreach ($c['subject_ids'] as $id) {
+                        $taught[(int) $id] = true;
+                    }
+                }
+            }
+            $mine = $this->assignments->of($userId, $schoolId, $academicYearId);
+            foreach ($mine as $a) {
+                $taught[$a->subjectId] = true;
+            }
+            $subjects = array_values(array_filter($subjects, static fn (array $s): bool => isset($taught[$s['id']])));
+            $sections = array_values(array_filter($sections, static function (array $s) use ($inView, $mine): bool {
+                if (isset($inView[$s['id']])) {
+                    return true;
+                }
+                foreach ($mine as $a) {
+                    if (GradingCoverage::coversSection([$a], $a->subjectId, $s['id'], $s['class_id'])) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+        } elseif (! $any) {
             $mine = $this->assignments->of($userId, $schoolId, $academicYearId);
             $subjectIds = array_unique(array_map(static fn ($a): int => $a->subjectId, $mine));
             $subjects = array_values(array_filter($subjects, static fn (array $s): bool => in_array($s['id'], $subjectIds, true)));

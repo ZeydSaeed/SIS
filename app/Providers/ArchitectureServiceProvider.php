@@ -273,6 +273,8 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(\App\Domain\Committee\Repositories\CommitteeRepositoryInterface::class, \App\Infrastructure\Committee\DbCommitteeRepository::class);
         $this->app->bind(\App\Application\Committee\Contracts\CommitteeReadPort::class, \App\Infrastructure\Committee\DbCommitteeReadAdapter::class);
         $this->app->bind(\App\Application\Grading\Contracts\EntryDeadlinePort::class, \App\Infrastructure\Committee\DbEntryDeadlineGate::class);
+        // «رئيس القسم» (PD-018): his departments' sections in «سجل الدرجات», read only.
+        $this->app->bind(\App\Application\Grading\Contracts\DepartmentViewPort::class, \App\Infrastructure\Grading\DbDepartmentView::class);
 
         $this->app->bind(EnrollmentRepositoryInterface::class, EloquentEnrollmentRepository::class);
         $this->app->bind(AdmissionRepositoryInterface::class, EloquentAdmissionRepository::class);

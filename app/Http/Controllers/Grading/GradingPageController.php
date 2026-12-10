@@ -296,7 +296,8 @@ final class GradingPageController extends GradingController
             'filters' => self::lists($request, ['status', 'section_id', 'subject_id', 'plan_id', 'period_id']),
             'rows' => $this->queries->decisions($table, $this->schoolId(), $yearId, self::idList($request, 'status'), self::lists($request, ['section_id', 'subject_id', 'plan_id'])),
             'lookups' => $this->queries->reads()->lookups($this->schoolId(), $yearId),
-            'students' => $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
+            // The proposal form's students are the whole school's: none for a department-bound user (PD-018).
+            'students' => app(DepartmentScope::class)->restricted() ? [] : $this->queries->reads()->students($this->schoolId(), $yearId, '', 2000),
         ]);
     }
 
@@ -335,6 +336,28 @@ final class GradingPageController extends GradingController
         $filters = self::lists($request, ['section_id', 'subject_id', 'plan_id', 'period_id', 'teacher_id', 'status']);
         $final = $this->queries->finalResults($school, $yearId, [...$filters, 'period_id' => null, 'subject_id' => null], 3000);
         $access = $signIns->handle($school, $yearId);
+        $academic = $entryReads->figures($school, $yearId);
+        // A department-bound user (PD-018): the sign-ins and the entry figures of his students' sections only (the
+        // final results above are narrowed by `department_id` already).
+        if (app(DepartmentScope::class)->restricted()) {
+            $mine = array_flip(array_map(static fn (array $s): int => (int) $s['enrollment_id'], $final['students']));
+            $sections = array_flip(array_map(static fn (array $s): int => (int) $s['section_id'], $final['students']));
+            $access['students'] = array_values(array_filter($access['students'], static fn (array $s): bool => isset($mine[(int) $s['enrollment_id']])));
+            $count = static fn (callable $test): int => count(array_filter($access['students'], $test));
+            $access['summary'] = [
+                'students' => count($access['students']),
+                'accounts' => $count(static fn (array $s): bool => (bool) $s['has_account']),
+                'signed_in' => $count(static fn (array $s): bool => $s['sign_ins'] > 0),
+                'viewed' => $count(static fn (array $s): bool => $s['views'] > 0),
+                'saved' => $count(static fn (array $s): bool => $s['state'] === 'saved'),
+                'forgotten' => $count(static fn (array $s): bool => $s['state'] === 'forgotten'),
+            ];
+            foreach (['sections', 'marks'] as $part) {
+                $academic[$part] = array_values(array_filter($academic[$part] ?? [], static fn (array $r): bool => isset($sections[(int) ($r['section_id'] ?? 0)])));
+            }
+            $academic['subjects'] = [];
+            $academic['teachers'] = [];
+        }
 
         return Inertia::render('exams/reports', [
             'gradingShell' => $this->shell($request, $yearId),
@@ -342,7 +365,7 @@ final class GradingPageController extends GradingController
             'mode' => 'students',
             'filters' => $filters,
             'reports' => $this->queries->reads()->reports($school, $yearId, $filters),
-            'academic' => $entryReads->figures($school, $yearId),
+            'academic' => $academic,
             'students' => [
                 'exemptions' => array_values(array_map(static fn (array $s): array => [
                     'id' => $s['enrollment_id'],

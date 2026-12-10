@@ -25,7 +25,8 @@ final class GradingShellData
         $date = $request->query('date');
         $today = now()->toDateString();
         $date = is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : $today;
-        $d = $this->queries->reads()->dashboard($schoolId, $yearId);
+        // A department-bound user (PD-018): the totals of his departments.
+        $d = $this->queries->reads()->dashboard($schoolId, $yearId, $this->scope->restricted() ? ['department_id' => $this->scope->ids()] : []);
 
         return [
             'date' => $date,

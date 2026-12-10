@@ -676,10 +676,11 @@ export function useSmoothWindowScroll(): void {
             const unit = (el: HTMLElement, axis: Axis) => (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? (axis === 'y' ? el.clientHeight : el.clientWidth) : 1);
             const sideways = event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY);
             if (sideways) {
-                const raw = event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX;
-                // Wheel down / right moves toward the row's end: in a right-to-left table that is to the left.
+                // Shift + wheel: the browser may hand the turn over as deltaX already (Chrome does) — either way the
+                // wheel's turn, and wheel down moves toward the row's end: in a right-to-left table that is to the left.
+                const raw = event.shiftKey ? (event.deltaY !== 0 ? event.deltaY : event.deltaX) : event.deltaX;
                 const rtl = getComputedStyle(event.target).direction === 'rtl';
-                const delta = rtl && event.shiftKey && event.deltaX === 0 ? -raw : raw;
+                const delta = rtl && event.shiftKey ? -raw : raw;
                 const el = scroller(event.target, 'x', delta, 'body');
                 if (el === null) {
                     return;
