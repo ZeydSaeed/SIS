@@ -61,6 +61,7 @@ export const arUsers = {
     yes: 'نعم',
     no: 'لا',
     none: '—',
+    moreRoles: 'أخرى',
     allSchools: 'كل المدارس',
     fineScope: 'إجراء',
     moduleScope: 'وحدة',

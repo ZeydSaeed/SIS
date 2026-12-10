@@ -260,12 +260,8 @@ function ListContent({ filters, users, paging, roles, departments, teachers }: P
                 emptyText={u.noUsers}
                 selection={selection}
                 onOpen={(r) => (can.update ? openEdit(r) : viewer.open([r]))}
-                // A page of rows that scrolls up and down inside the table, both scrollbars hidden (owner's request,
-                // 2026-12-11), with the pages under it.
-                className="sis-users-table"
-                fit={false}
-                paged
-                pageSize={paging.perPage}
+                // As «المعلمون» (owner's request, 2026-12-11): as many rows as the page holds, the pages under the table,
+                // the columns glide right and left (Shift + wheel, touchpad).
                 server={{ ...paging, onPage: (page, perPage) => go({ page, per_page: perPage }) }}
             />
             {viewer.element}

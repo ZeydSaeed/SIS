@@ -159,6 +159,8 @@ export function roleFilterGroup(roles: RoleRow[], active: number[], onSelect: (i
  * A user's roles as an ordered list (owner's request, 2026-12-10): in the catalog's order (administrator, job roles,
  * made roles, module bundles), each with its outline icon in its colour; an ended or stopped role is marked.
  */
+const MAX_BUBBLES = 4;
+
 export function RoleList({ held, roles }: { held: Array<{ role_id: number; name: string; active: boolean }>; roles: RoleRow[] }) {
     const u = t().users;
     if (held.length === 0) {
@@ -171,9 +173,14 @@ export function RoleList({ held, roles }: { held: Array<{ role_id: number; name:
     held.forEach((x) => once.set(x.role_id, { ...x, active: x.active || (once.get(x.role_id)?.active ?? false) }));
     const list = [...once.values()].sort((a, b) => (order.get(a.role_id) ?? 9999) - (order.get(b.role_id) ?? 9999) || a.name.localeCompare(b.name, 'ar'));
 
+    // One line of four at most (owner's request, 2026-12-11): every row of the table the same height, so the page shows
+    // exactly the rows it holds; more roles than that end in a «+N» bubble naming the rest.
+    const shown = list.length > MAX_BUBBLES ? list.slice(0, MAX_BUBBLES - 1) : list;
+    const rest = list.slice(shown.length);
+
     return (
-        <ol className="sis-users-role-list" style={{ '--role-cols': Math.min(4, list.length) } as CSSProperties}>
-            {list.map((x) => {
+        <ol className="sis-users-role-list" style={{ '--role-cols': Math.min(MAX_BUBBLES, list.length) } as CSSProperties}>
+            {shown.map((x) => {
                 const role = byId.get(x.role_id);
 
                 // A small black dot as the bullet (owner's request, 2026-12-11).
@@ -185,6 +192,14 @@ export function RoleList({ held, roles }: { held: Array<{ role_id: number; name:
                     </li>
                 );
             })}
+            {rest.length > 0 ? (
+                <li className="sis-users-role-list__more" title={rest.map((x) => x.name).join('، ')}>
+                    <span className="sis-users-role-list__name" dir="ltr">
+                        +{rest.length}
+                    </span>
+                    <span className="sis-users-role-list__name">{u.moreRoles}</span>
+                </li>
+            ) : null}
         </ol>
     );
 }
