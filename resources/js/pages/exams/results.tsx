@@ -14,7 +14,7 @@ import {
 import { useAdjustmentsSheet, type Adjustment, type DecisionStudent } from '@/components/grading/adjustments-sheet';
 import { DecisionDistributionWindow, type DecisionPreview, type DecisionSettings } from '@/components/grading/decision-distribution-window';
 import { FINAL_VIEW, FinalStudentSheet, printStudentSheet, RESULT_COLUMNS, RESULT_HEAD, RESULT_PARTS, type FinalStudentResult, type ResultPart } from '@/components/grading/final-student-sheet';
-import { GradingPage, GradingWindow, gradingPost, markText, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters, type PanelGroup } from '@/components/grading/grading-chrome';
+import { GradingPage, GradingWindow, gradingPost, markText, periodTree, RESULT_TONE, useGradingAbility, useGradingRibbon, useGradingShell, statusGroup, usePlaceFilters, FormattedMark, useGradingMessages, chosenIds, filtersQuery, oneId, toggleId, visitFilters, type PanelGroup } from '@/components/grading/grading-chrome';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
@@ -618,12 +618,13 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                       count: chosenViews.length,
                       onSelectAll: () => choosePeriods([FINAL_VIEW, ...student.result.periods.map((p) => p.key)]),
                       onClear: () => choosePeriods([FINAL_VIEW]),
-                      items: [
+                      items: periodTree([
                           // The scheme itself: choosing it shows all its periods (as «المخطط» › «الفترة» on «سجل الدرجات»).
                           ...planNames.map((name) => ({ key: `plan-${name}`, label: name, heading: true, active: allPeriods.every((k) => chosenViews.includes(k)), onSelect: () => choosePeriods(allPeriods) })),
-                          { key: 'period-final', label: t().studentResult.final, active: chosenViews.includes(FINAL_VIEW), onSelect: () => togglePeriod(FINAL_VIEW) },
-                          ...student.result.periods.map((p) => ({ key: `period-${p.key}`, label: p.label, level: p.level, hint: p.path, active: chosenViews.includes(p.key), onSelect: () => togglePeriod(p.key) })),
-                      ],
+                          // Under the scheme's bar (a tree, as «الدور» on «المستخدمون» — owner's request, 2026-12-10).
+                          { key: 'period-final', label: t().studentResult.final, level: planNames.length > 0 ? 1 : 0, active: chosenViews.includes(FINAL_VIEW), onSelect: () => togglePeriod(FINAL_VIEW) },
+                          ...student.result.periods.map((p) => ({ key: `period-${p.key}`, label: p.label, level: (p.level ?? 0) + (planNames.length > 0 ? 1 : 0), hint: p.path, active: chosenViews.includes(p.key), onSelect: () => togglePeriod(p.key) })),
+                      ]),
                   },
                   {
                       id: 'result-subjects',

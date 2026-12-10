@@ -62,8 +62,8 @@ function InboxContent({ inbox, isTeacher }: Props) {
 
     return (
         <SystemModulePage title={c.inboxTitle} homeHref="/committee/inbox" label={c.inboxTitle} sections={sections} current="inbox">
-            <AttendanceTable caption={c.inbox.notices} storageKey="committee-inbox" rows={inbox.notices} rowKey={(r) => r.id} columns={columns} emptyText={c.noNotices} selection={selection} onOpen={(r) => { viewer.open([r]); markRead(r.read ? [] : [r.id]); }} fit={false} pageSize={15} />
-            <AttendanceTable caption={c.inbox.deadlines} storageKey="committee-inbox-deadlines" rows={inbox.deadlines} rowKey={(r) => r.id} columns={deadlineColumns} emptyText={c.noDeadlines} fit={false} pageSize={10} />
+            <AttendanceTable caption={c.inbox.notices} storageKey="committee-inbox" rows={inbox.notices} rowKey={(r) => r.id} columns={columns} emptyText={c.noNotices} selection={selection} onOpen={(r) => { viewer.open([r]); markRead(r.read ? [] : [r.id]); }} fit={false} paged pageSize={15} />
+            <AttendanceTable caption={c.inbox.deadlines} storageKey="committee-inbox-deadlines" rows={inbox.deadlines} rowKey={(r) => r.id} columns={deadlineColumns} emptyText={c.noDeadlines} fit={false} paged pageSize={10} />
             {viewer.element}
         </SystemModulePage>
     );

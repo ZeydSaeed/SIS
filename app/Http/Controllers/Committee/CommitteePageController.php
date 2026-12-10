@@ -53,6 +53,7 @@ final class CommitteePageController extends CommitteeController
             'teacher_id' => self::idList($request, 'teacher_id'),
             'flag' => self::idList($request, 'flag'),
             'search' => mb_substr(trim((string) $request->query('search', '')), 0, 100),
+            'department_id' => $this->departments(),
         ];
     }
 
@@ -70,7 +71,7 @@ final class CommitteePageController extends CommitteeController
         return Inertia::render('committee/dashboard', [
             'committeeShell' => $this->shell($request, $yearId),
             'deadlines' => $this->reads->deadlines($schoolId, $yearId),
-            'late' => $this->reads->sheets($schoolId, $yearId, ['flag' => [1]], 1, 50)['rows'],
+            'late' => $this->reads->sheets($schoolId, $yearId, ['flag' => [1], 'department_id' => $this->departments()], 1, 50)['rows'],
         ]);
     }
 
@@ -123,7 +124,7 @@ final class CommitteePageController extends CommitteeController
 
         return Inertia::render($component, [
             'committeeShell' => $this->shell($request, $yearId),
-            'filters' => $filters,
+            'filters' => array_diff_key($filters, ['department_id' => true]),
             'sheets' => $result['rows'],
             'paging' => ['page' => $page, 'perPage' => $perPage, 'total' => $result['total'], 'lastPage' => max(1, (int) ceil($result['total'] / $perPage))],
             'committees' => $this->reads->committees($schoolId, $yearId),
@@ -152,7 +153,45 @@ final class CommitteePageController extends CommitteeController
 
         return Inertia::render('committee/reports', [
             'committeeShell' => $this->shell($request, $yearId),
-            'teachers' => $this->reads->teacherReport($this->schoolId(), $yearId),
+            'teachers' => $this->reads->teacherReport($this->schoolId(), $yearId, $this->departments()),
+        ]);
+    }
+
+    /**
+     * «محضر اللجنة» (owner's request, 2026-12-10): one committee's minutes for the year — its decree and members, the
+     * sheets' figures, each teacher's account, the sheets sent back for correction and the deadlines — with a signature
+     * line for each member in service. Read only; printed from the page.
+     */
+    public function minutes(Request $request): Response
+    {
+        $yearId = $this->yearId($request);
+        $schoolId = $this->schoolId();
+        $committees = $this->reads->committees($schoolId, $yearId);
+        $asked = is_numeric($request->query('committee_id')) ? (int) $request->query('committee_id') : null;
+        $chosen = null;
+        foreach ($committees as $k) {
+            if ($asked !== null ? $k['id'] === $asked : $k['status'] === 1) {
+                $chosen = $k;
+                break;
+            }
+        }
+        $chosen ??= $asked === null ? ($committees[0] ?? null) : null;
+        $members = $chosen === null ? [] : array_values(array_filter(
+            $this->reads->members($schoolId, $yearId, (int) $chosen['id']),
+            static fn (array $m): bool => $m['to'] === null,
+        ));
+        usort($members, static fn (array $a, array $b): int => [$a['role'], $a['name']] <=> [$b['role'], $b['name']]);
+
+        return Inertia::render('committee/minutes', [
+            'committeeShell' => $this->shell($request, $yearId),
+            'heading' => $this->reads->heading($schoolId, $yearId),
+            'committees' => $committees,
+            'committee' => $chosen,
+            'members' => $members,
+            'teachers' => $this->reads->teacherReport($schoolId, $yearId, $this->departments()),
+            'corrections' => $this->reads->sheets($schoolId, $yearId, ['flag' => [2], 'department_id' => $this->departments()], 1, 200)['rows'],
+            'deadlines' => $this->reads->deadlines($schoolId, $yearId),
+            'printedAt' => now()->format('Y-m-d'),
         ]);
     }
 

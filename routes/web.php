@@ -494,6 +494,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/accounts/status', [\App\Http\Controllers\Users\UsersActionController::class, 'status'])->name('accounts.status');
             Route::post('/accounts/password', [\App\Http\Controllers\Users\UsersActionController::class, 'password'])->name('accounts.password');
             Route::post('/accounts/roles', [\App\Http\Controllers\Users\UsersActionController::class, 'roles'])->name('accounts.roles');
+            Route::post('/accounts/departments', [\App\Http\Controllers\Users\UsersActionController::class, 'departments'])->name('accounts.departments');
             Route::post('/accounts/sessions', [\App\Http\Controllers\Users\UsersActionController::class, 'sessions'])->name('accounts.sessions');
             Route::post('/accounts/{user}', [\App\Http\Controllers\Users\UsersActionController::class, 'update'])->whereNumber('user')->name('accounts.update');
             Route::post('/roles', [\App\Http\Controllers\Users\UsersActionController::class, 'storeRole'])->name('roles.store');
@@ -517,6 +518,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/review', [$c, 'review'])->name('review');
         Route::get('/notices', [$c, 'notices'])->name('notices');
         Route::get('/reports', [$c, 'reports'])->name('reports');
+        Route::get('/minutes', [$c, 'minutes'])->name('minutes');
         Route::get('/inbox', [$c, 'inbox'])->name('inbox');
         Route::middleware('throttle:60,1')->group(function () use ($a): void {
             Route::post('/committees', [$a, 'storeCommittee'])->name('committees.store');

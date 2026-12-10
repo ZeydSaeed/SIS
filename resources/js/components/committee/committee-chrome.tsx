@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { Activity, CalendarClock, ClipboardCheck, FileChartColumn, Inbox, LayoutDashboard, Megaphone, UsersRound } from 'lucide-react';
+import { Activity, CalendarClock, ClipboardCheck, FileChartColumn, FileSignature, Inbox, LayoutDashboard, Megaphone, UsersRound } from 'lucide-react';
 import { useMemo } from 'react';
 import type { ModuleSection } from '@/components/sis/system-module-page';
 import { t } from '@/i18n';
@@ -102,6 +102,7 @@ export function useCommitteeSections(): ModuleSection[] {
             { key: 'review', label: s.review, href: '/committee/review', icon: ClipboardCheck, tone: 'ok', count: counts.in_review },
             { key: 'notices', label: s.notices, href: '/committee/notices', icon: Megaphone, tone: 'rose', count: counts.notices },
             { key: 'reports', label: s.reports, href: '/committee/reports', icon: FileChartColumn, tone: 'steel' },
+            { key: 'minutes', label: s.minutes, href: '/committee/minutes', icon: FileSignature, tone: 'authority' },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [counts.late, counts.committees, counts.deadlines_open, counts.draft, counts.in_review, counts.notices],

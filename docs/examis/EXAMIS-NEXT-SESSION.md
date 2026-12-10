@@ -1,5 +1,11 @@
 # EXAMIS — نقطة الاستئناف
 
+## ▶ أحدث نقطة توقف — 2026-12-10 مساءً، جلسة `35e7b9a5`: «محضر اللجنة» (103)
+
+- **Git:** `V2`، HEAD `458c879`، تعديلات بلا commit (انظر `docs/project/PROJECT-NEXT-SESSION.md`).
+- **لمس ملفات EXAMIS:** `grading-chrome.tsx` (`nest` + `PanelTitle`)، `exams/results.tsx` (مستوى الفترات)، `exams/student-result.tsx` (استيراد `printSheet`).
+- **التالي:** قرار المالك في PD-018.
+
 ## ▶ أحدث نقطة توقف — 2026-12-10، جلسة `35e7b9a5`: «اللجنة الامتحانية» (102، DEC-081)
 
 - **Git:** `V2`؛ commit `4d52f30` مرفوع إلى `origin/V2` بطلب المالك.

@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { BadgeCheck, Ban, Copy, KeyRound, LogOut, ShieldCheck, UserPlus, UsersRound } from 'lucide-react';
+import { BadgeCheck, Ban, Building2, Copy, KeyRound, LogOut, ShieldCheck, UserPlus, UsersRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
     AttendanceTable,
@@ -11,7 +11,7 @@ import {
     type AttendanceColumn,
 } from '@/components/attendance/attendance-chrome';
 import { statusGroup, type PanelGroup } from '@/components/grading/grading-chrome';
-import { RoleChooser, roleFilterGroup } from '@/components/users/role-chooser';
+import { DepartmentChooser, RoleChooser, RoleList, roleFilterGroup } from '@/components/users/role-chooser';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { SystemModulePage, useSystemModuleRibbon } from '@/components/sis/system-module-page';
@@ -34,7 +34,9 @@ type UserRow = {
     created_at: string | null;
     teacher: { id: number; name: string; code: string } | null;
     roles: UserRole[];
+    departments: Array<{ id: number; name: string; branch: string }>;
 };
+type DepartmentOption = { id: number; name: string; branch_id: number; branch: string };
 type TeacherOption = { id: number; code: string | null; name: string };
 type Filters = { status?: number[] | null; role_id?: number[] | null; kind?: number[] | null; search?: string | null };
 type Props = {
@@ -42,6 +44,7 @@ type Props = {
     users: UserRow[];
     paging: { page: number; perPage: number; total: number; lastPage: number };
     roles: RoleRow[];
+    departments: DepartmentOption[];
     teachers: TeacherOption[];
 };
 type Form = {
@@ -74,7 +77,7 @@ export default function UsersList(props: Props) {
     );
 }
 
-function ListContent({ filters, users, paging, roles, teachers }: Props) {
+function ListContent({ filters, users, paging, roles, departments, teachers }: Props) {
     const u = t().users;
     const c = u.cols;
     const sections = useUsersSections();
@@ -95,6 +98,7 @@ function ListContent({ filters, users, paging, roles, teachers }: Props) {
     const [form, setForm] = useState<Form | null>(null);
     const [password, setPassword] = useState<{ ids: number[]; mode: string; value: string; mustChange: string } | null>(null);
     const [roleEdit, setRoleEdit] = useState<{ ids: number[]; add: number[]; remove: number[] } | null>(null);
+    const [departmentEdit, setDepartmentEdit] = useState<{ ids: number[]; value: number[] } | null>(null);
     const flashSecrets = (usePage().props as { flash?: { usersSecrets?: Secret[] | null } }).flash?.usersSecrets ?? null;
     const [secrets, setSecrets] = useState<Secret[] | null>(null);
     useEffect(() => {
@@ -114,8 +118,17 @@ function ListContent({ filters, users, paging, roles, teachers }: Props) {
             className: 'sis-col-tint--access',
             header: c.roles,
             kind: 'text',
-            cell: (r) => (r.roles.length === 0 ? u.none : r.roles.map((x) => (x.active ? x.name : `${x.name} (${u.status[2]})`)).join('، ')),
+            cell: (r) => <RoleList held={r.roles} roles={roles} />,
+            text: (r) => (r.roles.length === 0 ? u.none : r.roles.map((x) => (x.active ? x.name : `${x.name} (${u.status[2]})`)).join('، ')),
             sort: (r) => r.roles.length,
+        },
+        {
+            id: 'departments',
+            className: 'sis-col-tint--place',
+            header: c.departments,
+            kind: 'text',
+            cell: (r) => (r.departments.length === 0 ? u.departmentsWindow.whole : r.departments.map((d) => d.name).join('، ')),
+            sort: (r) => r.departments.length,
         },
         { id: 'teacher', className: 'sis-col-tint--link', header: c.teacher, kind: 'text', cell: (r) => (r.teacher ? r.teacher.name : u.none) },
         { id: 'status', header: c.status, kind: 'status', tone: (r) => (r.status === 1 ? 1 : 2), cell: (r) => u.status[r.status] ?? r.status },
@@ -173,7 +186,17 @@ function ListContent({ filters, users, paging, roles, teachers }: Props) {
             {
                 id: 'users-roles',
                 label: k.roleActions,
-                commands: [{ id: 'users-roles-edit', label: k.roles, icon: ShieldCheck, iconTone: 'authority', disabled: none || !can.roles, onSelect: () => setRoleEdit({ ids, add: [], remove: [] }) }],
+                commands: [
+                    { id: 'users-roles-edit', label: k.roles, icon: ShieldCheck, iconTone: 'authority', disabled: none || !can.roles, onSelect: () => setRoleEdit({ ids, add: [], remove: [] }) },
+                    {
+                        id: 'users-departments-edit',
+                        label: k.departments,
+                        icon: Building2,
+                        iconTone: 'forest',
+                        disabled: none || !can.roles,
+                        onSelect: () => setDepartmentEdit({ ids, value: targets.length === 1 ? targets[0].departments.map((d) => d.id) : [] }),
+                    },
+                ],
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,7 +260,6 @@ function ListContent({ filters, users, paging, roles, teachers }: Props) {
                 emptyText={u.noUsers}
                 selection={selection}
                 onOpen={(r) => (can.update ? openEdit(r) : viewer.open([r]))}
-                fit={false}
                 server={{ ...paging, onPage: (page, perPage) => go({ page, per_page: perPage }) }}
             />
             {viewer.element}
@@ -392,6 +414,23 @@ function ListContent({ filters, users, paging, roles, teachers }: Props) {
                                         onChange={(remove) => setRoleEdit({ ...roleEdit, remove, add: roleEdit.add.filter((x) => !remove.includes(x)) })}
                                     />
                                 ),
+                        },
+                    ]}
+                />
+            ) : null}
+
+            {departmentEdit !== null ? (
+                <AttendanceWindow
+                    title={`${u.departmentsWindow.title} (${departmentEdit.ids.length})`}
+                    wide
+                    confirmLabel={u.departmentsWindow.confirm}
+                    onConfirm={() => usersPost('/users/accounts/departments', { user_ids: departmentEdit.ids, department_ids: departmentEdit.value }, () => setDepartmentEdit(null))}
+                    onClose={() => setDepartmentEdit(null)}
+                    sections={[
+                        {
+                            id: 'users-departments',
+                            title: u.departmentsWindow.note,
+                            content: <DepartmentChooser departments={departments} value={departmentEdit.value} onChange={(value) => setDepartmentEdit({ ...departmentEdit, value })} />,
                         },
                     ]}
                 />

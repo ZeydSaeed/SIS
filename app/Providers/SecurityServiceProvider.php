@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Infrastructure\Persistence\Eloquent\AttendanceSessionRecord;
+use App\Infrastructure\Persistence\Eloquent\BankQuestionRecord;
 use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
 use App\Infrastructure\Persistence\Eloquent\ExamRecord;
 use App\Infrastructure\Persistence\Eloquent\ScheduleExceptionRecord;
@@ -11,7 +12,6 @@ use App\Infrastructure\Persistence\Eloquent\SpecializationRecord;
 use App\Infrastructure\Persistence\Eloquent\SpecializationSubjectRecord;
 use App\Infrastructure\Persistence\Eloquent\StudentGradeRecord;
 use App\Infrastructure\Persistence\Eloquent\StudentRecord;
-use App\Infrastructure\Persistence\Eloquent\BankQuestionRecord;
 use App\Infrastructure\Persistence\Eloquent\TermResultRecord;
 use App\Infrastructure\Persistence\Eloquent\TrackRecord;
 use App\Infrastructure\Persistence\Eloquent\WorkshopRecord;
@@ -19,9 +19,12 @@ use App\Models\User;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
 use App\Security\Audit\SecurityAuditLogger;
 use App\Security\Authorization\Contracts\AuthorizationServiceInterface;
+use App\Security\Authorization\Contracts\DepartmentScopeReaderInterface;
 use App\Security\Authorization\DatabaseAuthorizationService;
+use App\Security\Authorization\DbDepartmentScopeReader;
 use App\Security\Authorization\Permission;
 use App\Security\Authorization\SchoolScopeService;
+use App\Security\Context\DepartmentScope;
 use App\Security\Context\SchoolContext;
 use App\Security\Policies\AdmissionPolicy;
 use App\Security\Policies\AttendancePolicy;
@@ -60,6 +63,8 @@ class SecurityServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(SchoolContext::class);
+        $this->app->scoped(DepartmentScope::class);
+        $this->app->singleton(DepartmentScopeReaderInterface::class, DbDepartmentScopeReader::class);
         $this->app->singleton(SchoolScopeService::class);
         $this->app->singleton(AuthorizationServiceInterface::class, DatabaseAuthorizationService::class);
         $this->app->singleton(SecurityAuditLoggerInterface::class, SecurityAuditLogger::class);

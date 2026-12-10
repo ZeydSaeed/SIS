@@ -38,6 +38,8 @@ final class UsersPageController extends UsersController
             'users' => $result['rows'],
             'paging' => ['page' => $page, 'perPage' => $perPage, 'total' => $result['total'], 'lastPage' => max(1, (int) ceil($result['total'] / $perPage))],
             'roles' => $this->queries->reads()->roles($schoolId),
+            // «الأقسام» (PD-018): what an account may be bound to.
+            'departments' => $this->queries->reads()->departments($schoolId),
             // The teachers a new or edited account may stand for (those without an account).
             'teachers' => array_values(array_filter($this->queries->reads()->teachers($schoolId, []), static fn (array $t): bool => $t['user_id'] === null)),
         ]);

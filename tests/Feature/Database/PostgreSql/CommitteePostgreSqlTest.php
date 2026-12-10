@@ -191,9 +191,15 @@ final class CommitteePostgreSqlTest extends PostgreSqlIntegrationTestCase
 
         $this->actingAs($s['admin'])->withSession(['current_school_id' => $s['school']])->get('/committee/review?academic_year_id='.$s['year'])->assertOk()
             ->assertInertia(fn (Assert $p) => $p->component('committee/review')->where('sheets.0.audit.verdict', 2)->where('sheets.0.students', 3)->where('sheets.0.entered', 1)->where('sheets.0.expected', 6));
-        foreach (['', '/dashboard', '/committees', '/deadlines', '/monitor', '/notices', '/reports'] as $page) {
+        foreach (['', '/dashboard', '/committees', '/deadlines', '/monitor', '/notices', '/reports', '/minutes'] as $page) {
             $this->actingAs($s['admin'])->withSession(['current_school_id' => $s['school']])->get('/committee'.$page.'?academic_year_id='.$s['year'])->assertOk();
         }
+
+        // «محضر اللجنة»: the committee, its members in service (chair first) and the sheet sent back for correction.
+        $this->actingAs($s['admin'])->withSession(['current_school_id' => $s['school']])->get('/committee/minutes?academic_year_id='.$s['year'].'&committee_id='.$committee)->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->component('committee/minutes')->where('committee.id', $committee)->where('members.0.role', 1)
+                ->where('corrections.0.id', $sheet)->has('heading.school')->has('teachers', 1));
+        $this->actingAs($s['teacherUser'])->withSession(['current_school_id' => $s['school']])->get('/committee/minutes?academic_year_id='.$s['year'])->assertForbidden();
 
         $this->write($s, $s['admin'], '/committee/notices', ['kind' => 2, 'title' => 'تذكير بالموعد', 'body' => 'ينتهي الإدخال يوم الخميس.', 'committee_id' => $committee])
             ->assertSessionHas('success', 'committee.flash.notice_sent?count=1');

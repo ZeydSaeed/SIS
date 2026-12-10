@@ -101,7 +101,6 @@ function TeachersContent({ filters, teachers }: Props) {
                 emptyText={u.noTeachers}
                 selection={selection}
                 onOpen={(r) => viewer.open([r])}
-                fit={false}
                 pageSize={25}
             />
             {viewer.element}

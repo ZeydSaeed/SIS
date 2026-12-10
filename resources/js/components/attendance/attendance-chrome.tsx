@@ -975,6 +975,7 @@ export function AttendanceTable<T>({
     menuLabel,
     server,
     fit = true,
+    paged = false,
     pageSize = 10,
     emptyAsDialog = false,
     columnsPanel = true,
@@ -1008,6 +1009,8 @@ export function AttendanceTable<T>({
     server?: ServerPaging;
     /** Fit the page size to the visible height (main table); false in windows. */
     fit?: boolean;
+    /** With fit=false: pages of `pageSize` rows (tables stacked on one page) instead of every row at once. */
+    paged?: boolean;
     pageSize?: number;
     emptyAsDialog?: boolean;
     /** Listed in the frame's «الأعمدة» panel (default); false = the page shows / hides its columns itself. */
@@ -1117,7 +1120,7 @@ export function AttendanceTable<T>({
         remountKey: rows.length === 0 ? 'empty' : 'rows',
     });
     // In a window (fit=false) the table shows every row and scrolls vertically — no pages, no horizontal scroll.
-    const size = fit ? fitSize : Math.max(1, rows.length);
+    const size = fit ? fitSize : paged ? Math.max(1, pageSize) : Math.max(1, rows.length);
     const syncServer = useCallback(
         (perPage: number) => server?.onPage(server.page, perPage),
         [server],

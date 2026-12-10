@@ -67,7 +67,7 @@ function ReportsContent({ teachers }: { teachers: TeacherRow[] }) {
 
     return (
         <SystemModulePage title={c.sections.reports} homeHref="/committee" label={c.title} sections={sections} current="reports" panel={panel}>
-            <AttendanceTable caption={`${c.sections.reports} (${rows.length})`} storageKey="committee-reports" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noTeachers} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} pageSize={25} />
+            <AttendanceTable caption={`${c.sections.reports} (${rows.length})`} storageKey="committee-reports" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noTeachers} selection={selection} onOpen={(r) => viewer.open([r])} pageSize={25} />
             {viewer.element}
         </SystemModulePage>
     );

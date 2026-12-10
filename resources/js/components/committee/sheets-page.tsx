@@ -125,7 +125,6 @@ export function SheetsPage({ mode, filters, sheets, paging, committees, lookups 
                 selection={selection}
                 onOpen={openGradebook}
                 rowClassName={(r) => (r.late ? 'sis-committee-row--late' : undefined)}
-                fit={false}
                 server={{ ...paging, onPage: (page, perPage) => go({ page, per_page: perPage }) }}
             />
             {viewer.element}

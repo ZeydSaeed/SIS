@@ -689,12 +689,14 @@ export function useSmoothWindowScroll(): void {
 
                 return;
             }
-            const area = event.target.closest('.sis-registry-sheet, .sis-grading-smooth');
+            // Every page laid out as «نظام الدرجات» glides up and down too (owner's request, 2026-12-10): its tables, its side
+            // panel and the page itself.
+            const area = event.target.closest('.sis-registry-sheet, .sis-grading-smooth, [data-grading-page]');
             if (area === null) {
                 return;
             }
             const el = scroller(event.target, 'y', event.deltaY, area.matches('.sis-registry-sheet') ? '.sis-registry-sheet' : 'body') ??
-                (area.matches('.sis-grading-smooth') ? (document.scrollingElement as HTMLElement | null) : null);
+                (area.matches('.sis-grading-smooth, [data-grading-page]') ? (document.scrollingElement as HTMLElement | null) : null);
             if (el === null) {
                 return;
             }
@@ -970,6 +972,36 @@ export function specGroup(spec: FilterSpec, years: YearRow[] = []): PanelGroup {
     };
 }
 
+/**
+ * A side-panel card title (owner's request, 2026-12-10): «إظهار الأعمدة — مؤشرات …» shows as two tidy lines — the
+ * title, then what it is for in a smaller line under it — always inside the card.
+ */
+function PanelTitle({ title }: { title: string }) {
+    const cut = title.indexOf(' — ');
+    if (cut < 0) {
+        return <span className="sis-grading-panel__title">{title}</span>;
+    }
+
+    return (
+        <span className="sis-grading-panel__title sis-grading-panel__title--two">
+            <span>{title.slice(0, cut)}</span>
+            <small>{title.slice(cut + 3)}</small>
+        </span>
+    );
+}
+
+/**
+ * A list of periods laid out as a tree (owner's request, 2026-12-10 — as «مدير النظام» on «المستخدمون»): an item with
+ * items under it («الفصل الاول» over its months) becomes a heading bar; choosing the bar still picks that item.
+ */
+export function periodTree(items: PanelItem[]): PanelItem[] {
+    return items.map((item, i) => {
+        const next = items[i + 1];
+
+        return !item.heading && next !== undefined && (next.level ?? 0) > (item.level ?? 0) ? { ...item, heading: true } : item;
+    });
+}
+
 export type PanelItem = { key: string; label: string; active: boolean; onSelect: () => void; count?: number; heading?: boolean; level?: number; hint?: string };
 export type PanelGroup = {
     id: string;
@@ -1132,6 +1164,45 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
             }),
         };
     };
+    // A group laid out as a tree (owner's request, 2026-12-10 — as «الدور» on «المستخدمون»): each parent a heading bar
+    // (it picks or drops all its items), its items under it. One parent only: the plain list.
+    const nest = (base: PanelGroup, parentOf: (id: number) => { key: string; label: string } | null): PanelGroup => {
+        const parents: Array<{ key: string; label: string; items: PanelItem[]; ids: number[] }> = [];
+        base.items.forEach((item) => {
+            const id = Number(item.key.slice(base.id.length + 1));
+            const parent = parentOf(id) ?? { key: 'none', label: '' };
+            let entry = parents.find((x) => x.key === parent.key);
+            if (!entry) {
+                entry = { ...parent, items: [], ids: [] };
+                parents.push(entry);
+            }
+            entry.items.push({ ...item, level: 1 });
+            entry.ids.push(id);
+        });
+        if (parents.length < 2) {
+            return base;
+        }
+        const chosen = sel[base.id] ?? [];
+
+        return {
+            ...base,
+            items: parents.flatMap((x) => {
+                const all = x.ids.every((id) => chosen.includes(id));
+
+                return [
+                    ...(x.label === '' ? [] : [{
+                        key: `${base.id}-head-${x.key}`,
+                        label: x.label,
+                        heading: true,
+                        active: all,
+                        hint: x.label,
+                        onSelect: () => go(base.id, all ? chosen.filter((id) => !x.ids.includes(id)) : [...chosen, ...x.ids.filter((id) => !chosen.includes(id))]),
+                    }]),
+                    ...x.items,
+                ];
+            }),
+        };
+    };
     const out: PanelGroup[] = [];
     if (years.length > 0 && values.academic_year_id !== undefined) {
         // The year stays one (every page is the year's): the chosen year and the two before and after it.
@@ -1157,12 +1228,29 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
         if (k === 'branch') {
             out.push(group('branch', p.branch, GitBranch, 'education', lookups.branches.filter((b) => allowed.branch.has(b.id))));
         } else if (k === 'department') {
-            out.push(group('department', p.department, Shapes, 'growth', lookups.departments.filter((d) => allowed.department.has(d.id))));
+            // Each branch a heading, its departments under it (the branches' order).
+            const branchOf = new Map(lookups.departments.map((d) => [d.id, d.branch_id]));
+            const branchName = new Map(lookups.branches.map((b) => [b.id, b.name]));
+            const branchOrder = new Map(lookups.branches.map((b, i) => [b.id, i]));
+            const departments = lookups.departments
+                .filter((d) => allowed.department.has(d.id))
+                .sort((a, b) => (branchOrder.get(a.branch_id ?? -1) ?? 999) - (branchOrder.get(b.branch_id ?? -1) ?? 999));
+            out.push(nest(group('department', p.department, Shapes, 'growth', departments), (id) => {
+                const branch = branchOf.get(id) ?? null;
+
+                return branch === null ? null : { key: String(branch), label: branchName.get(branch) ?? '' };
+            }));
         } else if (k === 'class') {
             out.push(group('class', p.class, School, 'sky', lookups.classes.filter((c) => allowed.class.has(c.id))));
         } else if (k === 'section') {
             // A section by its letter (A, B …) once a class is chosen; with several classes, the class too.
-            out.push(group('section', p.section, Rows3, 'amber', lookups.sections.filter((x) => allowed.section.has(x.id)).map((x) => ({ id: x.id, name: manyClasses ? `${x.class_name} ${x.name}` : x.name }))));
+            // With several classes: each class a heading, its sections (by letter) under it.
+            const sectionClass = new Map(lookups.sections.map((x) => [x.id, x]));
+            out.push(nest(group('section', p.section, Rows3, 'amber', lookups.sections.filter((x) => allowed.section.has(x.id)).map((x) => ({ id: x.id, name: x.name }))), (id) => {
+                const x = sectionClass.get(id);
+
+                return manyClasses && x ? { key: String(x.class_id), label: x.class_name } : null;
+            }));
         } else if (k === 'subject') {
             // With teachers chosen, only their subjects.
             out.push(group('subject', p.subject, BookOpen, 'rose', lookups.subjects.filter((x) => allowed.subject.has(x.id)
@@ -1188,7 +1276,9 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
                     return [];
                 }
                 const planIds = own.map((x) => x.id);
-                const rows: PanelItem[] = [
+                // Laid out as «الدور» on «المستخدمون» (owner's request, 2026-12-10): each heading («الفصل الاول») a full bar
+                // with its periods under it; the scheme's own bar only when several schemes share the list.
+                const rows: PanelItem[] = plans.length > 1 ? [
                     {
                         key: `period-plan-${plan.id}`,
                         label: twice(plan.name) ? `${plan.name} (v${plan.version})` : plan.name,
@@ -1197,17 +1287,17 @@ export function usePlaceFilters(path: string, values: Record<string, unknown>, k
                         hint: plan.name,
                         onSelect: () => flip(planIds, allIn(planIds)),
                     },
-                ];
+                ] : [];
                 let lastHead: string | null = null;
                 own.forEach((x) => {
                     const head = x.heading ?? '';
                     if (head !== '' && head !== lastHead) {
                         const headIds = own.filter((y) => (y.heading ?? '') === head).map((y) => y.id);
-                        rows.push({ key: `period-head-${plan.id}-${head}`, label: head, level: 1, active: allIn(headIds), hint: head, onSelect: () => flip(headIds, allIn(headIds)) });
+                        rows.push({ key: `period-head-${plan.id}-${head}`, label: head, heading: true, active: allIn(headIds), hint: head, onSelect: () => flip(headIds, allIn(headIds)) });
                     }
                     lastHead = head;
                     const on = chosen.includes(x.id);
-                    rows.push({ key: `period-${x.id}`, label: x.title, level: head === '' ? 1 : 2, active: on, onSelect: () => flip([x.id], on) });
+                    rows.push({ key: `period-${x.id}`, label: x.title, level: 1, active: on, onSelect: () => flip([x.id], on) });
                 });
 
                 return rows;
@@ -1354,7 +1444,7 @@ export function SystemSidePanel({
                         <section key={g.id} className={`sis-grading-panel__group${g.single ? ' is-single' : ''}`} data-tone={g.tone} data-group={g.id} aria-label={g.title}>
                             <header className="sis-grading-panel__head">
                                 <g.icon className={`sis-att-tone sis-att-tone--${g.tone} size-4 shrink-0`} aria-hidden />
-                                <span className="sis-grading-panel__title">{g.title}</span>
+                                <PanelTitle title={g.title} />
                                 {g.count ? (
                                     <span className="sis-grading-panel__count" dir="ltr" title={p.chosen}>
                                         {g.count}

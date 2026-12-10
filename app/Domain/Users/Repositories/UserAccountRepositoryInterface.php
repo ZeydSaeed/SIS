@@ -33,6 +33,22 @@ interface UserAccountRepositoryInterface
      */
     public function allInSchool(array $userIds, int $schoolId): bool;
 
+    /**
+     * The departments («الاختصاص / القسم») of the school among the given ids (PD-018).
+     *
+     * @param  list<int>  $departmentIds
+     * @return list<int>
+     */
+    public function departmentsInSchool(array $departmentIds, int $schoolId): array;
+
+    /**
+     * Binds the account to these departments of the school (PD-018): its other departments of the school are
+     * dropped, its departments of other schools kept. An empty list frees it (the whole school again).
+     *
+     * @param  list<int>  $departmentIds
+     */
+    public function replaceDepartments(int $userId, int $schoolId, array $departmentIds): void;
+
     /** @return list<int> the active accounts holding the administrator role today */
     public function activeAdminIds(string $adminRoleCode): array;
 

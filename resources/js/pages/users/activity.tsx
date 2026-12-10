@@ -70,7 +70,6 @@ function ActivityContent({ filters, events, paging }: Props) {
                 emptyText={u.noEvents}
                 selection={selection}
                 onOpen={(r) => viewer.open([r])}
-                fit={false}
                 server={{ ...paging, onPage: (page, perPage) => go({ page, per_page: perPage }) }}
             />
             {viewer.element}

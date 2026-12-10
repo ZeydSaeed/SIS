@@ -13,6 +13,7 @@ use App\Application\Grading\Queries\GetStudentResultQuery;
 use App\Application\Grading\Support\DecisionMarksService;
 use App\Application\Results\Queries\GetStudentSignInsHandler;
 use App\Domain\Grading\Exceptions\GradingException;
+use App\Security\Context\DepartmentScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -73,7 +74,8 @@ final class GradingPageController extends GradingController
 
         $sheet = null;
         $sheetError = null;
-        if ($sectionId !== null && $subjectId !== null && $itemId !== null) {
+        // A user bound to departments (PD-018) reads the register (narrowed to them), not a whole section's entry sheet.
+        if ($sectionId !== null && $subjectId !== null && $itemId !== null && ! app(DepartmentScope::class)->restricted()) {
             try {
                 $sheet = $this->queries->gradebook($this->schoolId(), $yearId, $sectionId, $subjectId, $itemId, $userId);
             } catch (GradingException $e) {

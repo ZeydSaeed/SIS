@@ -86,7 +86,7 @@ function NoticesContent({ notices, committees, deadlines, lookups }: Props) {
 
     return (
         <SystemModulePage title={c.sections.notices} homeHref="/committee" label={c.title} sections={sections} current="notices" panel={panel}>
-            <AttendanceTable caption={c.sections.notices} storageKey="committee-notices" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noNotices} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} pageSize={20} />
+            <AttendanceTable caption={c.sections.notices} storageKey="committee-notices" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noNotices} selection={selection} onOpen={(r) => viewer.open([r])} pageSize={20} />
             {viewer.element}
             {form !== null ? (
                 <AttendanceWindow

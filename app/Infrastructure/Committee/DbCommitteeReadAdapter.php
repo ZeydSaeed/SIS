@@ -50,30 +50,45 @@ final class DbCommitteeReadAdapter implements CommitteeReadPort
                 AND (d.class_id IS NULL OR d.class_id = c.id) AND (d.section_id IS NULL OR d.section_id = g.section_id))
         SQL;
 
-    private function sheetBase(int $schoolId, int $academicYearId): Builder
+    /**
+     * The sheets of a department-bound user (PD-018): a sheet whose section holds an active student of one of his
+     * departments. null = every sheet; an empty list = none.
+     *
+     * @param  list<int>|null  $departmentIds
+     */
+    private static function inDepartments(Builder $q, ?array $departmentIds): Builder
     {
-        return DB::table(self::t('grading', 'gradebook_sheets').' as g')
+        return $departmentIds === null ? $q : $q->whereExists(static fn ($x) => $x->selectRaw('1')
+            ->from(self::t('enrollment', 'enrollments').' as en')
+            ->whereColumn('en.section_id', 'g.section_id')->whereColumn('en.academic_year_id', 'g.academic_year_id')
+            ->where('en.status', 1)->whereIn('en.department_id', $departmentIds === [] ? [0] : $departmentIds));
+    }
+
+    /** @param  list<int>|null  $departmentIds */
+    private function sheetBase(int $schoolId, int $academicYearId, ?array $departmentIds = null): Builder
+    {
+        return self::inDepartments(DB::table(self::t('grading', 'gradebook_sheets').' as g')
             ->join(self::t('exams', 'assessment_plan_items').' as i', 'i.id', '=', 'g.item_id')
             ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
             ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'g.section_id')
             ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
             ->where('g.school_id', $schoolId)
-            ->where('g.academic_year_id', $academicYearId);
+            ->where('g.academic_year_id', $academicYearId), $departmentIds);
     }
 
-    public function overview(int $schoolId, int $academicYearId): array
+    public function overview(int $schoolId, int $academicYearId, ?array $departmentIds = null): array
     {
         $now = now();
-        $sheets = $this->sheetBase($schoolId, $academicYearId)
+        $sheets = $this->sheetBase($schoolId, $academicYearId, $departmentIds)
             ->selectRaw('COUNT(*) AS total')
             ->selectRaw('COUNT(*) FILTER (WHERE g.status = 1) AS draft')
             ->selectRaw('COUNT(*) FILTER (WHERE g.status IN (2, 3)) AS in_review')
             ->selectRaw('COUNT(*) FILTER (WHERE g.status IN (4, 5)) AS approved')
             ->selectRaw('COUNT(*) FILTER (WHERE g.status = 1 AND '.self::SHEET_DEADLINE.' < ?) AS late', [$now])
             ->first();
-        $audits = DB::table(self::t('grading', 'sheet_audits').' as a')
+        $audits = self::inDepartments(DB::table(self::t('grading', 'sheet_audits').' as a')
             ->join(self::t('grading', 'gradebook_sheets').' as g', 'g.id', '=', 'a.sheet_id')
-            ->where('a.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)
+            ->where('a.school_id', $schoolId)->where('g.academic_year_id', $academicYearId), $departmentIds)
             ->selectRaw('COUNT(DISTINCT a.sheet_id) AS audited')
             ->selectRaw('COUNT(DISTINCT a.sheet_id) FILTER (WHERE a.verdict = 2) AS correction')
             ->first();
@@ -210,7 +225,8 @@ final class DbCommitteeReadAdapter implements CommitteeReadPort
     public function sheets(int $schoolId, int $academicYearId, array $filters, int $page, int $perPage): array
     {
         $now = now();
-        $q = $this->sheetBase($schoolId, $academicYearId)
+        $departments = array_key_exists('department_id', $filters) && is_array($filters['department_id']) ? $filters['department_id'] : null;
+        $q = $this->sheetBase($schoolId, $academicYearId, $departments)
             ->when(self::list($filters['status'] ?? null) !== [], static fn ($w) => $w->whereIn('g.status', self::list($filters['status'] ?? null)))
             ->when(self::list($filters['subject_id'] ?? null) !== [], static fn ($w) => $w->whereIn('g.subject_id', self::list($filters['subject_id'] ?? null)))
             ->when(self::list($filters['class_id'] ?? null) !== [], static fn ($w) => $w->whereIn('c.id', self::list($filters['class_id'] ?? null)))
@@ -317,10 +333,18 @@ final class DbCommitteeReadAdapter implements CommitteeReadPort
         return $out;
     }
 
-    public function teacherReport(int $schoolId, int $academicYearId): array
+    public function teacherReport(int $schoolId, int $academicYearId, ?array $departmentIds = null): array
     {
         $now = now();
-        $rows = DB::select(<<<'SQL'
+        // A department-bound user (PD-018): only the sheets whose section holds an active student of his departments.
+        $scope = '';
+        $scopeBindings = [];
+        if ($departmentIds !== null) {
+            $list = $departmentIds === [] ? [0] : $departmentIds;
+            $scope = ' AND EXISTS (SELECT 1 FROM enrollment.enrollments en WHERE en.section_id = g.section_id AND en.academic_year_id = g.academic_year_id AND en.status = 1 AND en.department_id IN ('.implode(',', array_fill(0, count($list), '?')).'))';
+            $scopeBindings = $list;
+        }
+        $sql = <<<'SQL'
             SELECT t.id, t.full_name, t.employee_code,
                 COUNT(DISTINCT g.id) AS sheets,
                 COUNT(DISTINCT g.id) FILTER (WHERE g.status IN (4, 5)) AS approved,
@@ -340,9 +364,11 @@ final class DbCommitteeReadAdapter implements CommitteeReadPort
             LEFT JOIN grading.sheet_audits a ON a.sheet_id = g.id
             WHERE ta.school_id = ? AND ta.academic_year_id = ? AND ta.status = 1
                 AND (ta.section_id = g.section_id OR (ta.section_id IS NULL AND (ta.class_id = s.class_id OR ta.class_id IS NULL)))
+                {SCOPE}
             GROUP BY t.id, t.full_name, t.employee_code
             ORDER BY t.full_name
-            SQL, [$now, $academicYearId, $schoolId, $academicYearId]);
+            SQL;
+        $rows = DB::select(str_replace('{SCOPE}', $scope, $sql), [$now, $academicYearId, $schoolId, $academicYearId, ...$scopeBindings]);
 
         return array_values(array_map(static fn (array $r): array => [
             'id' => (int) $r['id'], 'name' => (string) $r['full_name'], 'code' => $r['employee_code'],
@@ -370,6 +396,14 @@ final class DbCommitteeReadAdapter implements CommitteeReadPort
                 'recipients' => (int) $n->recipients, 'read' => (int) $n->read,
             ])
             ->pipe(static fn ($c): array => array_values($c->all()));
+    }
+
+    public function heading(int $schoolId, int $academicYearId): array
+    {
+        $school = DB::table(self::t('organization', 'schools'))->where('id', $schoolId)->value('name');
+        $year = DB::table(self::t('academic', 'academic_years'))->where('id', $academicYearId)->value('name');
+
+        return ['school' => $school === null ? null : (string) $school, 'year' => $year === null ? null : (string) $year];
     }
 
     public function teacherOfUser(int $userId): ?int

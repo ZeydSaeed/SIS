@@ -2,6 +2,18 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-11 (104 — جلسة 35e7b9a5) — نطاق «رئيس القسم» في «نظام الدرجات» و«اللجنة» (PD-018)، الفترات كشرائط
+
+- الحساب المربوط بقسم: «سجل الدرجات» و«النتائج النهائية» مضيّقة بالقسم، اللجنة كذلك، بقية صفحات `exams.*`/`results.*` مرفوضة له. التفاصيل: `docs/project/PROJECT-CHANGELOG.md` 2026-12-11.
+- لمس ملفات EXAMIS: `GradingPageController::gradebook` (لا ورقة إدخال للمربوط)، `GradingShellData` (lookups مضيّقة)، `grading-chrome.tsx` (الفترات، التمرير)، `results-chrome.tsx` (التمرير)، `exams/results.tsx` و`exams/student-result.tsx` (`periodTree`).
+- الاختبار: `DepartmentScopePostgreSqlTest` 2/2.
+
+## 2026-12-10 (103 — جلسة 35e7b9a5) — «محضر اللجنة»، ترقيم صفحات اللجنة، شجرة الاختصاص/الشعبة في الشريط الجانبي
+
+- `/committee/minutes` (قراءة فقط، `committee.reports`): محضر رسمي مطبوع بتوقيعات الأعضاء. `CommitteeReadPort::heading`.
+- جداول اللجنة بصفحات (`fit` أو `paged`). شريط «نظام الدرجات» الجانبي: الاختصاصات تحت فروعها، الشعب تحت صفوفها؛ «المخطط الدراسي» في النتيجة المفتوحة بشكل شجرة؛ عناوين البطاقات تلتف بخط أصغر.
+- الاختبار: `CommitteePostgreSqlTest` 3/3 (مع المحضر). التفاصيل: `docs/project/PROJECT-CHANGELOG.md`.
+
 ## 2026-12-10 (102 — جلسة 35e7b9a5) — «اللجنة الامتحانية» وفرض مواعيد الإدخال (DEC-081، PD-016)
 
 - **migration `2026_12_09_160000_create_grading_committee_tables`** (طُبّقت على `sis` بعد نسخة `storage/app/backups/sis-before-committee-20261210.dump`): `grading.committees`، `committee_members`، `entry_deadlines`، `deadline_extensions`، `sheet_audits`، `committee_notices`، `committee_notice_recipients` — school_id + FORCE RLS، لا حذف.

@@ -17,6 +17,9 @@ interface UsersReadPort
     /** @return list<array<string, mixed>> every role with its holders and permission counts */
     public function roles(int $schoolId): array;
 
+    /** @return list<array{id: int, name: string, branch_id: int, branch: string}> the school's active departments (PD-018) */
+    public function departments(int $schoolId): array;
+
     /** @return list<string> */
     public function rolePermissions(int $roleId): array;
 

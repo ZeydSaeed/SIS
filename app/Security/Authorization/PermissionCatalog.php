@@ -504,6 +504,7 @@ final class PermissionCatalog
         'users.accounts.status' => 'security.users.status',
         'users.accounts.password' => 'security.users.password',
         'users.accounts.roles' => 'security.users.roles',
+        'users.accounts.departments' => 'security.users.roles',
         'users.accounts.sessions' => 'security.users.sessions',
         'users.teachers.accounts' => 'security.users.create',
         'users.roles.permissions' => 'security.roles.permissions',
@@ -699,6 +700,7 @@ final class PermissionCatalog
         'committee.monitor' => 'committee.monitor',
         'committee.review' => 'committee.audit',
         'committee.reports' => 'committee.reports',
+        'committee.minutes' => 'committee.reports',
         'committee.*' => 'committee.view',
         // النتائج
         'results.entry_progress' => 'results.progress',

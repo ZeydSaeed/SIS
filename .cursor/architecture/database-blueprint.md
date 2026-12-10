@@ -2508,6 +2508,8 @@ An approver lets another user decide leave in the school between two dates. The 
 
 **Indexes:** `BTREE(user_id)`, `UNIQUE(user_id, scope_type, scope_id)`
 
+**`scope_type = 'department'` (2026-12-10, PD-018, no schema change):** `scope_id` = `organization.departments.id`. An account with such rows is bound to those departments of the school («رئيس القسم»): `EnforceDepartmentScope` (web group) narrows «نظام الدرجات» («سجل الدرجات» register, «النتائج النهائية») by `department_id`, the committee reads (`DbCommitteeReadAdapter`: a sheet whose section holds an active enrollment of the department), the grading panel's lookups, and refuses the other pages of `exams.*` / `results.*` / `committee.*`. «مدير النظام» is never narrowed. Written by `SetUserDepartmentsHandler` (`POST /users/accounts/departments`, `security.users.roles`): the school's other department rows of the account are deleted, other schools' kept. Read by `DbDepartmentScopeReader` (`d.school_id`).
+
 ### `security.sessions`
 
 | Column | Type | Constraints |

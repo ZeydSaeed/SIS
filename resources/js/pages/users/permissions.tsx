@@ -100,7 +100,6 @@ function PermissionsContent({ catalog }: Props) {
                 emptyText={u.noPermissions}
                 selection={selection}
                 onOpen={(p) => viewer.open([p])}
-                fit={false}
                 pageSize={30}
             />
             {viewer.element}

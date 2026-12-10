@@ -131,7 +131,6 @@ function RolesContent({ roles, catalog, opened }: Props) {
                 emptyText={u.noRoles}
                 selection={selection}
                 onOpen={(r) => openMatrix(r)}
-                fit={false}
                 pageSize={25}
             />
             {viewer.element}

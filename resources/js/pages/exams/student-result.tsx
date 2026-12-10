@@ -1,8 +1,9 @@
 import { router } from '@inertiajs/react';
+import { printSheet } from '@/lib/print-sheet';
 import { BarChart3, CalendarClock, Columns3, Download, Eye, IdCard, LayoutList, Printer } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import AppLogo from '@/components/app-logo';
-import { FormattedMark, markText, GradingPage, useGradingRibbon, type PanelGroup } from '@/components/grading/grading-chrome';
+import { FormattedMark, markText, GradingPage, periodTree, useGradingRibbon, type PanelGroup } from '@/components/grading/grading-chrome';
 import { useRegisterPageRibbon, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useResizableTableColumns } from '@/hooks/use-resizable-table-columns';
 import AppLayout from '@/layouts/app-layout';
@@ -84,45 +85,6 @@ function hiddenFromUrl(): Part[] {
     const all = Object.values(PARTS).flat() as readonly string[];
 
     return (new URLSearchParams(window.location.search).get('hide') ?? '').split(',').filter((x): x is Part => all.includes(x));
-}
-
-/** Prints the result sheet alone (not the page around it), with the page's own styles, from a hidden frame. */
-function printSheet(sheet: HTMLElement | null, title: string, landscape = false): void {
-    if (sheet === null) {
-        return;
-    }
-    const frame = document.createElement('iframe');
-    frame.setAttribute('aria-hidden', 'true');
-    frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    document.body.appendChild(frame);
-    const doc = frame.contentDocument;
-    const win = frame.contentWindow;
-    if (doc === null || win === null) {
-        frame.remove();
-
-        return;
-    }
-    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-        .map((node) => node.outerHTML)
-        .join('');
-    doc.open();
-    // Several periods make a wide table: the page turns to landscape. The table always fits the paper (app.css).
-    const page = landscape ? '<style>@page { size: A4 landscape; margin: 10mm; }</style>' : '';
-    doc.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">${styles}${page}</head><body class="sis-student-result-print">${sheet.outerHTML}</body></html>`);
-    doc.close();
-    doc.title = title;
-    let done = false;
-    const go = () => {
-        if (done) {
-            return;
-        }
-        done = true;
-        win.focus();
-        win.print();
-        window.setTimeout(() => frame.remove(), 1500);
-    };
-    frame.addEventListener('load', go);
-    window.setTimeout(go, 900);
 }
 
 /**
@@ -236,7 +198,7 @@ function StudentResultContent({ yearId, result }: Props) {
             tone: 'teal',
             count: chosen.length,
             onClear: chosen.length === 1 && chosen[0] === FINAL ? undefined : () => choosePeriods([FINAL]),
-            items: [
+            items: periodTree([
                 { key: 'period-final', label: sr.final, active: chosen.includes(FINAL), onSelect: () => togglePeriod(FINAL) },
                 ...periods.map((p) => ({
                     key: `period-${p.key}`,
@@ -246,7 +208,7 @@ function StudentResultContent({ yearId, result }: Props) {
                     active: chosen.includes(p.key),
                     onSelect: () => togglePeriod(p.key),
                 })),
-            ],
+            ]),
         },
         ...(Object.keys(PARTS) as PartGroup[]).map(
             (group): PanelGroup => ({

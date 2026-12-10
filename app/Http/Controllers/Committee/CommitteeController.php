@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Support\AcademicYearContextResolver;
 use App\Models\User;
 use App\Security\Authorization\Contracts\AuthorizationServiceInterface;
+use App\Security\Context\DepartmentScope;
 use App\Security\Context\SchoolContext;
 use Illuminate\Http\Request;
 
@@ -68,7 +69,13 @@ abstract class CommitteeController extends Controller
     /** @return array{counts: array<string, int>, abilities: array<string, bool>, yearId: int} */
     protected function shell(Request $request, int $yearId): array
     {
-        return ['counts' => $this->reads->overview($this->schoolId(), $yearId), 'abilities' => $this->abilities($request), 'yearId' => $yearId];
+        return ['counts' => $this->reads->overview($this->schoolId(), $yearId, $this->departments()), 'abilities' => $this->abilities($request), 'yearId' => $yearId];
+    }
+
+    /** @return list<int>|null a department-bound user's departments (PD-018); null = the whole school */
+    protected function departments(): ?array
+    {
+        return app(DepartmentScope::class)->ids();
     }
 
     /** @return list<int>|null */

@@ -153,3 +153,97 @@ export function roleFilterGroup(roles: RoleRow[], active: number[], onSelect: (i
         onClear: active.length === 0 ? undefined : () => onSelect([]),
     };
 }
+
+/**
+ * A user's roles as an ordered list (owner's request, 2026-12-10): in the catalog's order (administrator, job roles,
+ * made roles, module bundles), each with its outline icon in its colour; an ended or stopped role is marked.
+ */
+export function RoleList({ held, roles }: { held: Array<{ role_id: number; name: string; active: boolean }>; roles: RoleRow[] }) {
+    const u = t().users;
+    if (held.length === 0) {
+        return <>{u.none}</>;
+    }
+    const order = new Map(roles.map((r, i) => [r.id, i]));
+    const byId = new Map(roles.map((r) => [r.id, r]));
+    // One line a role (a role held in two schools, or ended and given again, shows once — active when either is).
+    const once = new Map<number, { role_id: number; name: string; active: boolean }>();
+    held.forEach((x) => once.set(x.role_id, { ...x, active: x.active || (once.get(x.role_id)?.active ?? false) }));
+    const list = [...once.values()].sort((a, b) => (order.get(a.role_id) ?? 9999) - (order.get(b.role_id) ?? 9999) || a.name.localeCompare(b.name, 'ar'));
+
+    return (
+        <ol className="sis-users-role-list">
+            {list.map((x) => {
+                const role = byId.get(x.role_id);
+                const [Icon, tone] = role ? roleIcon(role) : [Package, 'steel'];
+
+                return (
+                    <li key={x.role_id} className={x.active ? undefined : 'is-off'} title={role?.description ?? x.name}>
+                        <Icon className={`sis-att-tone sis-att-tone--${tone} size-3.5`} aria-hidden />
+                        <span>{x.name}</span>
+                        {x.active ? null : <span className="sis-users-role-list__off">{u.status[2]}</span>}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/**
+ * «الأقسام» of an account (PD-018): each branch a group with its departments as chips — one, several, all or none
+ * (none = the whole school).
+ */
+export function DepartmentChooser({ departments, value, onChange }: { departments: Array<{ id: number; name: string; branch_id: number; branch: string }>; value: number[]; onChange: (ids: number[]) => void }) {
+    const p = t().grading.panel;
+    const branches = [...new Map(departments.map((d) => [d.branch_id, d.branch])).entries()];
+
+    return (
+        <div className="sis-users-role-groups" data-tone="add">
+            <div className="sis-grading-panel__reset-row">
+                <span className="sis-users-role-group__count" dir="ltr">
+                    {value.length} / {departments.length}
+                </span>
+                <button type="button" className="sis-grading-icon-btn" data-kind="all" title={p.selectAll} aria-label={p.selectAll} disabled={value.length === departments.length} onClick={() => onChange(departments.map((d) => d.id))}>
+                    <CheckCheck className="size-3.5" aria-hidden />
+                </button>
+                <button type="button" className="sis-grading-icon-btn" data-kind="clear" title={p.clearSelection} aria-label={p.clearSelection} disabled={value.length === 0} onClick={() => onChange([])}>
+                    <Eraser className="size-3.5" aria-hidden />
+                </button>
+            </div>
+            {branches.map(([branchId, branch]) => {
+                const list = departments.filter((d) => d.branch_id === branchId);
+                const ids = list.map((d) => d.id);
+                const chosen = ids.filter((id) => value.includes(id)).length;
+
+                return (
+                    <section key={branchId} className="sis-users-role-group" aria-label={branch}>
+                        <header className="sis-users-role-group__head">
+                            <Building2 className="sis-att-tone sis-att-tone--forest size-4" aria-hidden />
+                            <span>{branch}</span>
+                            <span className="sis-users-role-group__count" dir="ltr">
+                                {chosen} / {list.length}
+                            </span>
+                            <button type="button" className="sis-grading-icon-btn" data-kind="all" title={`${p.selectAll} — ${branch}`} aria-label={p.selectAll} disabled={chosen === list.length} onClick={() => onChange(toggle(value, ids, true))}>
+                                <CheckCheck className="size-3.5" aria-hidden />
+                            </button>
+                            <button type="button" className="sis-grading-icon-btn" data-kind="clear" title={`${p.clearSelection} — ${branch}`} aria-label={p.clearSelection} disabled={chosen === 0} onClick={() => onChange(toggle(value, ids, false))}>
+                                <Eraser className="size-3.5" aria-hidden />
+                            </button>
+                        </header>
+                        <div className="sis-grading-panel__chips">
+                            {list.map((d) => {
+                                const on = value.includes(d.id);
+
+                                return (
+                                    <button key={d.id} type="button" className="sis-grading-chip" aria-pressed={on} title={`${branch} — ${d.name}`} onClick={() => onChange(toggle(value, [d.id], !on))}>
+                                        <span className="sis-grading-chip__box" aria-hidden />
+                                        <span className="sis-grading-chip__label">{d.name}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </section>
+                );
+            })}
+        </div>
+    );
+}

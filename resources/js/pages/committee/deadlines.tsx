@@ -133,8 +133,8 @@ function DeadlinesContent({ deadlines, extensions, committees, lookups }: Props)
 
     return (
         <SystemModulePage title={c.sections.deadlines} homeHref="/committee" label={c.title} sections={sections} current="deadlines" panel={panel}>
-            <AttendanceTable caption={c.sections.deadlines} storageKey="committee-deadlines" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noDeadlines} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} pageSize={15} />
-            <AttendanceTable caption={`${col.extensions} (${extensions.length})`} storageKey="committee-extensions" rows={extensions} rowKey={(r) => r.id} columns={extensionColumns} emptyText={c.noExtensions} selection={extSelection} onOpen={(r) => extViewer.open([r])} fit={false} pageSize={15} />
+            <AttendanceTable caption={c.sections.deadlines} storageKey="committee-deadlines" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noDeadlines} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} paged pageSize={15} />
+            <AttendanceTable caption={`${col.extensions} (${extensions.length})`} storageKey="committee-extensions" rows={extensions} rowKey={(r) => r.id} columns={extensionColumns} emptyText={c.noExtensions} selection={extSelection} onOpen={(r) => extViewer.open([r])} fit={false} paged pageSize={15} />
             {viewer.element}
             {extViewer.element}
 

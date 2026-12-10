@@ -177,8 +177,8 @@ function CommitteesContent({ committees, members, lookups }: Props) {
 
     return (
         <SystemModulePage title={c.sections.committees} homeHref="/committee" label={c.title} sections={sections} current="committees" panel={panel}>
-            <AttendanceTable caption={c.sections.committees} storageKey="committee-committees" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noCommittees} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} pageSize={10} />
-            <AttendanceTable caption={`${col.members}${one ? ` — ${one.name}` : ''} (${shownMembers.length})`} storageKey="committee-members" rows={shownMembers} rowKey={(r) => r.id} columns={memberColumns} emptyText={c.noMembers} selection={memberSelection} onOpen={(r) => memberViewer.open([r])} fit={false} pageSize={15} />
+            <AttendanceTable caption={c.sections.committees} storageKey="committee-committees" rows={rows} rowKey={(r) => r.id} columns={columns} emptyText={c.noCommittees} selection={selection} onOpen={(r) => viewer.open([r])} fit={false} paged pageSize={10} />
+            <AttendanceTable caption={`${col.members}${one ? ` — ${one.name}` : ''} (${shownMembers.length})`} storageKey="committee-members" rows={shownMembers} rowKey={(r) => r.id} columns={memberColumns} emptyText={c.noMembers} selection={memberSelection} onOpen={(r) => memberViewer.open([r])} fit={false} paged pageSize={15} />
             {viewer.element}
             {memberViewer.element}
 

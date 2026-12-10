@@ -52,6 +52,8 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
             // «المستخدمون والصلاحيات» (2026-12-09): each action's fine permission (PermissionCatalog::ROUTES).
             \App\Security\Middleware\EnforceRoutePermission::class,
+            // «رئيس القسم» (PD-018, 2026-12-10): a user bound to departments sees only them.
+            \App\Security\Middleware\EnforceDepartmentScope::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

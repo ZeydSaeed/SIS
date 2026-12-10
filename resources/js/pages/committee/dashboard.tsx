@@ -102,9 +102,9 @@ function DashboardContent({ deadlines, late }: Props) {
     return (
         <SystemModulePage title={c.sections.dashboard} homeHref="/committee" label={c.title} sections={sections} current="dashboard">
             <div className="sis-grading-dashboard">
-                <AttendanceTable caption={c.sections.dashboard} storageKey="committee-dashboard-kpis" rows={kpis} rowKey={(r) => r.id} columns={kpiColumns} emptyText={c.noSheets} selection={kpiSelection} onOpen={(r) => router.visit(r.href)} fit={false} pageSize={20} />
-                <AttendanceTable caption={`${k.late} (${late.length})`} storageKey="committee-dashboard-late" rows={late} rowKey={(r) => r.id} columns={lateColumns} emptyText={c.noSheets} selection={lateSelection} onOpen={(r) => lateViewer.open([r])} fit={false} pageSize={10} />
-                <AttendanceTable caption={c.sections.deadlines} storageKey="committee-dashboard-deadlines" rows={deadlines} rowKey={(r) => r.id} columns={deadlineColumns} emptyText={c.noDeadlines} fit={false} pageSize={10} onOpen={() => router.visit('/committee/deadlines')} />
+                <AttendanceTable caption={c.sections.dashboard} storageKey="committee-dashboard-kpis" rows={kpis} rowKey={(r) => r.id} columns={kpiColumns} emptyText={c.noSheets} selection={kpiSelection} onOpen={(r) => router.visit(r.href)} fit={false} paged pageSize={20} />
+                <AttendanceTable caption={`${k.late} (${late.length})`} storageKey="committee-dashboard-late" rows={late} rowKey={(r) => r.id} columns={lateColumns} emptyText={c.noSheets} selection={lateSelection} onOpen={(r) => lateViewer.open([r])} fit={false} paged pageSize={10} />
+                <AttendanceTable caption={c.sections.deadlines} storageKey="committee-dashboard-deadlines" rows={deadlines} rowKey={(r) => r.id} columns={deadlineColumns} emptyText={c.noDeadlines} fit={false} paged pageSize={10} onOpen={() => router.visit('/committee/deadlines')} />
                 {kpiViewer.element}
                 {lateViewer.element}
             </div>

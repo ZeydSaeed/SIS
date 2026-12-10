@@ -17,6 +17,8 @@ use App\Application\Users\Commands\SetRolePermissionsCommand;
 use App\Application\Users\Commands\SetRolePermissionsHandler;
 use App\Application\Users\Commands\SetRolesStatusCommand;
 use App\Application\Users\Commands\SetRolesStatusHandler;
+use App\Application\Users\Commands\SetUserDepartmentsCommand;
+use App\Application\Users\Commands\SetUserDepartmentsHandler;
 use App\Application\Users\Commands\SetUserRolesCommand;
 use App\Application\Users\Commands\SetUserRolesHandler;
 use App\Application\Users\Commands\SetUsersStatusCommand;
@@ -30,6 +32,7 @@ use App\Http\Requests\Users\SaveRoleRequest;
 use App\Http\Requests\Users\SaveUserAccountRequest;
 use App\Http\Requests\Users\SetRolePermissionsRequest;
 use App\Http\Requests\Users\SetRolesStatusRequest;
+use App\Http\Requests\Users\SetUserDepartmentsRequest;
 use App\Http\Requests\Users\SetUserRolesRequest;
 use App\Http\Requests\Users\SetUsersStatusRequest;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
@@ -131,6 +134,16 @@ final class UsersActionController extends UsersController
         return $this->respond($request, $result, 'users.web.account.roles', 'users.flash.roles_saved', [
             'add' => $request->ids('add_role_ids'), 'remove' => $request->ids('remove_role_ids'),
         ]);
+    }
+
+    /** «الأقسام» (PD-018): bind the selected accounts to departments of the school, or free them. */
+    public function departments(SetUserDepartmentsRequest $request, SetUserDepartmentsHandler $handler): RedirectResponse
+    {
+        $result = $handler->handle(new SetUserDepartmentsCommand(
+            $this->schoolId(), $this->actor($request)->id, $request->ids('user_ids'), $request->ids('department_ids'), $request->header('X-Idempotency-Key'),
+        ));
+
+        return $this->respond($request, $result, 'users.web.account.departments', 'users.flash.departments_saved', ['departments' => $request->ids('department_ids')]);
     }
 
     public function storeRole(SaveRoleRequest $request, SaveRoleHandler $handler): RedirectResponse

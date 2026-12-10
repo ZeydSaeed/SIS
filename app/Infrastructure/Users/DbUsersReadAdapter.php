@@ -143,6 +143,19 @@ final class DbUsersReadAdapter implements UsersReadPort
             }
         }
 
+        // «الأقسام» (PD-018): the departments of the school each account is bound to.
+        $departments = [];
+        if ($ids !== []) {
+            foreach (DB::table($this->t('security', 'scopes').' as sc')
+                ->join($this->t('organization', 'departments').' as d', 'd.id', '=', 'sc.scope_id')
+                ->leftJoin($this->t('organization', 'branches').' as b', 'b.id', '=', 'd.branch_id')
+                ->whereIn('sc.user_id', $ids)->where('sc.scope_type', 'department')->where('d.school_id', $schoolId)
+                ->orderBy('b.name')->orderBy('d.name')
+                ->get(['sc.user_id', 'd.id', 'd.name', 'b.name as branch']) as $d) {
+                $departments[(int) $d->user_id][] = ['id' => (int) $d->id, 'name' => (string) $d->name, 'branch' => (string) ($d->branch ?? '')];
+            }
+        }
+
         return [
             'total' => $total,
             'rows' => $rows->map(static fn ($u): array => [
@@ -158,8 +171,20 @@ final class DbUsersReadAdapter implements UsersReadPort
                 'created_at' => $u->created_at === null ? null : substr((string) $u->created_at, 0, 10),
                 'teacher' => $u->teacher_id === null ? null : ['id' => (int) $u->teacher_id, 'name' => (string) $u->teacher_name, 'code' => (string) $u->teacher_code],
                 'roles' => $roles[(int) $u->id] ?? [],
+                'departments' => $departments[(int) $u->id] ?? [],
             ])->pipe(static fn ($c): array => array_values($c->all())),
         ];
+    }
+
+    public function departments(int $schoolId): array
+    {
+        return DB::table($this->t('organization', 'departments').' as d')
+            ->leftJoin($this->t('organization', 'branches').' as b', 'b.id', '=', 'd.branch_id')
+            ->where('d.school_id', $schoolId)->where('d.status', 1)
+            ->orderBy('b.name')->orderBy('d.name')
+            ->get(['d.id', 'd.name', 'b.id as branch_id', 'b.name as branch'])
+            ->map(static fn (object $d): array => ['id' => (int) $d->id, 'name' => (string) $d->name, 'branch_id' => (int) ($d->branch_id ?? 0), 'branch' => (string) ($d->branch ?? '')])
+            ->pipe(static fn ($c): array => array_values($c->all()));
     }
 
     public function roles(int $schoolId): array

@@ -50,6 +50,7 @@ import {
     type YearRow,
     useGradingColumns,
     usePrintData,
+    useSmoothWindowScroll,
     type PanelGroup,
 } from "@/components/grading/grading-chrome";
 import type { FilterSpec } from "@/components/sis/ribbon-filter";
@@ -306,6 +307,8 @@ export function ResultsPage({
     useRegisterPageTitlebarHome(
         useMemo(() => ({ href: "/results", ariaLabel: t().overview.back }), []),
     );
+    // Up/down and right/left glide smoothly, as «نظام الدرجات» (owner's request, 2026-12-10).
+    useSmoothWindowScroll();
     const filters = useHomeFilterSpecs();
     const years = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
     const columns = useGradingColumns();

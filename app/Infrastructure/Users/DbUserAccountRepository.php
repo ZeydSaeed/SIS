@@ -5,6 +5,7 @@ namespace App\Infrastructure\Users;
 use App\Database\SchemaHelper;
 use App\Domain\Users\Repositories\UserAccountRepositoryInterface;
 use App\Models\User;
+use App\Security\Authorization\Contracts\DepartmentScopeReaderInterface;
 use Illuminate\Support\Facades\DB;
 
 final class DbUserAccountRepository implements UserAccountRepositoryInterface
@@ -68,6 +69,34 @@ final class DbUserAccountRepository implements UserAccountRepositoryInterface
         DB::table('sessions')->where('user_id', $userId)->delete();
         if (DB::getSchemaBuilder()->hasTable('personal_access_tokens')) {
             DB::table('personal_access_tokens')->where('tokenable_type', User::class)->where('tokenable_id', $userId)->delete();
+        }
+    }
+
+    public function departmentsInSchool(array $departmentIds, int $schoolId): array
+    {
+        if ($departmentIds === []) {
+            return [];
+        }
+
+        return DB::table(SchemaHelper::qualified('organization', 'departments').' as d')
+            ->where('d.school_id', $schoolId)
+            ->whereIn('d.id', $departmentIds)
+            ->orderBy('d.id')
+            ->pluck('d.id')
+            ->map(static fn ($id): int => (int) $id)
+            ->pipe(static fn ($c): array => array_values($c->all()));
+    }
+
+    public function replaceDepartments(int $userId, int $schoolId, array $departmentIds): void
+    {
+        $scopes = SchemaHelper::qualified('security', 'scopes');
+        $ofSchool = DB::table(SchemaHelper::qualified('organization', 'departments').' as d')
+            ->where('d.school_id', $schoolId)
+            ->select('d.id');
+        DB::table($scopes)->where('user_id', $userId)->where('scope_type', DepartmentScopeReaderInterface::SCOPE_TYPE)
+            ->whereIn('scope_id', $ofSchool)->whereNotIn('scope_id', $departmentIds === [] ? [0] : $departmentIds)->delete();
+        foreach ($departmentIds as $id) {
+            DB::table($scopes)->insertOrIgnore(['user_id' => $userId, 'scope_type' => DepartmentScopeReaderInterface::SCOPE_TYPE, 'scope_id' => $id, 'created_at' => now()]);
         }
     }
 
