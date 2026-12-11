@@ -101,16 +101,14 @@ export default function AttendanceMark({ session }: PageProps) {
                     action={`/attendance/${session.id}/mark`}
                     method="post"
                     className="flex flex-col gap-4"
-                    options={{
-                        preserveScroll: true,
-                        onBefore: () => {
-                            if (allowSubmitRef.current) {
-                                allowSubmitRef.current = false;
-                                return true;
-                            }
-                            setConfirmSave(true);
-                            return false;
-                        },
+                    options={{ preserveScroll: true }}
+                    onBefore={() => {
+                        if (allowSubmitRef.current) {
+                            allowSubmitRef.current = false;
+                            return true;
+                        }
+                        setConfirmSave(true);
+                        return false;
                     }}
                 >
                     {({ errors, processing }) => (

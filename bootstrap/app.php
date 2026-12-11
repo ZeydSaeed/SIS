@@ -50,6 +50,9 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleLocale::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            // Review 2026-12-11: the web pages had none of the hardening headers the API sends (no X-Frame-Options →
+            // the whole app could be framed for clickjacking). Same config('security.headers') set as the API.
+            SecurityHeadersMiddleware::class,
             // «المستخدمون والصلاحيات» (2026-12-09): each action's fine permission (PermissionCatalog::ROUTES).
             \App\Security\Middleware\EnforceRoutePermission::class,
             // «رئيس القسم» (PD-018, 2026-12-10): a user bound to departments sees only them.

@@ -117,7 +117,7 @@ export default function AttendanceDailyReport({ summary, filters }: PageProps) {
                             min={1}
                             value={sectionId}
                             onChange={(e) => setSectionId(e.target.value)}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             dir="ltr"
                         />
                     </label>
@@ -127,7 +127,7 @@ export default function AttendanceDailyReport({ summary, filters }: PageProps) {
                             type="date"
                             value={date}
                             onChange={(e) => setDate(e.target.value)}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             dir="ltr"
                         />
                     </label>
@@ -137,7 +137,7 @@ export default function AttendanceDailyReport({ summary, filters }: PageProps) {
                             type="date"
                             value={dateFrom}
                             onChange={(e) => setDateFrom(e.target.value)}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             dir="ltr"
                         />
                     </label>
@@ -147,7 +147,7 @@ export default function AttendanceDailyReport({ summary, filters }: PageProps) {
                             type="date"
                             value={dateTo}
                             onChange={(e) => setDateTo(e.target.value)}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             dir="ltr"
                         />
                     </label>

@@ -76,7 +76,7 @@ export default function ResultsTerm({ term, filters }: PageProps) {
                         <input
                             type="number"
                             min={1}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             value={enrollmentId}
                             onChange={(e) => setEnrollmentId(e.target.value)}
                             dir="ltr"
@@ -87,7 +87,7 @@ export default function ResultsTerm({ term, filters }: PageProps) {
                         <input
                             type="number"
                             min={1}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             value={termId}
                             onChange={(e) => setTermId(e.target.value)}
                             dir="ltr"
@@ -98,7 +98,7 @@ export default function ResultsTerm({ term, filters }: PageProps) {
                         <input
                             type="number"
                             min={1}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             value={subjectId}
                             onChange={(e) => setSubjectId(e.target.value)}
                             dir="ltr"

@@ -23,7 +23,10 @@ final class CancelImportHandler implements CommandHandler
         if (! in_array($batch['status'], [Batches::PREVIEWED, Batches::FAILED], true)) {
             return CancelImportResult::failure('import.batch_not_previewed');
         }
-        $this->batches->setStatus($command->schoolId, $command->batchId, Batches::CANCELLED, $batch['error'], (new \DateTimeImmutable)->format('Y-m-d H:i:s'));
+        // Atomic: a commit that claimed the batch in the meantime wins, and the cancel is refused.
+        if (! $this->batches->transitionStatus($command->schoolId, $command->batchId, [Batches::PREVIEWED, Batches::FAILED], Batches::CANCELLED, (new \DateTimeImmutable)->format('Y-m-d H:i:s'))) {
+            return CancelImportResult::failure('import.batch_not_previewed');
+        }
 
         return CancelImportResult::success($command->batchId);
     }

@@ -252,7 +252,7 @@ function hasEnrollmentFilterCatalog(options: EnrollmentFormFilterOptions): boole
         || options.sections.length > 0
         || options.departments.length > 0
         || options.specializations.length > 0
-        || options.grade_levels.length > 0
+        || (options.grade_levels?.length ?? 0) > 0
     );
 }
 

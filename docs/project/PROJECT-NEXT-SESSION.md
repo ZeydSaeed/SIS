@@ -1,5 +1,18 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ أحدث نقطة توقف — 2026-12-11 مساءً، جلسة `881db771` (مراجعة شاملة)
+
+**الفرع:** `V2` · **HEAD:** `9cff900` · **Git:** تعديلات هذه الجلسة بلا commit (انظر `git status`)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+
+- **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «2026-12-11 (بعد commit `9cff900`) — مراجعة شاملة».
+- **ينتظر المالك:**
+  1. طلب commit.
+  2. ترقية الحزم الأمنية خارج الـsandbox (تحتاج شبكة): `composer update laravel/framework "symfony/*" "guzzlehttp/*" league/commonmark nesbot/carbon spomky-labs/cbor-php spomky-labs/pki-framework web-auth/cose-lib web-auth/webauthn-lib laravel/fortify laravel/sanctum inertiajs/inertia-laravel -W` ثم الحزمة الكاملة؛ تسحب معها `laravel/passkeys` 0.3 و`brick/math` 1.0 — اختبر الدخول بمفتاح المرور.
+  3. قرار إيقاف التسجيل العام (`Features::registration()`) — ما زال مفعّلًا.
+  4. التحقق من `.env` (لم يُقرأ — ممنوع): `CACHE_STORE=redis` و`SESSION_DRIVER=redis` و`QUEUE_CONNECTION=redis` بدل `database` الافتراضي، و`SESSION_SECURE_COOKIE=true` في الإنتاج.
+- **مقترحات غير منفّذة (TECHNICAL DEBT):** تقسيم `i18n/ar.ts` (414KB، 106KB مضغوطًا، يُحمَّل في كل صفحة) بحسب الوحدة؛ حقل الاختصاص في نموذج إنشاء التسجيل؛ استرجاع دفعة ملغاة لا يتحقق من المتبقي؛ مخالفات `architecture:validate` القائمة (ARCH-101/103 تعقيد، ARCH-202 نتائج Committee/Users، تحكّم Eloquent في `EnrollmentPageController`)؛ CSP غير مضاف.
+- **لا تفعل:** لا تشغّل `composer lint`؛ لا تترك `composer.lock` مختلفًا عن `vendor/` (أي `composer update` فاشل يُعاد قفله من النسخة).
+
 ## ▶ أحدث نقطة توقف — 2026-12-11 (لاحقًا)، جلسة `35e7b9a5` (PD-018 المرحلة 2)
 
 **الفرع:** `V2` · **Git:** المرحلة 2 في commit بعد `4747e98` مرفوع إلى `origin/V2` بطلب المالك؛ الباقي خارج Git: `.cursor/image.png` صورة المالك — لا تلمسها.

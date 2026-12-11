@@ -9,7 +9,6 @@
       "Bash(php artisan architecture:graph *)",
       "Bash(php artisan route:list *)",
       "Bash(php artisan about *)",
-      "Bash(composer lint *)",
       "Bash(composer test *)",
       "Bash(composer types:check *)",
       "Bash(npm run check *)",
@@ -22,6 +21,7 @@
     ],
     "ask": [
       "Bash(git push *)",
+      "Bash(composer lint *)",
       "Bash(git commit *)",
       "Bash(php artisan migrate *)",
       "Bash(php artisan db:*)",

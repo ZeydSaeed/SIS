@@ -44,6 +44,17 @@ final class EloquentImportBatchRepository implements ImportBatchRepositoryInterf
             ->update(['status' => $status, 'error' => $error === null ? null : mb_substr($error, 0, 2000), 'updated_at' => $at]);
     }
 
+    public function transitionStatus(int $schoolId, int $batchId, array $from, int $to, string $at): bool
+    {
+        if ($from === []) {
+            return false;
+        }
+        $this->bindSchool($schoolId);
+
+        return DB::table($this->batches())->where('school_id', $schoolId)->where('id', $batchId)->whereIn('status', $from)
+            ->update(['status' => $to, 'updated_at' => $at]) === 1;
+    }
+
     public function storeParsed(int $schoolId, int $batchId, array $rows, string $at): void
     {
         $this->bindSchool($schoolId);

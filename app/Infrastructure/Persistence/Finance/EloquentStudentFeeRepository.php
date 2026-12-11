@@ -105,6 +105,29 @@ final class EloquentStudentFeeRepository implements StudentFeeRepositoryInterfac
         return $row === null ? null : $this->mapRow($row);
     }
 
+    public function lockForPayment(int $schoolId, int $studentFeeId): ?StudentFeeSnapshot
+    {
+        $this->bindSchool($schoolId);
+
+        $row = DB::table(SchemaHelper::qualified('finance', 'student_fees'))
+            ->where('school_id', $schoolId)
+            ->where('id', $studentFeeId)
+            ->lockForUpdate()
+            ->first([
+                'id',
+                'school_id',
+                'enrollment_id',
+                'fee_type_id',
+                'academic_year_id',
+                'amount',
+                'due_date',
+                'status',
+                'created_at',
+            ]);
+
+        return $row === null ? null : $this->mapRow($row);
+    }
+
     public function updateStatus(int $schoolId, int $studentFeeId, int $status): void
     {
         $this->bindSchool($schoolId);

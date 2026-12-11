@@ -36,7 +36,11 @@ final class CommitImportHandler implements CommandHandler
         if ($error !== null) {
             return CommitImportResult::failure($error);
         }
-        $this->batches->setStatus($command->schoolId, $command->batchId, Batches::COMMITTING, null, (new \DateTimeImmutable)->format('Y-m-d H:i:s'));
+        // Claim the batch atomically: of two concurrent commits (double click, two tabs) only one moves it out of
+        // PREVIEWED, so the import job is dispatched once and no row is created twice.
+        if (! $this->batches->transitionStatus($command->schoolId, $command->batchId, [Batches::PREVIEWED], Batches::COMMITTING, (new \DateTimeImmutable)->format('Y-m-d H:i:s'))) {
+            return CommitImportResult::failure('import.batch_not_previewed');
+        }
         if ($key !== '') {
             $this->idempotency->store($key, self::COMMAND_NAME, ['id' => $command->batchId]);
         }

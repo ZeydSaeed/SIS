@@ -31,6 +31,7 @@ function baseApp(overrides: Partial<AdmissionApplication> = {}): AdmissionApplic
         branch_id: null,
         grade_level_id: 1,
         intended_grade_name: 'أول',
+        branch_name: null,
         department_name: null,
         specialization_id: null,
         specialization_name: null,

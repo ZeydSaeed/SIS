@@ -32,6 +32,13 @@ interface StudentFeeRepositoryInterface
 
     public function findById(int $schoolId, int $studentFeeId): ?StudentFeeSnapshot;
 
+    /**
+     * Same as findById, but holds the fee row (SELECT … FOR UPDATE) until the surrounding transaction ends, so payment
+     * writes on one fee (record / void / restore) run one at a time and each sees the total the previous one left.
+     * Must be called inside a UnitOfWork transaction.
+     */
+    public function lockForPayment(int $schoolId, int $studentFeeId): ?StudentFeeSnapshot;
+
     public function updateStatus(int $schoolId, int $studentFeeId, int $status): void;
 
     public function findStudentIdByEnrollment(int $schoolId, int $enrollmentId): ?int;

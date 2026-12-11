@@ -66,7 +66,7 @@ export default function ResultsTranscript({ transcript, filters }: PageProps) {
                             type="number"
                             min={1}
                             inputMode="numeric"
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             value={enrollmentId}
                             onChange={(e) => setEnrollmentId(e.target.value)}
                             dir="ltr"

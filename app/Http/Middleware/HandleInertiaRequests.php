@@ -51,8 +51,10 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            'schoolContext' => $this->schoolContextPayload($request),
-            'academicYears' => $this->academicYearsPayload(),
+            // Lazy (review 2026-12-11): a partial reload (`only: [...]`) no longer re-queries the schools and the years
+            // it did not ask for; a full visit still gets both.
+            'schoolContext' => fn () => $this->schoolContextPayload($request),
+            'academicYears' => fn () => $this->academicYearsPayload(),
             'academicYearId' => $this->currentAcademicYearId($request),
             'opsBootstrap' => $this->opsBootstrapPayload($request),
             // Attendance pages: the fixed side calendar + day card + rail share one server payload.

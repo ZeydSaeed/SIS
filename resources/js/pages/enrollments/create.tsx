@@ -67,7 +67,6 @@ export default function EnrollmentCreate({
                         class_id: defaults.class_id ?? null,
                         branch_id: defaults.branch_id ?? null,
                         department_id: defaults.department_id ?? null,
-                        specialization_id: defaults.specialization_id ?? null,
                         effective_from: defaults.effective_from,
                     }}
                     showCancel

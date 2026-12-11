@@ -5,6 +5,7 @@ namespace Tests\Feature\Database\PostgreSql;
 use App\Application\Timetable\Queries\TestTimetableHandler;
 use App\Application\Timetable\Queries\TestTimetableQuery;
 use App\Database\SchemaHelper;
+use App\Domain\Imports\Repositories\ImportBatchRepositoryInterface;
 use Database\Seeders\SecurityPermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -224,6 +225,18 @@ final class TimetableWorkbenchPostgreSqlTest extends PostgreSqlIntegrationTestCa
         // A second commit of the same batch is refused.
         $this->from('/imports')->withHeader('X-Idempotency-Key', 'commit-'.(++$this->key))->post('/imports/batches/'.$batch->id.'/commit')
             ->assertSessionHasErrors(['import' => 'import.batch_not_previewed']);
+
+        // Review 2026-12-11 — the race: two commits that both read «previewed» before either wrote. The claim is one
+        // atomic UPDATE … WHERE status IN (…), so only the first moves the batch; the loser dispatches nothing.
+        $batches = app(ImportBatchRepositoryInterface::class);
+        DB::table('documents.import_batches')->where('id', $batch->id)->update(['status' => 2]);
+        $at = now()->format('Y-m-d H:i:s');
+        $this->assertTrue($batches->transitionStatus($ctx['school'], (int) $batch->id, [2], 3, $at), 'first claim wins');
+        $this->assertFalse($batches->transitionStatus($ctx['school'], (int) $batch->id, [2], 3, $at), 'second claim loses');
+        $this->assertFalse($batches->transitionStatus($ctx['school'], (int) $batch->id, [2, 5], 6, $at), 'a cancel after the claim loses');
+        $this->assertFalse($batches->transitionStatus($ctx['school'] + 100000, (int) $batch->id, [3], 6, $at), 'another school never moves it');
+        $this->assertSame(3, (int) DB::table('documents.import_batches')->where('id', $batch->id)->value('status'));
+        $this->assertSame(1, DB::table('teachers.teachers')->where('employee_code', 'IMP-1')->count(), 'still one teacher');
     }
 
     private function write(string $url, array $data): TestResponse

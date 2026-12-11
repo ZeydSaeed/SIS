@@ -15,6 +15,7 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { JSX } from 'react';
 import {
     StatusBadge,
     tableStatusCellClass,

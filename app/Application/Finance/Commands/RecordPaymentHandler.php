@@ -66,12 +66,27 @@ final class RecordPaymentHandler implements CommandHandler
 
         $paidAt = PaymentRecordingRules::normalizePaidAt($command->paidAt);
         $reference = PaymentRecordingRules::normalizeReference($command->paymentReference);
-
-        $newTotal = bcadd($paidSoFar, $command->amount, 2);
-        $newStatus = StudentFeePaymentRollup::statusAfterPayment($fee->amount, $newTotal);
         $at = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
+        $newStatus = 0;
 
-        $paymentId = $this->unitOfWork->transaction(function () use ($command, $key, $reference, $paidAt, $newStatus, $at, $fee, $studentId): int {
+        // The checks above are a fast answer; the binding ones run again under the fee's row lock, so two cashiers
+        // paying the same fee at once cannot both see the full remaining amount and over-pay it.
+        $outcome = $this->unitOfWork->transaction(function () use ($command, $key, $reference, $paidAt, $at, $studentId, &$newStatus): int|array {
+            $fee = $this->studentFees->lockForPayment($command->schoolId, $command->studentFeeId);
+            $feeErrors = PaymentRecordingRules::validateFee($fee);
+            if ($feeErrors !== []) {
+                return $feeErrors;
+            }
+            $paidSoFar = $this->payments->sumByStudentFee($command->schoolId, $command->studentFeeId);
+            $amountErrors = PaymentRecordingRules::validateAmountAgainstRemaining(
+                $command->amount,
+                StudentFeePaymentRollup::remaining($fee->amount, $paidSoFar),
+            );
+            if ($amountErrors !== []) {
+                return $amountErrors;
+            }
+            $newStatus = StudentFeePaymentRollup::statusAfterPayment($fee->amount, bcadd($paidSoFar, $command->amount, 2));
+
             $paymentId = $this->payments->create(
                 $command->schoolId,
                 $command->studentFeeId,
@@ -108,6 +123,10 @@ final class RecordPaymentHandler implements CommandHandler
             return $paymentId;
         });
 
-        return RecordPaymentResult::success($paymentId, $newStatus);
+        if (is_array($outcome)) {
+            return RecordPaymentResult::failure($outcome);
+        }
+
+        return RecordPaymentResult::success($outcome, $newStatus);
     }
 }

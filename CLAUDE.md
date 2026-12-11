@@ -113,7 +113,7 @@ npm run check
 npm run types:check
 
 # Backend
-composer lint
+composer lint        # rewrites the whole repo (not Pint-clean) — lint touched files: vendor/bin/pint --test <files>
 composer test
 php artisan architecture:validate --fitness
 php artisan architecture:feature-check {Context}

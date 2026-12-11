@@ -41,6 +41,14 @@ interface ImportBatchRepositoryInterface
     public function setStatus(int $schoolId, int $batchId, int $status, ?string $error, string $at): void;
 
     /**
+     * Atomic compare-and-set: moves the batch to $to only while its status is one of $from (one UPDATE … WHERE
+     * status IN …). True when this caller made the move — two concurrent commits / cancels can never both win.
+     *
+     * @param  list<int>  $from
+     */
+    public function transitionStatus(int $schoolId, int $batchId, array $from, int $to, string $at): bool;
+
+    /**
      * Replaces the parsed rows and the counts, then marks the batch previewed.
      *
      * @param  list<array{row_number: int, data: array<string, mixed>, action: int, status: int, errors: list<string>, entity_id: int|null}>  $rows

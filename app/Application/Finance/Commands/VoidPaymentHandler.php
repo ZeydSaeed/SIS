@@ -67,6 +67,8 @@ final class VoidPaymentHandler implements CommandHandler
         $at = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
 
         $newStatus = $this->unitOfWork->transaction(function () use ($command, $key, $payment, $fee, $studentId, $notes, $at): ?int {
+            // Serialize with any other payment write on this fee, so the status below is computed from the final total.
+            $this->studentFees->lockForPayment($command->schoolId, $payment->studentFeeId);
             $voided = $this->payments->voidPayment(
                 $command->schoolId,
                 $command->paymentId,

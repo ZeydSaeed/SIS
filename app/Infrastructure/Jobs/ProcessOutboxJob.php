@@ -13,14 +13,21 @@ use App\Infrastructure\Events\EnrollmentPlacementUpdatedBridgeEvent;
 use App\Infrastructure\Events\HolidayChangedBridgeEvent;
 use App\Infrastructure\Events\StudentEnrolledBridgeEvent;
 use App\Infrastructure\Persistence\Outbox\EloquentOutboxRepository;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 
-final class ProcessOutboxJob implements ShouldQueue
+/**
+ * Unique (review 2026-12-11): scheduled every minute, so a slow run could overlap the next one and both would deliver
+ * the same unprocessed messages. The lock is held while one is queued or running (released after at most 5 minutes).
+ */
+final class ProcessOutboxJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
+
+    public int $uniqueFor = 300;
 
     public function handle(EloquentOutboxRepository $outbox): void
     {
@@ -58,8 +65,11 @@ final class ProcessOutboxJob implements ShouldQueue
                 $outbox->markProcessed((int) $message->id);
             } catch (\Throwable $e) {
                 $outbox->incrementAttempts((int) $message->id);
-                Log::error('outbox.process_failed', [
+                $attempts = (int) $message->attempts + 1;
+                Log::log($attempts >= EloquentOutboxRepository::MAX_ATTEMPTS ? 'critical' : 'error', 'outbox.process_failed', [
                     'id' => $message->id,
+                    'attempts' => $attempts,
+                    'parked' => $attempts >= EloquentOutboxRepository::MAX_ATTEMPTS,
                     'error' => $e->getMessage(),
                 ]);
             }

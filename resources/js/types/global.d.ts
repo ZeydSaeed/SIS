@@ -5,17 +5,19 @@ declare module 'react' {
     interface InputHTMLAttributes<T> {
         passwordrules?: string;
     }
-}
 
-declare namespace JSX {
-    interface IntrinsicElements {
-        'ion-icon': HTMLAttributes<HTMLElement> & {
-            name?: string;
-            class?: string;
-            src?: string;
-            dir?: string;
-            'flip-rtl'?: string | boolean;
-        };
+    // React 19 reads intrinsic elements from React.JSX (a top-level `declare namespace JSX`
+    // inside this module file is never seen), so the ionicons web component is declared here.
+    namespace JSX {
+        interface IntrinsicElements {
+            'ion-icon': HTMLAttributes<HTMLElement> & {
+                name?: string;
+                class?: string;
+                src?: string;
+                dir?: string;
+                'flip-rtl'?: string | boolean;
+            };
+        }
     }
 }
 

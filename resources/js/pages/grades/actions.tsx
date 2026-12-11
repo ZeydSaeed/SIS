@@ -82,7 +82,7 @@ export default function GradesActions({ grade, filters }: PageProps) {
                             min={1}
                             value={gradeId}
                             onChange={(e) => setGradeId(e.target.value)}
-                            className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                            className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                             dir="ltr"
                         />
                     </label>
@@ -141,7 +141,7 @@ export default function GradesActions({ grade, filters }: PageProps) {
                                                 type="number"
                                                 step="0.01"
                                                 defaultValue={grade.score ?? undefined}
-                                                className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                                                className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                                                 dir="ltr"
                                             />
                                             {errors.score ? (

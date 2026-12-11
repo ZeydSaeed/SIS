@@ -46,7 +46,7 @@ export default function GradesEnter({ defaults }: PageProps) {
                                     type="number"
                                     min={1}
                                     required
-                                    className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                                    className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                                     dir="ltr"
                                 />
                                 {errors.exam_enrollment_id ? (
@@ -61,7 +61,7 @@ export default function GradesEnter({ defaults }: PageProps) {
                                     name="score"
                                     type="number"
                                     step="0.01"
-                                    className="sis-ops-hub__link min-h-11 px-3 py-2" dir="rtl" lang="ar"
+                                    className="sis-ops-hub__link min-h-11 px-3 py-2" lang="ar"
                                     dir="ltr"
                                 />
                                 {errors.score ? (

@@ -39,6 +39,12 @@ use App\Intelligence\Support\CorrelationContext;
 
 final class EloquentOutboxRepository implements OutboxRepository
 {
+    /**
+     * A message that failed this many times is left for an operator (it stays in the table, never deleted). Without
+     * the cap, 50 failing messages at the head of the queue were re-fetched every minute and blocked every later one.
+     */
+    public const MAX_ATTEMPTS = 10;
+
     public function stage(DomainEvent $event, ?string $correlationId = null): void
     {
         OutboxMessageRecord::query()->create([
@@ -57,6 +63,7 @@ final class EloquentOutboxRepository implements OutboxRepository
     {
         return OutboxMessageRecord::query()
             ->whereNull('processed_at')
+            ->where('attempts', '<', self::MAX_ATTEMPTS)
             ->orderBy('id')
             ->limit($limit)
             ->get()

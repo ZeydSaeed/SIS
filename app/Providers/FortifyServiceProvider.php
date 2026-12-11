@@ -62,7 +62,13 @@ class FortifyServiceProvider extends ServiceProvider
                     ? $q->whereRaw('LOWER(email) = ?', [$login])->orWhereRaw('LOWER(username) = ?', [$login])
                     : $q->whereRaw('LOWER(email) = ?', [$login]))
                 ->first();
-            if ($user === null || ! Hash::check((string) $request->input('password'), $user->password)) {
+            if ($user === null) {
+                // Same bcrypt cost as a real account, so the response time does not tell which logins exist.
+                Hash::check((string) $request->input('password'), self::timingDummyHash());
+
+                return null;
+            }
+            if (! Hash::check((string) $request->input('password'), $user->password)) {
                 return null;
             }
             if ((int) ($user->getAttribute('status') ?? 1) !== 1) {
@@ -133,5 +139,13 @@ class FortifyServiceProvider extends ServiceProvider
                 ($request->input('credential.id') ?: $request->session()->getId()).'|'.$request->ip(),
             );
         });
+    }
+
+    /** A hash made once per process with the app's current hashing settings (never matches a real password). */
+    private static function timingDummyHash(): string
+    {
+        static $hash = null;
+
+        return $hash ??= Hash::make(bin2hex(random_bytes(16)));
     }
 }

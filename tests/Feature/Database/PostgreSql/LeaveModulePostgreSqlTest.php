@@ -233,7 +233,9 @@ final class LeaveModulePostgreSqlTest extends PostgreSqlIntegrationTestCase
     {
         $annual = $this->annualType(levels: 1, entitlement: 10);
         $this->as($this->manager)->write('/leave/balances/grant', ['leave_type_id' => $annual]);
-        $request = $this->draft($this->manager, $annual, 1, $this->teacherId, now()->toDateString(), now()->toDateString());
+        // A working day (review 2026-12-11): «today» failed with duration_zero whenever the suite ran on a Friday/Saturday.
+        $day = now()->next('Monday')->toDateString();
+        $request = $this->draft($this->manager, $annual, 1, $this->teacherId, $day, $day);
         $year = '&academic_year_id='.$this->yearId;
 
         $this->as($this->manager)->get('/leave?'.$year)->assertOk()->assertInertia(fn ($page) => $page->component('leave/dashboard')->has('dashboard.counts.drafts')->etc());
