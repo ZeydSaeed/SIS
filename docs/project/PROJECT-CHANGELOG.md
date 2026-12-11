@@ -3,6 +3,15 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-11 (بعد commit `56841ad`) — تبسيط 13 معالجًا: بوابة التعقيد PASS (جلسة `881db771`، لا commit)
+
+- **Users (6):** `UsersWriter` مشترك (المفتاح، الإعادة، المعاملة، حدث `UserAccessChanged`، تخزين الجواب — توأم `CommitteeWriter`) + `RoleAssignments` (الأدوار الفعالة، حارس المدير، تطبيق الإعطاء/الإنهاء)، `PasswordResets`، `RoleEdits`، `AccountEdits`، `TeacherAccounts`. SetUserRoles 20→6، SaveUserAccount 19→3، SaveRole 15→3، ResetUserPassword 14→6، CreateTeacherAccounts 13→7، SetUsersStatus 11→7.
+- **Admission (3):** `ConvertedStudentSetup` (الرقم الوطني، بيانات الطالب، نسخ الوثائق) — Convert 26→7 (247→125 سطرًا)؛ `FollowUpRowPreparer` — FollowUp 22→7؛ `AdmissionWorkflowView` — Workspace 11→1.
+- **Student:** `StudentListRowMerge` (الدمج نُقل كما هو) — UpdateStudentListRow 15→6 (216→78). **Teachers:** سلسلة `??` واحدة — UpdateTeacher 11→8.
+- **EXAMIS (بالبروتوكول، 106 / T-0242):** GetStudentResult 25→7، DecideGradeReview 12→5، ReopenExamEnrollment 11→9.
+- **ترتيب الفحوص ورموز الأخطاء كما كانت** (سلاسل `??` تقف عند أول خطأ). فرق واحد مقصود: `RoleAssignments::apply` يقارن الأدوار المملوكة بـ `array_diff` (لا تُعطى مرتين حتى لو جاء الرقم نصًا).
+- **الاختبارات:** Users/Committee/Scope 24/24 (689 تأكيدًا)؛ Admission/Student/Teacher/Users/Workflow 239/251 والفشل من الخط الأساسي؛ `GradeReviewDecisionCheckTest` 2/2؛ الحزمة الكاملة **905/60 = القائمة السابقة نفسها**؛ `complexity_gate` **PASS** — لم يبق في `architecture:validate` إلا SEC-DEP-001 (ترقية الحزم)؛ pint: الجديد نظيف والمعدّل كما في HEAD.
+
 ## 2026-12-11 (بعد commit `9ab7dc9`) — تنفيذ قائمة المراجعة بموافقة المالك (جلسة `881db771`، لا commit، لا migration، لا كتابة على `sis`)
 
 - **التسجيل العام مُغلق (PD-019):** `Features::registration()` معطّلة، وحُذفت صفحة `auth/register` ورابطا «إنشاء حساب» (الدخول والترحيب) و`registerView`. اختبار جديد `RegistrationClosedTest` (GET/POST `/register` = 404، لا حساب).

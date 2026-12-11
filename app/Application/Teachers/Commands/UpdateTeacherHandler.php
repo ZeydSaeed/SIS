@@ -43,32 +43,22 @@ final class UpdateTeacherHandler implements CommandHandler
             return UpdateTeacherResult::failure(['teachers.not_found']);
         }
 
-        $identityError = $this->identity->rejectionCode($command->academicYearId, $command->nationalId, $command->teacherId);
-        if ($identityError !== null) {
-            return UpdateTeacherResult::failure([$identityError]);
-        }
-
         $first = trim($command->firstName);
         $last = trim($command->lastName);
-        if ($first === '' || $last === '') {
-            return UpdateTeacherResult::failure(['teachers.name_required']);
-        }
-
-        $profileError = $this->title->profileRejection($command->employmentType, $command->updateTitle, $command->academicTitleId, $command->abbreviation)
-            ?? TeacherDegree::rejection($command->updateDegree, $command->degree);
-        if ($profileError !== null) {
-            return UpdateTeacherResult::failure([$profileError]);
-        }
-
-        $workloadError = TeacherWorkloadLimits::errorForUpdate(
-            $command->updateWorkload,
-            $command->academicYearId,
-            $command->weeklyLessonsMin,
-            $command->weeklyLessonsMax,
-            $command->dailyLessonsMax,
-        );
-        if ($workloadError !== null) {
-            return UpdateTeacherResult::failure([$workloadError]);
+        // The first refusal wins, in this order: identity, names, title / degree, workload.
+        $error = $this->identity->rejectionCode($command->academicYearId, $command->nationalId, $command->teacherId)
+            ?? ($first === '' || $last === '' ? 'teachers.name_required' : null)
+            ?? $this->title->profileRejection($command->employmentType, $command->updateTitle, $command->academicTitleId, $command->abbreviation)
+            ?? TeacherDegree::rejection($command->updateDegree, $command->degree)
+            ?? TeacherWorkloadLimits::errorForUpdate(
+                $command->updateWorkload,
+                $command->academicYearId,
+                $command->weeklyLessonsMin,
+                $command->weeklyLessonsMax,
+                $command->dailyLessonsMax,
+            );
+        if ($error !== null) {
+            return UpdateTeacherResult::failure([$error]);
         }
 
         $at = (new \DateTimeImmutable)->format('Y-m-d H:i:s');

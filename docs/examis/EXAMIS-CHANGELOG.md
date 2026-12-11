@@ -2,6 +2,13 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-11 (106 — جلسة 881db771) — تبسيط ثلاثة معالجات لبوابة التعقيد (ARCH-101/103)، بلا تغيير سلوك
+
+- `GetStudentResultHandler` 25 → 7 (240 → 145 سطرًا): الدوال الصافية (الترتيب، قائمة الفترات، علامة الفترة، المدرسون، مستوى الإعفاء) نُقلت كما هي إلى `Application/Grading/Support/StudentResultMath`.
+- `DecideGradeReviewHandler` 12 → 5: فحص المدخلات إلى `Application/Exams/Support/GradeReviewDecisionCheck` (اختبار وحدة جديد).
+- `ReopenExamEnrollmentHandler` 11 → 9: مفتاح idempotency الفارغ والغائب سواء بـ `(string)`.
+- لا migration، لا `sis`، لا واجهة. الاختبار: T-0242.
+
 ## 2026-12-11 (105 — جلسة 35e7b9a5) — نطاق «رئيس القسم» المرحلة 2
 
 - «المراجعة والاعتماد» و«لوحة الدرجات» و«التقارير» و«التكليفات» و«الإعفاءات» و«تقارير الطلاب» مضيّقة بالقسم للحساب المربوط؛ مجاميع الشريط الجانبي لأقسامه. لمس: `GradingPageController` (الإعفاءات، تقارير الطلاب)، `GradingShellData`. الاختبار: `DepartmentScopePostgreSqlTest` 2/2، مجموعة الدرجات 47/47.

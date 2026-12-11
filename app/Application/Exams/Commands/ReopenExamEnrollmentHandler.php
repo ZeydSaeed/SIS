@@ -36,8 +36,10 @@ final class ReopenExamEnrollmentHandler implements CommandHandler
             $command->schoolId,
         );
 
-        if ($command->idempotencyKey !== null && $command->idempotencyKey !== '') {
-            $cached = $this->idempotency->find($command->idempotencyKey, self::COMMAND_NAME);
+        // An absent and an empty key both mean «no replay».
+        $key = (string) $command->idempotencyKey;
+        if ($key !== '') {
+            $cached = $this->idempotency->find($key, self::COMMAND_NAME);
             if ($cached !== null) {
                 return ReopenExamEnrollmentResult::fromIdempotency(
                     (int) $cached['exam_enrollment_id'],
@@ -85,8 +87,8 @@ final class ReopenExamEnrollmentHandler implements CommandHandler
             return ReopenExamEnrollmentResult::failure(['exam_enrollment.reopen_failed']);
         }
 
-        if ($command->idempotencyKey !== null && $command->idempotencyKey !== '') {
-            $this->idempotency->store($command->idempotencyKey, self::COMMAND_NAME, [
+        if ($key !== '') {
+            $this->idempotency->store($key, self::COMMAND_NAME, [
                 'exam_enrollment_id' => $command->examEnrollmentId,
                 'exam_session_id' => $enrollment->examSessionId,
                 'enrollment_id' => $enrollment->enrollmentId,

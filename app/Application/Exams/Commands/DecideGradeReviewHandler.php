@@ -7,6 +7,7 @@ use App\Application\Contracts\CommandHandler;
 use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Exams\Results\DecideGradeReviewResult;
+use App\Application\Exams\Support\GradeReviewDecisionCheck;
 use App\Application\Exams\Support\GradeReviewIndependence;
 use App\Domain\Exams\Exceptions\GradeReviewException;
 use App\Domain\Exams\Repositories\GradeReviewRepositoryInterface;
@@ -38,7 +39,7 @@ final class DecideGradeReviewHandler implements CommandHandler
         if ($cached !== null) {
             return new DecideGradeReviewResult((int) $cached['review_id'], true, $cached['resulting_grade_id'] ?? null);
         }
-        $this->assertWellFormed($command);
+        GradeReviewDecisionCheck::assertWellFormed($command);
         $reviewerId = (int) $command->reviewerId;
 
         $resulting = $this->unitOfWork->transaction(function () use ($command, $reviewerId, $key): ?int {
@@ -75,21 +76,5 @@ final class DecideGradeReviewHandler implements CommandHandler
         });
 
         return new DecideGradeReviewResult($command->reviewId, false, $resulting);
-    }
-
-    private function assertWellFormed(DecideGradeReviewCommand $command): void
-    {
-        if (! in_array($command->decision, [DecideGradeReviewCommand::ACCEPT, DecideGradeReviewCommand::REJECT], true)) {
-            throw GradeReviewException::decisionInvalid($command->decision);
-        }
-        if (trim($command->note) === '') {
-            throw GradeReviewException::noteRequired();
-        }
-        if ($command->decision === DecideGradeReviewCommand::ACCEPT && ! $command->isAbsent && ($command->newScore === null || $command->newScore === '')) {
-            throw GradeReviewException::newScoreRequired();
-        }
-        if ($command->reviewerId === null) {
-            throw GradeReviewException::conflictOfInterest();
-        }
     }
 }

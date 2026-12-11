@@ -4,14 +4,11 @@ namespace App\Application\Users\Commands;
 
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
-use App\Application\Contracts\IdempotencyStore;
-use App\Application\Contracts\OutboxRepository;
-use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
 use App\Application\Users\Results\ResetUserPasswordResult;
 use App\Application\Users\Results\UsersResult;
-use App\Application\Users\Support\TemporaryPassword;
-use App\Domain\Users\Events\UserAccessChanged;
+use App\Application\Users\Support\PasswordResets;
+use App\Application\Users\Support\UsersWriter;
 use App\Domain\Users\Repositories\UserAccountRepositoryInterface;
 use App\Domain\Users\Services\AccountRules;
 
@@ -28,55 +25,42 @@ final class ResetUserPasswordHandler implements CommandHandler
     public const MAX_USERS = 200;
 
     public function __construct(
-        private readonly UnitOfWork $unitOfWork,
+        private readonly UsersWriter $writer,
         private readonly UserAccountRepositoryInterface $users,
+        private readonly PasswordResets $passwords,
         private readonly AccountSecurityPort $security,
-        private readonly OutboxRepository $outbox,
-        private readonly IdempotencyStore $idempotency,
     ) {}
 
     public function handle(Command $command): UsersResult
     {
-        $key = trim((string) $command->idempotencyKey);
-        if ($key === '') {
-            return ResetUserPasswordResult::failure('users.errors.idempotency_key_required');
+        if (($replay = $this->writer->replay($command->idempotencyKey, self::COMMAND_NAME, ResetUserPasswordResult::class)) !== null) {
+            return $replay;
         }
-        $cached = $this->idempotency->find($key, self::COMMAND_NAME);
-        if ($cached !== null) {
-            return ResetUserPasswordResult::replayed($cached['user_ids'] ?? []);
-        }
-        $ids = array_values(array_unique(array_map('intval', $command->userIds)));
-        if ($ids === [] || count($ids) > self::MAX_USERS || ($command->password !== null && count($ids) !== 1)) {
-            return ResetUserPasswordResult::failure('users.errors.selection_invalid');
-        }
-        if (! $this->users->allInSchool($ids, $command->schoolId)) {
-            return ResetUserPasswordResult::failure('users.errors.not_found');
-        }
-        if ($command->password !== null && ($error = AccountRules::passwordError($command->password)) !== null) {
+        $ids = UsersWriter::ids($command->userIds);
+        $error = $this->selectionError($ids, $command->password !== null)
+            ?? ($this->users->allInSchool($ids, $command->schoolId) ? null : 'users.errors.not_found')
+            ?? ($command->password === null ? null : AccountRules::passwordError($command->password));
+        if ($error !== null) {
             return ResetUserPasswordResult::failure($error);
         }
 
-        $secrets = [];
-        $this->unitOfWork->transaction(function () use ($command, $ids, $key, &$secrets): void {
-            foreach ($ids as $id) {
-                $account = $this->users->find($id);
-                if ($account === null) {
-                    continue;
-                }
-                $password = $command->password ?? TemporaryPassword::make();
-                $this->users->setPassword($id, $this->security->hash($password), $command->mustChange, $command->actorId);
-                if ($id !== $command->actorId) {
-                    $this->users->endSessions($id);
-                }
-                if ($command->password === null) {
-                    $secrets[] = ['name' => $account['name'], 'username' => (string) ($account['username'] ?? $account['email'] ?? ''), 'password' => $password];
-                }
-            }
-            $this->outbox->stage(new UserAccessChanged('password', $ids, $command->actorId, new \DateTimeImmutable));
-            $this->idempotency->store($key, self::COMMAND_NAME, ['user_ids' => $ids]);
-        });
+        $secrets = $this->writer->write((string) $command->idempotencyKey, self::COMMAND_NAME, 'password', $command->actorId, fn (): array => [
+            $this->passwords->reset($ids, $command->password, $command->mustChange, $command->actorId), $ids, ['user_ids' => $ids],
+        ]);
         $this->security->forgetAccess($ids);
 
         return ResetUserPasswordResult::success($ids, $secrets);
+    }
+
+    /**
+     * A given password is for one account only.
+     *
+     * @param  list<int>  $ids
+     */
+    private function selectionError(array $ids, bool $givenPassword): ?string
+    {
+        $invalid = $ids === [] || count($ids) > self::MAX_USERS || ($givenPassword && count($ids) !== 1);
+
+        return $invalid ? 'users.errors.selection_invalid' : null;
     }
 }

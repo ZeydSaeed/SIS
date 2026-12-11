@@ -1,5 +1,12 @@
 # EXAMIS — نقطة الاستئناف
 
+## ▶ أحدث نقطة توقف — 2026-12-11 مساءً، جلسة `881db771`: تبسيط المعالجات (106)
+
+- **Git:** `V2`، HEAD `56841ad` (مرفوع)؛ التبسيط بلا commit (انظر `docs/project/PROJECT-NEXT-SESSION.md`).
+- **لمس ملفات EXAMIS:** `GetStudentResultHandler` (+ `Grading/Support/StudentResultMath`)، `DecideGradeReviewHandler` (+ `Exams/Support/GradeReviewDecisionCheck`)، `ReopenExamEnrollmentHandler`. سلوك مطابق؛ T-0242.
+- **انتبه:** مسار قرار المراجعة (`DecideGradeReviewHandler`) لا يغطيه اختبار تكامل ناجح — `GradeReviewWebPostgreSqlTest` يفشل قبله (الخط الأساسي).
+- **التالي:** كما في الوحدة 105 (قرار المالك / تجربة `sis.test`).
+
 ## ▶ أحدث نقطة توقف — 2026-12-10 مساءً، جلسة `35e7b9a5`: «محضر اللجنة» (103)
 
 - **Git:** `V2`، HEAD `458c879`، تعديلات بلا commit (انظر `docs/project/PROJECT-NEXT-SESSION.md`).
