@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
+use App\Application\Users\Results\SaveUserAccountResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\RoleRepositoryInterface;
@@ -37,16 +38,16 @@ final class SaveUserAccountHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return SaveUserAccountResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::success([(int) ($cached['user_id'] ?? 0)], [], true);
+            return SaveUserAccountResult::success([(int) ($cached['user_id'] ?? 0)], [], true);
         }
 
         $creating = $command->userId === null;
         if (! $creating && ($this->users->find((int) $command->userId) === null || ! $this->users->allInSchool([(int) $command->userId], $command->schoolId))) {
-            return UsersResult::failure('users.errors.not_found');
+            return SaveUserAccountResult::failure('users.errors.not_found');
         }
         $name = trim($command->name);
         $username = AccountRules::normalizeUsername($command->username);
@@ -60,21 +61,21 @@ final class SaveUserAccountHandler implements CommandHandler
             ?? AccountRules::staffCodeError($staffCode)
             ?? ($creating || $command->password !== null ? AccountRules::passwordError((string) $command->password) : null);
         if ($error !== null) {
-            return UsersResult::failure($error);
+            return SaveUserAccountResult::failure($error);
         }
         foreach (['username' => $username, 'email' => $email, 'staff_code' => $staffCode] as $field => $value) {
             if ($value !== null && $this->users->isTaken($field, $value, $command->userId)) {
-                return UsersResult::failure('users.errors.'.$field.'_taken');
+                return SaveUserAccountResult::failure('users.errors.'.$field.'_taken');
             }
         }
         if ($command->teacherId !== null && ($teacherError = $this->users->teacherLinkError($command->teacherId, (int) $command->userId, $command->schoolId)) !== null) {
-            return UsersResult::failure($teacherError);
+            return SaveUserAccountResult::failure($teacherError);
         }
         $roleIds = array_values(array_unique(array_map('intval', $command->roleIds)));
         foreach ($roleIds as $roleId) {
             $role = $this->roles->find($roleId);
             if ($role === null || ! $role['is_active']) {
-                return UsersResult::failure('users.errors.role_not_found');
+                return SaveUserAccountResult::failure('users.errors.role_not_found');
             }
         }
 
@@ -115,6 +116,6 @@ final class SaveUserAccountHandler implements CommandHandler
         });
         $this->security->forgetAccess([$userId]);
 
-        return UsersResult::success([$userId]);
+        return SaveUserAccountResult::success([$userId]);
     }
 }

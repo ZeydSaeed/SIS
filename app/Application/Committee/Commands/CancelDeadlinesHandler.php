@@ -2,6 +2,7 @@
 
 namespace App\Application\Committee\Commands;
 
+use App\Application\Committee\Results\CancelDeadlinesResult;
 use App\Application\Committee\Results\CommitteeResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
@@ -18,7 +19,7 @@ final class CancelDeadlinesHandler implements CommandHandler
         }
         $ids = CommitteeWriter::ids($command->deadlineIds, 200);
         if ($ids === []) {
-            return CommitteeResult::failure('committee.errors.selection_invalid');
+            return CancelDeadlinesResult::failure('committee.errors.selection_invalid');
         }
 
         return $this->writer->write((string) $command->idempotencyKey, 'CancelDeadlines', 'deadline_cancel', $command->schoolId, $command->actorId,

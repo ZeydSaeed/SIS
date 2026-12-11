@@ -7,6 +7,7 @@ use App\Application\Contracts\CommandHandler;
 use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
+use App\Application\Users\Results\SaveRoleResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\RoleRepositoryInterface;
@@ -32,33 +33,33 @@ final class SaveRoleHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return SaveRoleResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::success([(int) ($cached['role_id'] ?? 0)], [], true);
+            return SaveRoleResult::success([(int) ($cached['role_id'] ?? 0)], [], true);
         }
         $name = trim($command->name);
         $description = trim((string) $command->description);
         if (mb_strlen($name) < 2 || mb_strlen($name) > 100 || mb_strlen($description) > 500) {
-            return UsersResult::failure('users.errors.role_name_invalid');
+            return SaveRoleResult::failure('users.errors.role_name_invalid');
         }
         if ($command->roleId !== null) {
             $role = $this->roles->find($command->roleId);
             if ($role === null) {
-                return UsersResult::failure('users.errors.role_not_found');
+                return SaveRoleResult::failure('users.errors.role_not_found');
             }
             if ($role['code'] === AdministratorGuard::ADMIN_ROLE) {
-                return UsersResult::failure('users.errors.admin_role_fixed');
+                return SaveRoleResult::failure('users.errors.admin_role_fixed');
             }
         }
         if ($this->roles->nameTaken($name, $command->roleId)) {
-            return UsersResult::failure('users.errors.role_name_taken');
+            return SaveRoleResult::failure('users.errors.role_name_taken');
         }
         $copy = [];
         if ($command->roleId === null && $command->copyFromRoleId !== null) {
             if ($this->roles->find($command->copyFromRoleId) === null) {
-                return UsersResult::failure('users.errors.role_not_found');
+                return SaveRoleResult::failure('users.errors.role_not_found');
             }
             $copy = $this->roles->permissionCodes($command->copyFromRoleId);
         }
@@ -79,6 +80,6 @@ final class SaveRoleHandler implements CommandHandler
             return $roleId;
         });
 
-        return UsersResult::success([$roleId]);
+        return SaveRoleResult::success([$roleId]);
     }
 }

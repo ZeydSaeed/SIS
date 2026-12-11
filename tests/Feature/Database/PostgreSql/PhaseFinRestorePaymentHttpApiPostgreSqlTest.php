@@ -133,4 +133,30 @@ final class PhaseFinRestorePaymentHttpApiPostgreSqlTest extends PostgreSqlIntegr
             'status' => StudentFeeStatus::Paid,
         ]);
     }
+
+    #[Test]
+    public function a_voided_payment_cannot_be_restored_once_another_payment_covered_the_fee(): void
+    {
+        $ctx = $this->seedFeeContext('2');
+        $this->actingAsFinanceManagerForSchool($ctx['school_id']);
+        $pay = fn (string $key): int => (int) $this->postJson('/api/v1/finance/payments', [
+            'student_fee_id' => $ctx['student_fee_id'],
+            'amount' => '100.00',
+            'payment_method' => PaymentMethod::Cash,
+            'paid_at' => '2026-09-13T10:00:00+03:00',
+        ], ['X-Idempotency-Key' => $key])->assertCreated()->json('data.payment_id');
+
+        $first = $pay('rst-over-1');
+        $this->postJson('/api/v1/finance/payments/'.$first.'/void', [], ['X-Idempotency-Key' => 'rst-over-void'])->assertOk();
+        $pay('rst-over-2');
+
+        // Review 2026-12-11: restoring would make 200 paid on a 100 fee.
+        $this->postJson('/api/v1/finance/payments/'.$first.'/restore', [], ['X-Idempotency-Key' => 'rst-over-restore'])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'finance.payment_exceeds_remaining');
+
+        $this->getJson('/api/v1/finance/payments/'.$first)->assertOk()->assertJsonPath('data.status', PaymentStatus::Voided);
+        $this->assertSame('100.00', number_format((float) DB::table(SchemaHelper::qualified('finance', 'payments'))
+            ->where('student_fee_id', $ctx['student_fee_id'])->where('status', PaymentStatus::Posted)->sum('amount'), 2, '.', ''));
+    }
 }

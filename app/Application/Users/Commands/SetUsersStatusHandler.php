@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
+use App\Application\Users\Results\SetUsersStatusResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\UserAccountRepositoryInterface;
@@ -37,23 +38,23 @@ final class SetUsersStatusHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return SetUsersStatusResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::replayed($cached['user_ids'] ?? []);
+            return SetUsersStatusResult::replayed($cached['user_ids'] ?? []);
         }
         $status = UserStatus::tryFrom($command->status);
         $ids = array_values(array_unique(array_map('intval', $command->userIds)));
         if ($status === null || $ids === [] || count($ids) > self::MAX_USERS) {
-            return UsersResult::failure('users.errors.selection_invalid');
+            return SetUsersStatusResult::failure('users.errors.selection_invalid');
         }
         if (! $this->users->allInSchool($ids, $command->schoolId)) {
-            return UsersResult::failure('users.errors.not_found');
+            return SetUsersStatusResult::failure('users.errors.not_found');
         }
         if ($status === UserStatus::Inactive
             && ($error = AdministratorGuard::stopError($command->actorId, $ids, $this->users->activeAdminIds(AdministratorGuard::ADMIN_ROLE))) !== null) {
-            return UsersResult::failure($error);
+            return SetUsersStatusResult::failure($error);
         }
 
         $this->unitOfWork->transaction(function () use ($command, $ids, $status, $key): void {
@@ -68,6 +69,6 @@ final class SetUsersStatusHandler implements CommandHandler
         });
         $this->security->forgetAccess($ids);
 
-        return UsersResult::success($ids);
+        return SetUsersStatusResult::success($ids);
     }
 }

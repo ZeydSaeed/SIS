@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\SetCommitteesStatusResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 
@@ -18,7 +19,7 @@ final class SetCommitteesStatusHandler implements CommandHandler
         }
         $ids = CommitteeWriter::ids($command->committeeIds, 100);
         if ($ids === [] || ! in_array($command->status, [1, 2], true)) {
-            return CommitteeResult::failure('committee.errors.selection_invalid');
+            return SetCommitteesStatusResult::failure('committee.errors.selection_invalid');
         }
 
         return $this->writer->write((string) $command->idempotencyKey, 'SetCommitteesStatus', 'committee_status', $command->schoolId, $command->actorId,

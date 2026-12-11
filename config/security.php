@@ -386,6 +386,30 @@ return [
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
     ],
 
+    /*
+     * Content-Security-Policy (review 2026-12-11). `{nonce}` is replaced per request (Vite tags and the inline theme
+     * script carry it). ionicons is loaded from cdn.jsdelivr.net (script + its SVG fetches). Not sent while the Vite
+     * dev server runs (its own origin and HMR socket). Inline style stays allowed: React style attributes, print sheets.
+     */
+    'csp' => [
+        'enabled' => (bool) env('SECURITY_CSP_ENABLED', true),
+        'policy' => implode('; ', [
+            "default-src 'self'",
+            "script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "connect-src 'self' https://cdn.jsdelivr.net",
+            "worker-src 'self'",
+            "frame-src 'self'",
+            "frame-ancestors 'self'",
+            "manifest-src 'self'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+        ]),
+    ],
+
     'public_api_routes' => [
         'api.health',
     ],

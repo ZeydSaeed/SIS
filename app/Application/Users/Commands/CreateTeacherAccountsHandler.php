@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
+use App\Application\Users\Results\CreateTeacherAccountsResult;
 use App\Application\Users\Results\UsersResult;
 use App\Application\Users\Support\TemporaryPassword;
 use App\Domain\Users\Events\UserAccessChanged;
@@ -44,22 +45,22 @@ final class CreateTeacherAccountsHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return CreateTeacherAccountsResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::replayed($cached['user_ids'] ?? []);
+            return CreateTeacherAccountsResult::replayed($cached['user_ids'] ?? []);
         }
         $roleId = $this->roles->idByCode(self::TEACHER_ROLE);
         if ($roleId === null) {
-            return UsersResult::failure('users.errors.role_not_found');
+            return CreateTeacherAccountsResult::failure('users.errors.role_not_found');
         }
         if ($command->teacherIds !== null && ($command->teacherIds === [] || count($command->teacherIds) > self::MAX_TEACHERS)) {
-            return UsersResult::failure('users.errors.selection_invalid');
+            return CreateTeacherAccountsResult::failure('users.errors.selection_invalid');
         }
         $teachers = $this->users->teachersWithoutAccount($command->schoolId, $command->teacherIds);
         if ($teachers === []) {
-            return UsersResult::failure('users.errors.no_teachers_without_account');
+            return CreateTeacherAccountsResult::failure('users.errors.no_teachers_without_account');
         }
 
         $now = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
@@ -97,6 +98,6 @@ final class CreateTeacherAccountsHandler implements CommandHandler
             $this->idempotency->store($key, self::COMMAND_NAME, ['user_ids' => $created]);
         });
 
-        return UsersResult::success($created, [], false, count($created));
+        return CreateTeacherAccountsResult::success($created, [], false, count($created));
     }
 }

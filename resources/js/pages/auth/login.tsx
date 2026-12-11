@@ -9,7 +9,6 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import PasskeyVerify from '@/components/passkey-verify';
 import { t } from '@/i18n';
-import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 
@@ -96,12 +95,6 @@ export default function Login({ status, canResetPassword }: Props) {
                             </Button>
                         </div>
 
-                        <div className="text-muted-foreground text-center text-sm">
-                            {i18n.auth.noAccount}{' '}
-                            <TextLink href={register()} tabIndex={5}>
-                                {i18n.auth.signUp}
-                            </TextLink>
-                        </div>
                     </>
                 )}
             </Form>

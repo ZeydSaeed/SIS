@@ -3,6 +3,19 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-11 (بعد commit `9ab7dc9`) — تنفيذ قائمة المراجعة بموافقة المالك (جلسة `881db771`، لا commit، لا migration، لا كتابة على `sis`)
+
+- **التسجيل العام مُغلق (PD-019):** `Features::registration()` معطّلة، وحُذفت صفحة `auth/register` ورابطا «إنشاء حساب» (الدخول والترحيب) و`registerView`. اختبار جديد `RegistrationClosedTest` (GET/POST `/register` = 404، لا حساب).
+- **CSP (PD-020):** `SecurityHeadersMiddleware` يرسل `Content-Security-Policy` بـ nonce جديد لكل طلب (`Vite::useCspNonce`؛ سكربت السمة في `app.blade.php` يحمله)، ionicons من jsdelivr مسموح، لا CSP مع خادم Vite. فحص حي (Chrome بلا واجهة على قاعدة مؤقتة `sis_ui_csp`، حُذفت): 14 صفحة (الدخول، الرئيسية، المستخدمون، الحضور، الامتحانات، الجدول، الطلاب، التسجيلات، الإجازات، اللجنة، النتائج، الاستيراد، القاعات، المناهج) تُحمَّل، 0 مخالفة، 0 خطأ في الطرفية، `ion-icon` مُعرَّف.
+- **استرجاع دفعة ملغاة:** يُرفض إن تجاوز المبلغ المتبقي (`finance.payment_exceeds_remaining`) تحت قفل الرسم. اختبار جديد في `PhaseFinRestorePaymentHttpApiPostgreSqlTest`.
+- **المعمارية:** ARCH-202 صار PASS — نتيجة لكل أمر في Users (10) وCommittee (11) على نمط Grading (`UsersResult`/`CommitteeResult` مجردتان، و`CommitteeWriter` يختار صنف الأمر من اسمه). `EnrollmentPageController` بلا Eloquent: `guardEnrollment` (وجود عبر `EnrollmentRepositoryInterface::findById` ثم السياسة بالرقم، 404/403+تدقيق كما كان، ثلاث نسخ صارت واحدة). `CurriculumPageController` بلا FQCN. ما بقي: ARCH-101/103 في 13 معالجًا (منها 3 في EXAMIS) — وحدة مستقلة.
+- **لم يُنفّذ:**
+  - ترقية الحزم: الشبكة متقطعة (DNS لـ github.com وpackagist لا يعمل)؛ محاولتان، أُعيد `composer.lock` والـvendor متطابق (`composer install --dry-run`: Nothing to install).
+  - Redis: امتداد phpredis موجود لكن لا خادم Redis على المنفذ 6379؛ التحويل الآن يعطّل الكاش والجلسات والطوابير.
+  - حقل الاختصاص في نموذج التسجيل: العمود حُذف عمدًا من `enrollment.enrollments` (migration `2026_09_29_003500`)؛ يحتاج قرار مخطط.
+  - تقسيم ملف الترجمة: مؤجَّل لوحدة مستقلة.
+- **الاختبارات:** المجموعات المعنية (Enrollment/Committee/Users/Curriculum/PhaseFin/DepartmentScope/Permission) 157/162 والخمسة من الخط الأساسي؛ Auth 24 + 2 متجاوزة؛ SecurityHeaders 3/3؛ `types:check` 0؛ البناء ناجح؛ Pint: الملفات الجديدة نظيفة والمعدّلة كما في HEAD. الحزمة الكاملة: 905/60 على قاعدة معزولة — قائمة الفشل مطابقة تمامًا للتشغيل السابق (الخط الأساسي)، لا فشل جديد.
+
 ## 2026-12-11 (بعد commit `9cff900`) — مراجعة شاملة: أمان، تزامن، تحمّل أخطاء، أنواع الواجهة (جلسة `881db771`، لا commit، لا migration، لا كتابة على `sis`)
 
 - **أمان:** رؤوس الحماية (`X-Frame-Options`، `nosniff`، `Referrer-Policy`، `Permissions-Policy`) كانت على API فقط؛ صارت على صفحات الويب أيضًا (`bootstrap/app.php`) — كان التطبيق كله قابلًا للتأطير (clickjacking). نوافذ `window-frame` من الأصل نفسه فلا تتأثر؛ Web NFC غير محكوم بهذه الرؤوس.

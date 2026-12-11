@@ -6,6 +6,7 @@ use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
+use App\Application\Users\Results\EndUserSessionsResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\UserAccountRepositoryInterface;
@@ -29,10 +30,10 @@ final class EndUserSessionsHandler implements CommandHandler
     {
         $ids = array_values(array_diff(array_unique(array_map('intval', $command->userIds)), [$command->actorId]));
         if ($ids === [] || count($ids) > self::MAX_USERS) {
-            return UsersResult::failure('users.errors.selection_invalid');
+            return EndUserSessionsResult::failure('users.errors.selection_invalid');
         }
         if (! $this->users->allInSchool($ids, $command->schoolId)) {
-            return UsersResult::failure('users.errors.not_found');
+            return EndUserSessionsResult::failure('users.errors.not_found');
         }
         $this->unitOfWork->transaction(function () use ($command, $ids): void {
             foreach ($ids as $id) {
@@ -41,6 +42,6 @@ final class EndUserSessionsHandler implements CommandHandler
             $this->outbox->stage(new UserAccessChanged('sessions', $ids, $command->actorId, new \DateTimeImmutable));
         });
 
-        return UsersResult::success($ids);
+        return EndUserSessionsResult::success($ids);
     }
 }

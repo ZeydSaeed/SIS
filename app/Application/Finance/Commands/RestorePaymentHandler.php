@@ -13,6 +13,7 @@ use App\Domain\Finance\Repositories\PaymentRepositoryInterface;
 use App\Domain\Finance\Repositories\StudentFeeRepositoryInterface;
 use App\Domain\Finance\Support\FinanceIdempotencyGuard;
 use App\Domain\Finance\Support\FinanceLedgerAppender;
+use App\Domain\Finance\Support\PaymentRecordingRules;
 use App\Domain\Finance\Support\StudentFeePaymentRollup;
 use App\Domain\Finance\ValueObjects\PaymentStatus;
 
@@ -66,12 +67,20 @@ final class RestorePaymentHandler implements CommandHandler
 
         $at = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
 
-        $newStatus = $this->unitOfWork->transaction(function () use ($command, $key, $payment, $fee, $studentId, $notes, $at): ?int {
+        $newStatus = $this->unitOfWork->transaction(function () use ($command, $key, $payment, $fee, $studentId, $notes, $at): int|string {
             // Serialize with any other payment write on this fee, so the status below is computed from the final total.
             $this->studentFees->lockForPayment($command->schoolId, $payment->studentFeeId);
+            // A voided payment comes back only if it still fits: other payments may have covered the fee since.
+            $overLimit = PaymentRecordingRules::validateAmountAgainstRemaining(
+                $payment->amount,
+                StudentFeePaymentRollup::remaining($fee->amount, $this->payments->sumByStudentFee($command->schoolId, $payment->studentFeeId)),
+            );
+            if ($overLimit !== []) {
+                return $overLimit[0];
+            }
             $restored = $this->payments->restorePayment($command->schoolId, $command->paymentId);
             if (! $restored) {
-                return null;
+                return 'finance.payment_restore_failed';
             }
 
             $postedTotal = $this->payments->sumByStudentFee($command->schoolId, $payment->studentFeeId);
@@ -104,8 +113,8 @@ final class RestorePaymentHandler implements CommandHandler
             return $newStatus;
         });
 
-        if ($newStatus === null) {
-            return RestorePaymentResult::failure(['finance.payment_restore_failed']);
+        if (is_string($newStatus)) {
+            return RestorePaymentResult::failure([$newStatus]);
         }
 
         return RestorePaymentResult::success($command->paymentId, $newStatus);

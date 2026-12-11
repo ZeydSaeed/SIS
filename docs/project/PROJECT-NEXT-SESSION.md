@@ -1,12 +1,24 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ أحدث نقطة توقف — 2026-12-11 ~16:40، جلسة `881db771` (تنفيذ قائمة المراجعة)
+
+**الفرع:** `V2` · **HEAD:** `9ab7dc9` (مرفوع) · **Git:** عمل هذه الجولة بلا commit (انظر `git status`)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+
+- **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «بعد commit `9ab7dc9`»: إغلاق التسجيل (PD-019)، CSP (PD-020)، حد استرجاع الدفعة، ARCH-202 وطبقات المتحكمين.
+- **ينتظر المالك:**
+  1. طلب commit ورفع.
+  2. ترقية الحزم حين تستقر الشبكة: الأمر في البند التالي، ثم الحزمة الكاملة واختبار الدخول بمفتاح المرور (تسحب `laravel/passkeys` 0.3 — وحزمة npm `@laravel/passkeys` ما زالت `^0.2.0`، راجع التوافق).
+  3. Redis: تثبيت خادم (Memurai أو Redis في WSL/Docker) ثم في `.env`: `CACHE_STORE=redis`، `SESSION_DRIVER=redis`، `QUEUE_CONNECTION=redis`.
+  4. حقل الاختصاص في التسجيل: يحتاج إعادة العمود المحذوف — قرار مخطط.
+- **التالي المقترح:** وحدة تبسيط المعالجات (ARCH-101/103، 13 معالجًا؛ `DecideGradeReview` و`ReopenExamEnrollment` و`GetStudentResult` تحت بروتوكول EXAMIS)، ثم تقسيم `i18n/ar.ts`.
+- **لا تفعل:** لا تعِد `Features::registration()`؛ لا تضف سكربتًا مضمَّنًا في القوالب بلا `nonce="{{ Vite::cspNonce() }}"`؛ لا مصدر سكربت خارجي جديد دون إضافته إلى `security.csp.policy`.
+
 ## ▶ أحدث نقطة توقف — 2026-12-11 مساءً، جلسة `881db771` (مراجعة شاملة)
 
-**الفرع:** `V2` · **HEAD:** `9cff900` · **Git:** تعديلات هذه الجلسة بلا commit (انظر `git status`)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+**الفرع:** `V2` · **Git:** عمل المراجعة في commit `9ab7dc9` مرفوع إلى `origin/V2` بطلب المالك (رُفع عبر IP مباشر لـ github.com لأن DNS كان معطّلًا)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
 
 - **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «2026-12-11 (بعد commit `9cff900`) — مراجعة شاملة».
 - **ينتظر المالك:**
-  1. طلب commit.
   2. ترقية الحزم الأمنية خارج الـsandbox (تحتاج شبكة): `composer update laravel/framework "symfony/*" "guzzlehttp/*" league/commonmark nesbot/carbon spomky-labs/cbor-php spomky-labs/pki-framework web-auth/cose-lib web-auth/webauthn-lib laravel/fortify laravel/sanctum inertiajs/inertia-laravel -W` ثم الحزمة الكاملة؛ تسحب معها `laravel/passkeys` 0.3 و`brick/math` 1.0 — اختبر الدخول بمفتاح المرور.
   3. قرار إيقاف التسجيل العام (`Features::registration()`) — ما زال مفعّلًا.
   4. التحقق من `.env` (لم يُقرأ — ممنوع): `CACHE_STORE=redis` و`SESSION_DRIVER=redis` و`QUEUE_CONNECTION=redis` بدل `database` الافتراضي، و`SESSION_SECURE_COOKIE=true` في الإنتاج.

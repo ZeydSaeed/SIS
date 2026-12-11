@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\MarkNoticesReadResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 use App\Domain\Committee\Repositories\CommitteeRepositoryInterface;
@@ -21,9 +22,9 @@ final class MarkNoticesReadHandler implements CommandHandler
         $teacherId = $this->repo->teacherOfUser($command->actorId);
         $ids = CommitteeWriter::ids($command->noticeIds, 500);
         if ($teacherId === null || $ids === []) {
-            return CommitteeResult::failure('committee.errors.selection_invalid');
+            return MarkNoticesReadResult::failure('committee.errors.selection_invalid');
         }
 
-        return CommitteeResult::success($ids, $this->repo->markRead($command->schoolId, $teacherId, $ids));
+        return MarkNoticesReadResult::success($ids, $this->repo->markRead($command->schoolId, $teacherId, $ids));
     }
 }

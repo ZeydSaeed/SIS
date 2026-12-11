@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
+use App\Application\Users\Results\ResetUserPasswordResult;
 use App\Application\Users\Results\UsersResult;
 use App\Application\Users\Support\TemporaryPassword;
 use App\Domain\Users\Events\UserAccessChanged;
@@ -38,21 +39,21 @@ final class ResetUserPasswordHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return ResetUserPasswordResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::replayed($cached['user_ids'] ?? []);
+            return ResetUserPasswordResult::replayed($cached['user_ids'] ?? []);
         }
         $ids = array_values(array_unique(array_map('intval', $command->userIds)));
         if ($ids === [] || count($ids) > self::MAX_USERS || ($command->password !== null && count($ids) !== 1)) {
-            return UsersResult::failure('users.errors.selection_invalid');
+            return ResetUserPasswordResult::failure('users.errors.selection_invalid');
         }
         if (! $this->users->allInSchool($ids, $command->schoolId)) {
-            return UsersResult::failure('users.errors.not_found');
+            return ResetUserPasswordResult::failure('users.errors.not_found');
         }
         if ($command->password !== null && ($error = AccountRules::passwordError($command->password)) !== null) {
-            return UsersResult::failure($error);
+            return ResetUserPasswordResult::failure($error);
         }
 
         $secrets = [];
@@ -76,6 +77,6 @@ final class ResetUserPasswordHandler implements CommandHandler
         });
         $this->security->forgetAccess($ids);
 
-        return UsersResult::success($ids, $secrets);
+        return ResetUserPasswordResult::success($ids, $secrets);
     }
 }

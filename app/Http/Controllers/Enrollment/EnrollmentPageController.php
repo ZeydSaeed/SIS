@@ -22,6 +22,7 @@ use App\Application\Enrollment\Queries\ListEnrollmentsQuery;
 use App\Application\Student\Queries\GetStudentHandler;
 use App\Application\Student\Queries\GetStudentQuery;
 use App\Domain\Enrollment\Exceptions\EnrollmentNotFoundException;
+use App\Domain\Enrollment\Repositories\EnrollmentRepositoryInterface;
 use App\Domain\Student\Exceptions\StudentNotFoundException;
 use App\Http\Support\QueryIdList;
 use App\Http\Controllers\Controller;
@@ -53,6 +54,7 @@ final class EnrollmentPageController extends Controller
         private readonly AcademicYearContextResolver $academicYears,
         private readonly AuthorizationServiceInterface $authorization,
         private readonly EnrollmentSchoolAccessService $schoolAccess,
+        private readonly EnrollmentRepositoryInterface $enrollmentRecords,
     ) {}
 
     public function index(
@@ -271,25 +273,7 @@ final class EnrollmentPageController extends Controller
 
     public function show(Request $request, int $enrollment, GetEnrollmentHandler $handler): Response
     {
-        $record = EnrollmentRecord::query()
-            ->select(['id', 'school_id'])
-            ->find($enrollment);
-        if ($record === null) {
-            throw EnrollmentNotFoundException::forId($enrollment);
-        }
-
-        try {
-            $this->authorize('view', $record);
-        } catch (AuthorizationException) {
-            $this->securityAudit->record(
-                SecurityEventType::IdorBlocked,
-                'enrollments.web.show',
-                'denied',
-                $request->user(),
-                "enrollment:{$enrollment}",
-            );
-            throw new AuthorizationException('This action is unauthorized.');
-        }
+        $this->guardEnrollment($request, $enrollment, 'view', 'enrollments.web.show');
 
         $schoolId = $this->schoolContext->requireId();
         $detail = $handler->handle(new GetEnrollmentQuery($enrollment, $schoolId));
@@ -479,25 +463,7 @@ final class EnrollmentPageController extends Controller
 
     public function edit(Request $request, int $enrollment, GetEnrollmentHandler $handler, EnrollmentReadRepositoryInterface $enrollments): Response
     {
-        $record = EnrollmentRecord::query()
-            ->select(['id', 'school_id'])
-            ->find($enrollment);
-        if ($record === null) {
-            throw EnrollmentNotFoundException::forId($enrollment);
-        }
-
-        try {
-            $this->authorize('update', $record);
-        } catch (AuthorizationException) {
-            $this->securityAudit->record(
-                SecurityEventType::IdorBlocked,
-                'enrollments.web.edit',
-                'denied',
-                $request->user(),
-                "enrollment:{$enrollment}",
-            );
-            throw new AuthorizationException('This action is unauthorized.');
-        }
+        $this->guardEnrollment($request, $enrollment, 'update', 'enrollments.web.edit');
 
         $schoolId = $this->schoolContext->requireId();
         $detail = $handler->handle(new GetEnrollmentQuery($enrollment, $schoolId));
@@ -514,25 +480,7 @@ final class EnrollmentPageController extends Controller
         int $enrollment,
         UpdateEnrollmentPlacementHandler $handler,
     ): RedirectResponse {
-        $record = EnrollmentRecord::query()
-            ->select(['id', 'school_id'])
-            ->find($enrollment);
-        if ($record === null) {
-            throw EnrollmentNotFoundException::forId($enrollment);
-        }
-
-        try {
-            $this->authorize('update', $record);
-        } catch (AuthorizationException) {
-            $this->securityAudit->record(
-                SecurityEventType::IdorBlocked,
-                'enrollments.web.update',
-                'denied',
-                $request->user(),
-                "enrollment:{$enrollment}",
-            );
-            throw new AuthorizationException('This action is unauthorized.');
-        }
+        $this->guardEnrollment($request, $enrollment, 'update', 'enrollments.web.update');
 
         $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new UpdateEnrollmentPlacementCommand(
@@ -621,6 +569,30 @@ final class EnrollmentPageController extends Controller
     /**
      * @return array{canView: bool, canCreate: bool, canUpdate: bool, canCancel: bool}
      */
+    /**
+     * An enrollment opened by id: unknown → 404; another school's or not permitted → 403, recorded as a blocked IDOR.
+     * The policy resolves the id itself (EnrollmentSchoolAccessService), so the controller touches no Eloquent model.
+     */
+    private function guardEnrollment(Request $request, int $enrollment, string $ability, string $auditAction): void
+    {
+        if ($this->enrollmentRecords->findById($enrollment) === null) {
+            throw EnrollmentNotFoundException::forId($enrollment);
+        }
+
+        try {
+            $this->authorize($ability, [EnrollmentRecord::class, $enrollment]);
+        } catch (AuthorizationException) {
+            $this->securityAudit->record(
+                SecurityEventType::IdorBlocked,
+                $auditAction,
+                'denied',
+                $request->user(),
+                "enrollment:{$enrollment}",
+            );
+            throw new AuthorizationException('This action is unauthorized.');
+        }
+    }
+
     private function listAuthorization(User $user): array
     {
         $canAccess = $this->schoolAccess->canAccessEnrollment($user);

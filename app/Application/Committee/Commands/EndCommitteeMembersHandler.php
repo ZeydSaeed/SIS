@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\EndCommitteeMembersResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 
@@ -18,7 +19,7 @@ final class EndCommitteeMembersHandler implements CommandHandler
         }
         $ids = CommitteeWriter::ids($command->memberIds, 100);
         if ($ids === [] || $this->writer->repo->committee($command->schoolId, $command->committeeId) === null) {
-            return CommitteeResult::failure('committee.errors.selection_invalid');
+            return EndCommitteeMembersResult::failure('committee.errors.selection_invalid');
         }
         $yesterday = (new \DateTimeImmutable('-1 day'))->format('Y-m-d');
 

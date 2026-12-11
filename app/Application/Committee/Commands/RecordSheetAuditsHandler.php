@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\RecordSheetAuditsResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 use App\Domain\Committee\Services\CommitteeRules;
@@ -23,14 +24,14 @@ final class RecordSheetAuditsHandler implements CommandHandler
             return $replay;
         }
         if (($error = CommitteeRules::auditError($command->verdict, $command->note)) !== null) {
-            return CommitteeResult::failure($error);
+            return RecordSheetAuditsResult::failure($error);
         }
         $sheets = CommitteeWriter::ids($command->sheetIds, 300);
         if ($sheets === [] || ! $this->writer->repo->sheetsInSchool($command->schoolId, $sheets)) {
-            return CommitteeResult::failure('committee.errors.sheet_not_found');
+            return RecordSheetAuditsResult::failure('committee.errors.sheet_not_found');
         }
         if ($command->committeeId !== null && $this->writer->repo->committee($command->schoolId, $command->committeeId) === null) {
-            return CommitteeResult::failure('committee.errors.not_found');
+            return RecordSheetAuditsResult::failure('committee.errors.not_found');
         }
         $note = trim((string) $command->note) === '' ? null : trim((string) $command->note);
 

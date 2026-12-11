@@ -2,6 +2,7 @@
 
 namespace App\Application\Committee\Commands;
 
+use App\Application\Committee\Results\AddCommitteeMembersResult;
 use App\Application\Committee\Results\CommitteeResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
@@ -23,18 +24,18 @@ final class AddCommitteeMembersHandler implements CommandHandler
         }
         $committee = $this->writer->repo->committee($command->schoolId, $command->committeeId);
         if ($committee === null || $committee['status'] !== 1) {
-            return CommitteeResult::failure('committee.errors.not_found');
+            return AddCommitteeMembersResult::failure('committee.errors.not_found');
         }
         $teachers = CommitteeWriter::ids($command->teacherIds, 100);
         if ($teachers === [] || ! in_array($command->role, CommitteeRules::ROLES, true)) {
-            return CommitteeResult::failure('committee.errors.selection_invalid');
+            return AddCommitteeMembersResult::failure('committee.errors.selection_invalid');
         }
         if (! $this->writer->repo->teachersInSchool($command->schoolId, $teachers)) {
-            return CommitteeResult::failure('committee.errors.teacher_not_found');
+            return AddCommitteeMembersResult::failure('committee.errors.teacher_not_found');
         }
         $new = array_values(array_diff($teachers, $this->writer->repo->activeMemberTeachers($command->committeeId)));
         if ($new === []) {
-            return CommitteeResult::failure('committee.errors.already_members');
+            return AddCommitteeMembersResult::failure('committee.errors.already_members');
         }
         $today = (new \DateTimeImmutable)->format('Y-m-d');
 

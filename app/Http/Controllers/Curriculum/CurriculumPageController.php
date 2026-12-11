@@ -92,6 +92,7 @@ use App\Http\Requests\Curriculum\UpdateCurriculumRequest;
 use App\Http\Requests\Curriculum\UpdateSubjectRequest;
 use App\Http\Requests\Enrollment\AssignEnrollmentSubjectRequest;
 use App\Http\Support\AcademicYearContextResolver;
+use App\Infrastructure\Persistence\Eloquent\EnrollmentRecord;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
 use App\Security\Audit\SecurityEventType;
 use App\Security\Context\SchoolContext;
@@ -1129,7 +1130,7 @@ final class CurriculumPageController extends Controller
             'authorization' => [
                 'canView' => true,
                 'canManage' => $user->can('manageCurriculum'),
-                'canAssignEnrollmentSubjects' => $user->can('updateAny', \App\Infrastructure\Persistence\Eloquent\EnrollmentRecord::class),
+                'canAssignEnrollmentSubjects' => $user->can('updateAny', EnrollmentRecord::class),
             ],
         ]);
     }

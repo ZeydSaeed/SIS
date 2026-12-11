@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\SaveDeadlineResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 use App\Domain\Committee\Services\CommitteeRules;
@@ -26,16 +27,16 @@ final class SaveDeadlineHandler implements CommandHandler
         $closes = CommitteeWriter::moment($command->closesAt);
         $submit = CommitteeWriter::moment($command->submitBy);
         if ($closes === null) {
-            return CommitteeResult::failure('committee.errors.window_invalid');
+            return SaveDeadlineResult::failure('committee.errors.window_invalid');
         }
         if (($error = CommitteeRules::deadlineError($command->title, $opens, $closes, $submit)) !== null) {
-            return CommitteeResult::failure($error);
+            return SaveDeadlineResult::failure($error);
         }
         if ($command->committeeId !== null && $this->writer->repo->committee($command->schoolId, $command->committeeId) === null) {
-            return CommitteeResult::failure('committee.errors.not_found');
+            return SaveDeadlineResult::failure('committee.errors.not_found');
         }
         if ($command->deadlineId !== null && $this->writer->repo->deadline($command->schoolId, $command->deadlineId) === null) {
-            return CommitteeResult::failure('committee.errors.deadline_not_found');
+            return SaveDeadlineResult::failure('committee.errors.deadline_not_found');
         }
         $fields = [
             'committee_id' => $command->committeeId,

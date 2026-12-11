@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
+use App\Application\Users\Results\SetUserDepartmentsResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\UserAccountRepositoryInterface;
@@ -36,23 +37,23 @@ final class SetUserDepartmentsHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return SetUserDepartmentsResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::replayed($cached['user_ids'] ?? []);
+            return SetUserDepartmentsResult::replayed($cached['user_ids'] ?? []);
         }
         $ids = array_values(array_unique(array_map('intval', $command->userIds)));
         $departments = array_values(array_unique(array_map('intval', $command->departmentIds)));
         sort($departments);
         if ($ids === [] || count($ids) > self::MAX_USERS) {
-            return UsersResult::failure('users.errors.selection_invalid');
+            return SetUserDepartmentsResult::failure('users.errors.selection_invalid');
         }
         if (! $this->users->allInSchool($ids, $command->schoolId)) {
-            return UsersResult::failure('users.errors.not_found');
+            return SetUserDepartmentsResult::failure('users.errors.not_found');
         }
         if ($this->users->departmentsInSchool($departments, $command->schoolId) !== $departments) {
-            return UsersResult::failure('users.errors.department_not_found');
+            return SetUserDepartmentsResult::failure('users.errors.department_not_found');
         }
 
         $this->unitOfWork->transaction(function () use ($command, $ids, $departments, $key): void {
@@ -64,6 +65,6 @@ final class SetUserDepartmentsHandler implements CommandHandler
         });
         $this->security->forgetAccess($ids);
 
-        return UsersResult::success($ids, [], false, count($ids));
+        return SetUserDepartmentsResult::success($ids, [], false, count($ids));
     }
 }

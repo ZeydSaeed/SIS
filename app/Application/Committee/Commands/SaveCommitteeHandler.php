@@ -3,6 +3,7 @@
 namespace App\Application\Committee\Commands;
 
 use App\Application\Committee\Results\CommitteeResult;
+use App\Application\Committee\Results\SaveCommitteeResult;
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
 use App\Domain\Committee\Services\CommitteeRules;
@@ -18,10 +19,10 @@ final class SaveCommitteeHandler implements CommandHandler
             return $replay;
         }
         if (($error = CommitteeRules::committeeError($command->name, $command->kind)) !== null) {
-            return CommitteeResult::failure($error);
+            return SaveCommitteeResult::failure($error);
         }
         if ($command->committeeId !== null && $this->writer->repo->committee($command->schoolId, $command->committeeId) === null) {
-            return CommitteeResult::failure('committee.errors.not_found');
+            return SaveCommitteeResult::failure('committee.errors.not_found');
         }
         $formed = CommitteeWriter::moment($command->formedOn);
         $fields = [

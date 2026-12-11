@@ -9,6 +9,7 @@ use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Users\Contracts\AccountSecurityPort;
 use App\Application\Users\Contracts\PermissionCatalogPort;
+use App\Application\Users\Results\SetRolePermissionsResult;
 use App\Application\Users\Results\UsersResult;
 use App\Domain\Users\Events\UserAccessChanged;
 use App\Domain\Users\Repositories\RoleRepositoryInterface;
@@ -37,22 +38,22 @@ final class SetRolePermissionsHandler implements CommandHandler
     {
         $key = trim((string) $command->idempotencyKey);
         if ($key === '') {
-            return UsersResult::failure('users.errors.idempotency_key_required');
+            return SetRolePermissionsResult::failure('users.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find($key, self::COMMAND_NAME);
         if ($cached !== null) {
-            return UsersResult::success([$command->roleId], [], true, (int) ($cached['count'] ?? 0));
+            return SetRolePermissionsResult::success([$command->roleId], [], true, (int) ($cached['count'] ?? 0));
         }
         $role = $this->roles->find($command->roleId);
         if ($role === null) {
-            return UsersResult::failure('users.errors.role_not_found');
+            return SetRolePermissionsResult::failure('users.errors.role_not_found');
         }
         if ($role['code'] === AdministratorGuard::ADMIN_ROLE) {
-            return UsersResult::failure('users.errors.admin_role_fixed');
+            return SetRolePermissionsResult::failure('users.errors.admin_role_fixed');
         }
         $codes = array_values(array_unique(array_map('strval', $command->codes)));
         if (array_diff($codes, $this->catalog->codes()) !== []) {
-            return UsersResult::failure('users.errors.permission_unknown');
+            return SetRolePermissionsResult::failure('users.errors.permission_unknown');
         }
         $codes = $this->catalog->withBases($codes);
 
@@ -63,6 +64,6 @@ final class SetRolePermissionsHandler implements CommandHandler
         });
         $this->security->forgetAccess($this->roles->usersOfRoles([$command->roleId]));
 
-        return UsersResult::success([$command->roleId], [], false, count($codes));
+        return SetRolePermissionsResult::success([$command->roleId], [], false, count($codes));
     }
 }

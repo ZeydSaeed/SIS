@@ -26,11 +26,11 @@ final class CommitteeWriter
     public function replay(?string $key, string $command): ?CommitteeResult
     {
         if (trim((string) $key) === '') {
-            return CommitteeResult::failure('committee.errors.idempotency_key_required');
+            return self::result($command)::failure('committee.errors.idempotency_key_required');
         }
         $cached = $this->idempotency->find(trim((string) $key), $command);
 
-        return $cached === null ? null : CommitteeResult::replayed($cached);
+        return $cached === null ? null : self::result($command)::replayed($cached);
     }
 
     /**
@@ -48,7 +48,22 @@ final class CommitteeWriter
             return [$ids, $count];
         });
 
-        return CommitteeResult::success($ids, $count);
+        return self::result($command)::success($ids, $count);
+    }
+
+    /**
+     * The command's own result class (ARCH-202): «AddCommitteeMembers» → AddCommitteeMembersResult.
+     *
+     * @return class-string<CommitteeResult>
+     */
+    private static function result(string $command): string
+    {
+        $class = 'App\\Application\\Committee\\Results\\'.$command.'Result';
+        if (! is_subclass_of($class, CommitteeResult::class)) {
+            throw new \LogicException('Missing '.$command.'Result (ARCH-202).');
+        }
+
+        return $class;
     }
 
     /** @return list<int> */
