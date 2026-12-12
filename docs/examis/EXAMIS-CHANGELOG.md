@@ -2,6 +2,23 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-12 (109 — جلسة 9e7b67cb، QA) — «تقارير الطلاب» لا تنفد ذاكرتها عند 600 طالب (QA-D-005)
+
+- `/results/reports` كان يعيد 500 على 600 طالب (ذاكرة PHP > 256MB): `finalResults` حمّل شجرة الحساب كاملة لكل نتيجة. الآن بلا فترات مختارة تُختار في SQL عقدة «السعي السنوي» وحدها (مدخل تسمية الإعفاء DEC-080)؛ مع الفترات كما كان. `GradingReadPort::finalResults(…, bool $allNodes = true)`.
+- البصمة (md5) لمخرجات `finalResults` قبل/بعد على 12,417 نتيجة: متطابقة في الحالتين؛ الذروة 281 → 53MB؛ الزمن 2.5 → 0.7s؛ خادم حقيقي 128MB: 200. لا migration، لا `sis`، لا تغيير واجهة. الاختبار: T-0245.
+
+## 2026-12-11 (108 — جلسة 9e7b67cb، QA) — انحراف نشر «نظام الدرجات» يُحسب على نتائجه (QA-D-003)، دورة الحياة بعد الاعتماد
+
+- `EloquentResultPublicationRepository::gradingDrifted()`: نشر النوع `grading` يُقارَن بـ `grading.subject_results` (معرّف النتيجة في اللقطة) لا بـ `results.annual_results` — كان كل عنصر يظهر «منحرفًا» (408/408؛ الآن 1 = ما تغيّر فعلًا). يصحّح `sis:report-publication-drift` وعمود الانحراف في صفحة النشرات.
+- دورة الحياة بعد الاعتماد على نسخة: 28/28 خطوة كما هو متوقع (`scripts/quality/GradingLifecycleTest.php`). المطابقة على 8,215 و12,417 نتيجة (المرحلتان B وC) PASS.
+- لا migration، لا `sis`، لا واجهة. الاختبار: T-0244.
+
+## 2026-12-11 (107 — جلسة 9e7b67cb، QA) — مرجع حساب مستقل، مطابقة المسار الكامل، خيار مصدر المواد في `sis:grading-demo`
+
+- مرجع مستقل `tests/Support/Grading/GradingOracle.php` (أعداد نسبية صحيحة، بلا bcmath) + `GradingOracleTest`: محرك الدرجات = المرجع (51,611 تأكيدًا). لا تغيير في المحرك.
+- `sis:grading-demo --subjects-from=enrollments` (اختياري؛ الافتراضي `curriculum` كما هو) + تحذير للشعبة بلا مواد — QA-D-002.
+- المسار الكامل على نسخة `sis_e2e_qa_grading`: 3,700/3,700 نتيجة و151/151 قرارًا = المرجع؛ حمايات DEC-001 7/7؛ التزامن PASS. لا migration، لا `sis`، لا واجهة. التفاصيل `docs/quality/05-grading/ORACLE.md`. الاختبار: T-0243.
+
 ## 2026-12-11 (106 — جلسة 881db771) — تبسيط ثلاثة معالجات لبوابة التعقيد (ARCH-101/103)، بلا تغيير سلوك
 
 - `GetStudentResultHandler` 25 → 7 (240 → 145 سطرًا): الدوال الصافية (الترتيب، قائمة الفترات، علامة الفترة، المدرسون، مستوى الإعفاء) نُقلت كما هي إلى `Application/Grading/Support/StudentResultMath`.
