@@ -153,8 +153,12 @@ test('every rule of the student form at and past its boundary (server side)', as
     ))).toBe(0);
 });
 
-test('«حذف» withdraws the student — the record stays', async ({ page }) => {
+// «حذف آمن» (owner's decision 2026-11-27, PostgresSafeDeleter): a real delete only when nothing points at the record.
+// This student came through admission, so the delete is refused with a message naming what it is linked to, and the
+// record stays exactly as it was (it used to be «withdrawn» instead — that rule was replaced).
+test('«حذف» of a student linked to other records is refused — the record stays unchanged', async ({ page }) => {
     const id = student()?.id;
+    const before = dbValue<number>('SELECT status FROM students.students WHERE id = ?', [id]);
     await page.goto('/students');
     await page.getByRole('searchbox', { name: 'بحث الطلاب' }).fill(surname);
     await page.getByRole('checkbox', { name: `اختيار الطالب: مصطفى حيدر عباس كريم ${surname}` }).check();
@@ -163,7 +167,7 @@ test('«حذف» withdraws the student — the record stays', async ({ page }) =
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: 'حذف', exact: true }).click();
 
-    await expect.poll(() => dbValue<number>('SELECT status FROM students.students WHERE id = ?', [id])).toBe(4); // withdrawn
+    await expectNotice(page, /لا يمكن حذف هذا السجل لأنه مرتبط/);
     expect(Number(dbValue('SELECT count(*) FROM students.students WHERE id = ?', [id])), 'the record is kept').toBe(1);
-    await expect(notice(page, /خطأ|تعذر/)).toHaveCount(0);
+    expect(dbValue<number>('SELECT status FROM students.students WHERE id = ?', [id]), 'its status is unchanged').toBe(before);
 });

@@ -35,7 +35,8 @@ async function openAddSheet(page: import('@playwright/test').Page) {
 async function fillRequired(sheet: import('@playwright/test').Locator, values: { first: string; last: string; code: string }) {
     await field(sheet, 'الاسم الأول').fill(values.first);
     await field(sheet, 'اللقب').fill(values.last);
-    await field(sheet, 'الرقم الوظيفي').fill(values.code);
+    // Renamed «الرقم الوظيفي» → «الرقم التعريفي» in the UI (ar.ts teachers.employeeCode).
+    await field(sheet, 'الرقم التعريفي').fill(values.code);
 }
 
 test('register a teacher with every field of the sheet', async ({ page }) => {
@@ -73,8 +74,8 @@ test('register a teacher with every field of the sheet', async ({ page }) => {
 });
 
 const refusals: [string, (sheet: import('@playwright/test').Locator) => Promise<void>, RegExp][] = [
-    ['an employee code already in use', (s) => fillRequired(s, { first: 'مكرر', last: 'الرمز', code: 'T-S001' }), /الرمز الوظيفي مستخدم لمعلم آخر/],
-    ['the same code in lower case', (s) => fillRequired(s, { first: 'مكرر', last: 'الرمز', code: 't-s001' }), /الرمز الوظيفي مستخدم لمعلم آخر/],
+    ['an employee code already in use', (s) => fillRequired(s, { first: 'مكرر', last: 'الرمز', code: 'T-S001' }), /الرقم التعريفي مستخدم لمعلم آخر/],
+    ['the same code in lower case', (s) => fillRequired(s, { first: 'مكرر', last: 'الرمز', code: 't-s001' }), /الرقم التعريفي مستخدم لمعلم آخر/],
     ['a national id already in use', async (s) => {
         await fillRequired(s, { first: 'مكرر', last: 'الوطني', code: `${code}-N` });
         await field(s, 'الرقم الوطني').fill(nationalId);
@@ -122,7 +123,8 @@ test('deactivate the teacher only after confirming', async ({ page }) => {
     await page.goto('/teachers');
     await page.getByRole('searchbox', { name: 'بحث في المعلمين' }).fill(code);
     await page.getByRole('checkbox', { name: /تحديد المعلم: سلمان/ }).check();
-    await ribbon(page, 'تحرير', /إيقاف/);
+    // Exactly «إيقاف»: the ribbon also has «إيقاف دخول المعلمين … عبر الرابط» (link sign-in lock), which /إيقاف/ hit first.
+    await ribbon(page, 'تحرير', 'إيقاف');
     const confirm = openDialog(page, 'إيقاف المعلم');
     await expect(confirm).toContainText('يبقى سجله محفوظاً');
     expect(teacherRow()?.status, 'nothing changes before the confirmation').toBe(1);

@@ -23,7 +23,9 @@ test('every rule of a new subject at and past its boundary', async ({ page }) =>
         ['a theory subject', {}, true],
         ['a practical subject with credit hours 40', { subject_type: 3, credit_hours: 40 }, true],
         ['credit hours 41', { credit_hours: 41 }, false],
-        ['type 4', { subject_type: 4 }, false],
+        // SubjectType::Theory (4) is a real type since the «نوع المادة» rework (CreateSubjectRequest in:1,2,3,4); 5 is past it.
+        ['type 4 (theory)', { subject_type: 4 }, true],
+        ['type 5', { subject_type: 5 }, false],
         ['max grade 0', { max_grade: 0 }, false],
         ['pass grade above the maximum', { max_grade: 50, pass_grade: 60 }, false],
         ['code of 21 characters', { code: 'C'.repeat(21) }, false],
@@ -56,15 +58,28 @@ test('a duplicate subject name or code is refused', async ({ page }) => {
     }
 });
 
-test('one active curriculum per department × grade × year', async ({ page }) => {
+// The page creates a curriculum for one place: branch + department + class (owner, 2026-11-27/28 —
+// CreateCurriculumPageRequest, CreateCurriculumGuard::activeClassScopeExists). The second one for the same place is refused.
+test('one active curriculum per branch × department × class × year', async ({ page }) => {
     await page.goto('/curriculum');
-    const taken = dbQuery<{ department_id: number; grade_level_id: number }>(
-        'SELECT department_id, grade_level_id FROM curriculum.curricula WHERE school_id = 1 AND status = 1 AND department_id IS NOT NULL AND academic_year_id = (SELECT id FROM academic.academic_years WHERE is_current) ORDER BY id LIMIT 1')[0];
+    // A real place: the branch, department and class of an active enrollment (consistent by construction).
+    const place = dbQuery<{ branch_id: number; department_id: number; class_id: number; grade_level_id: number }>(
+        `SELECT e.branch_id, e.department_id, e.class_id, c.grade_level_id FROM enrollment.enrollments e
+           JOIN enrollment.classes c ON c.id = e.class_id
+          WHERE e.school_id = 1 AND e.status = 1 AND e.academic_year_id = (SELECT id FROM academic.academic_years WHERE is_current)
+            AND NOT EXISTS (SELECT 1 FROM curriculum.curricula k WHERE k.status = 1 AND k.branch_id = e.branch_id
+                            AND k.department_id = e.department_id AND k.class_id = e.class_id AND k.academic_year_id = e.academic_year_id)
+          ORDER BY e.id LIMIT 1`)[0];
+    expect(place, 'a place without a class-level curriculum').toBeTruthy();
+    const body = { academic_year_id: YEAR(), ...place, planned_subject_count: 5 };
     const before = Number(dbValue('SELECT count(*) FROM curriculum.curricula'));
-    const result = await attempt(page, 'POST', '/curriculum/curricula', { academic_year_id: YEAR(), grade_level_id: taken.grade_level_id, department_id: taken.department_id, name: `منهج مكرر ${RUN}` });
-    expect(result.ok).toBe(false);
-    expect(JSON.stringify(result.errors)).toMatch(/curriculum_exists|موجود/);
-    expect(Number(dbValue('SELECT count(*) FROM curriculum.curricula'))).toBe(before);
+
+    const first = await attempt(page, 'POST', '/curriculum/curricula', { ...body, name: `منهج ${RUN}` });
+    expect(first.ok, `first curriculum → ${JSON.stringify(first.errors)}`).toBe(true);
+    const second = await attempt(page, 'POST', '/curriculum/curricula', { ...body, name: `منهج مكرر ${RUN}` });
+    expect(second.ok).toBe(false);
+    expect(JSON.stringify(second.errors)).toMatch(/curriculum_exists|موجود/);
+    expect(Number(dbValue('SELECT count(*) FROM curriculum.curricula'))).toBe(before + 1);
 });
 
 test('a subject linked with its weekly hours, deactivated and reactivated — never deleted', async ({ page }) => {
