@@ -1,4 +1,32 @@
+import { router } from '@inertiajs/react';
 import { useEffect, useRef } from 'react';
+
+/**
+ * QA-D-004: the quiet `per_page` refit is an async visit, so it ran alongside a mutation (a «حذف» confirmed in a
+ * dialog changes the stage height). On the server it was handled after the mutation and consumed the flashed error
+ * bag; the mutation's own redirect then came back clean — a refused delete looked like a success (selection cleared,
+ * no message). Mutations in flight are counted here; a refit waits until the last one has finished.
+ */
+let mutationsInFlight = 0;
+const afterMutations = new Set<() => void>();
+if (typeof window !== 'undefined') {
+    router.on('start', (event) => {
+        if (event.detail.visit.method !== 'get') {
+            mutationsInFlight++;
+        }
+    });
+    router.on('finish', (event) => {
+        if (event.detail.visit.method === 'get' || mutationsInFlight === 0) {
+            return;
+        }
+        mutationsInFlight--;
+        if (mutationsInFlight === 0) {
+            const waiting = [...afterMutations];
+            afterMutations.clear();
+            waiting.forEach((run) => run());
+        }
+    });
+}
 
 /** Keep in sync with `--sis-ribbon-motion-ms` in `resources/css/app.css`. */
 export const SIS_RIBBON_MOTION_MS = 320;
@@ -79,13 +107,21 @@ export function useDebouncedFitPageSync(
             return;
         }
 
+        // Never alongside a mutation (QA-D-004): wait for it, then refit. The effect re-runs if the mutation's
+        // response changes `currentPerPage`, so a refit that is no longer needed is dropped by its cleanup.
+        const run = () => syncRef.current(fitPageSize);
         const delay = sisRibbonLayoutSettleMs();
         const timer = window.setTimeout(() => {
-            syncRef.current(fitPageSize);
+            if (mutationsInFlight > 0) {
+                afterMutations.add(run);
+            } else {
+                run();
+            }
         }, delay);
 
         return () => {
             window.clearTimeout(timer);
+            afterMutations.delete(run);
         };
     }, [currentPerPage, enabled, fitPageSize]);
 }
