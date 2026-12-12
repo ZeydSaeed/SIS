@@ -41,6 +41,7 @@ import { isContextMenuKey, SisContextMenu, useContextMenu, type ContextMenuItem 
 import { useRegisterPageRibbon, type PageRibbonCommand, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
 import { ariaSort, SortButton, useTableSort } from '@/components/sis/table-sort';
 import { tableActionIds, toggleTableRowChecked, toggleTableSelectAll } from '@/components/sis/table-row-selection';
 import { Button } from '@/components/ui/button';
@@ -466,6 +467,33 @@ function RoomsPage({ rooms, types, branches, stats, pagination, filters, authori
     }, [i18n, targets, selected, canManage, saving, filters, stats, branches, types]);
     useRegisterPageRibbon('edit', ribbon);
 
+    // The page's filters, one source (owner's request, 2026-12-12): the home ribbon draws them and the side column of the
+    // «نظام الدرجات» shell shows them as cards — the same specs, the same `visit`.
+    const filterSpecs = useMemo(
+        (): FilterSpec[] => [
+            {
+                key: 'branch',
+                type: 'multi',
+                label: r.branch,
+                allLabel: r.allBranches,
+                values: filters.branch_ids.map(String),
+                options: branches.map((b) => ({ value: String(b.id), label: b.name })),
+                onChange: (values: string[]) => visit({ branch_ids: values.map(Number) }),
+            },
+            {
+                key: 'type',
+                type: 'multi',
+                label: r.type,
+                allLabel: r.allTypes,
+                values: filters.room_type_ids.map(String),
+                options: types.map((x) => ({ value: String(x.id), label: x.name })),
+                onChange: (values: string[]) => visit({ room_type_ids: values.map(Number) }),
+            },
+        ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [i18n, filters, branches, types],
+    );
+
     // The filters live on the home tab (the edit tab keeps the actions).
     const homeRibbon = useMemo((): PageRibbonGroup[] => [
             {
@@ -475,27 +503,8 @@ function RoomsPage({ rooms, types, branches, stats, pagination, filters, authori
                 custom: (
                     <div className="sis-ribbon__filters" dir="rtl">
                         <div className="sis-ribbon__filters-stack sis-ribbon__filters-stack--curriculum">
-                            {[
-                                {
-                                    key: 'branch',
-                                    type: 'multi',
-                                    label: r.branch,
-                                    allLabel: r.allBranches,
-                                    values: filters.branch_ids.map(String),
-                                    options: branches.map((b) => ({ value: String(b.id), label: b.name })),
-                                    onChange: (values: string[]) => visit({ branch_ids: values.map(Number) }),
-                                },
-                                {
-                                    key: 'type',
-                                    type: 'multi',
-                                    label: r.type,
-                                    allLabel: r.allTypes,
-                                    values: filters.room_type_ids.map(String),
-                                    options: types.map((x) => ({ value: String(x.id), label: x.name })),
-                                    onChange: (values: string[]) => visit({ room_type_ids: values.map(Number) }),
-                                },
-                            ].map((spec) => (
-                                <RibbonFilterField key={spec.key} spec={spec as FilterSpec} />
+                            {filterSpecs.map((spec) => (
+                                <RibbonFilterField key={spec.key} spec={spec} />
                             ))}
                         </div>
                     </div>
@@ -503,7 +512,7 @@ function RoomsPage({ rooms, types, branches, stats, pagination, filters, authori
             },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [i18n, filters, branches, types]);
+    [i18n, filterSpecs]);
     useRegisterPageRibbon('home', homeRibbon);
 
 
@@ -524,12 +533,29 @@ function RoomsPage({ rooms, types, branches, stats, pagination, filters, authori
     const kindLabel = (kind: number | null) => (kind === null ? '' : (r.kinds[kind] ?? ''));
     const offset = (pagination.page - 1) * pagination.per_page;
 
+    // The rail: the module's views from its overview cards (one source with /organization/rooms/overview), each applied
+    // as the ribbon's state tabs do (the branch / type filters stay).
+    const railCurrent = filters.practical === true ? 'practical' : filters.state === 1 ? 'active' : filters.state === 2 ? 'inactive' : 'all';
+    const railItems = roomsOverviewCards(stats).map((card) => ({
+        key: card.key,
+        label: card.label,
+        icon: card.icon,
+        count: card.count,
+        onSelect: () =>
+            visit(
+                card.key === 'practical'
+                    ? { practical: true, state: null }
+                    : { state: card.key === 'active' ? 1 : card.key === 'inactive' ? 2 : null, practical: null },
+            ),
+    }));
+
     return (
         <>
             <Head title={r.title} />
-            <div className={sisListPageClass()} dir="rtl" lang="ar">
+            <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar">
                 {canManage ? null : <p className="sis-branches-page__notice">{r.readOnly}</p>}
                 <div className="sis-admission-page-body">
+                    <PageSystemShell railLabel={r.title} rail={railItems} current={railCurrent} filters={filterSpecs}>
                     <section aria-label={r.tableCaption} className="flex min-h-0 flex-1 flex-col">
                         {rooms.length === 0 ? (
                             <p className="text-sm">{stats.total === 0 ? r.empty : r.noResult}</p>
@@ -694,6 +720,7 @@ function RoomsPage({ rooms, types, branches, stats, pagination, filters, authori
                             </>
                         )}
                     </section>
+                    </PageSystemShell>
                 </div>
             </div>
 

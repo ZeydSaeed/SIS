@@ -3,6 +3,7 @@ import {
     CheckCircle2,
     ClipboardList,
     Clock3,
+    FilePen,
     FilePlus2,
     MessagesSquare,
     Send,
@@ -29,6 +30,7 @@ const ADMISSION_REQUEST_STEP: AdmissionWorkflowStep = { status: 0, key: 'Admissi
 
 const STAGE_ICONS: Record<number, LucideIcon> = {
     0: FilePlus2,
+    1: FilePen,
     2: Send,
     3: ClipboardList,
     4: MessagesSquare,
@@ -91,18 +93,34 @@ function countForStatus(status: number, progress: WorkflowProgressData): number 
     return count < 0 ? 0 : Math.round(count);
 }
 
+/** One stage as the bar shows it (label, icon, count) — the admission rail reads the same. */
+export function admissionStageVisual(status: number, progress: WorkflowProgressData | undefined): StageVisual {
+    const data = progress ?? { overall_percent: 0, stages: [] };
+
+    return {
+        status,
+        label: labelForStatus(status),
+        icon: STAGE_ICONS[status] ?? ClipboardList,
+        percent: percentForStatus(status, data),
+        count: countForStatus(status, data),
+        tone: STAGE_TONE[status] ?? 'light',
+    };
+}
+
+/** The stages the bar shows, in its order («طلب قبول» first). */
+export function admissionDisplaySteps(steps: AdmissionWorkflowStep[]): AdmissionWorkflowStep[] {
+    const ribbonSteps = steps.filter(
+        (step) => step.status !== 1 && step.status !== 7 && step.status !== 8 && step.status !== 9,
+    );
+
+    return ribbonSteps[0]?.status === ADMISSION_REQUEST_STEP.status ? ribbonSteps : [ADMISSION_REQUEST_STEP, ...ribbonSteps];
+}
+
 function buildStages(
     steps: AdmissionWorkflowStep[],
     progress: WorkflowProgressData,
 ): StageVisual[] {
-    return steps.map((step) => ({
-        status: step.status,
-        label: labelForStatus(step.status),
-        icon: STAGE_ICONS[step.status] ?? ClipboardList,
-        percent: percentForStatus(step.status, progress),
-        count: countForStatus(step.status, progress),
-        tone: STAGE_TONE[step.status] ?? 'light',
-    }));
+    return steps.map((step) => admissionStageVisual(step.status, progress));
 }
 
 type Props = {
@@ -120,13 +138,7 @@ export function AdmissionWorkflowProgress({
     onStageSelect,
 }: Props) {
     const i18n = t();
-    const ribbonSteps = steps.filter(
-        (step) => step.status !== 1 && step.status !== 7 && step.status !== 8 && step.status !== 9,
-    );
-    const displaySteps =
-        ribbonSteps[0]?.status === ADMISSION_REQUEST_STEP.status
-            ? ribbonSteps
-            : [ADMISSION_REQUEST_STEP, ...ribbonSteps];
+    const displaySteps = admissionDisplaySteps(steps);
     const stages = buildStages(displaySteps, progress ?? { overall_percent: 0, stages: [] });
     const overallPercent = clampPercent(progress?.overall_percent ?? 0);
 

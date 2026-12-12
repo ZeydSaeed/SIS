@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
 import {
     BadgeCheck,
     FileText,
@@ -4468,7 +4469,7 @@ function TimetablePage({
         <DialogContainerContext.Provider value={preview ? previewNode : null}>
             <Head title={tt.title} />
             <div
-                className="sis-ops-hub sis-admission-page sis-timetable-page flex h-full min-h-0 flex-col overflow-hidden pb-4"
+                className="sis-ops-hub sis-admission-page sis-timetable-page flex h-full min-h-0 flex-col overflow-hidden"
                 dir="rtl"
                 lang="ar"
             >
@@ -4504,6 +4505,22 @@ function TimetablePage({
                     </p>
                 ) : null}
 
+                {/* The «نظام الدرجات» columns (owner's request, 2026-12-12): the rail = the ribbon's «عرض حسب» views, the side
+                    column = the ribbon's own filter list (filterSpecs) as cards. */}
+                <PageSystemShell
+                    railLabel={tt.title}
+                    rail={[
+                        { key: 'section', label: tt.bySection, icon: LayoutGrid, count: sections.length, onSelect: () => setView('section') },
+                        { key: 'teacher', label: tt.byTeacher, icon: UserRound, count: teachers.length, onSelect: () => setView('teacher') },
+                        // As on the ribbon: the room view only when the school has rooms.
+                        ...((engine?.rooms.length ?? 0) === 0
+                            ? []
+                            : [{ key: 'room', label: et.byRoom, icon: DoorOpen, count: engine?.rooms.length ?? 0, onSelect: () => setView('room') }]),
+                    ]}
+                    current={view}
+                    filters={filterSpecs()}
+                    years={years}
+                >
                 <div
                     className="sis-admission-page-body sis-timetable-body"
                     data-zoomed={gridZoom !== 1 ? 'yes' : undefined}
@@ -4536,6 +4553,7 @@ function TimetablePage({
                         </>
                     )}
                 </div>
+                </PageSystemShell>
             </div>
 
             {preview ? (

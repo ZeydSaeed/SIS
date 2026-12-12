@@ -543,6 +543,12 @@ export const EnrollmentEditorRow = forwardRef<EnrollmentRowHandle, EnrollmentEdi
                         <HighlightedText text={name} query={search} />
                     </CellScroll>
                 </td>
+                {/* «الرقم التعريفي» (owner's request, 2026-12-12) — the student's code, after the name. */}
+                <td className="sis-admission-drafts-table__text sis-students-table__nowrap">
+                    <span dir="ltr">
+                        <HighlightedText text={row.student_code ?? '—'} query={search} />
+                    </span>
+                </td>
                 <td className="sis-admission-drafts-table__text">
                     {editing ? (
                         <SelectCell

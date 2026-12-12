@@ -41,6 +41,7 @@ import {
     PanelRightClose,
     PanelRightOpen,
     type LucideIcon,
+    DoorOpen,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
@@ -72,9 +73,9 @@ import {
 import { useRegisterPageTitlebarHome } from '@/components/sis/page-titlebar-home-context';
 import {
     PanelHead,
-    RailFoldToggle,
     useShellPanels,
 } from '@/components/sis/shell-panels';
+import { SystemRail, SystemShellLayout } from '@/components/sis/system-shell';
 import { t } from '@/i18n';
 
 /** The «نظام الدرجات» sections, in the rail's order — each with its own icon and colour (system tones only). */
@@ -174,44 +175,15 @@ export function SideFoldStrip({ groups = [] }: { groups?: PanelGroup[] }) {
 }
 
 function GradingRail({ current }: { current: GradingSection }) {
-    const panels = useShellPanels();
-    const collapsed = panels.isHidden('rail');
     const counts = useGradingShell()?.counts ?? {};
-    const text = t().shellPanels;
 
+    // The shared rail (system-shell.tsx); counts exact (owner's request, 2026-12-08), grouped by thousands.
     return (
-        <nav
-            className={`sis-att-board__rail sis-rail-card${collapsed ? ' sis-att-board__rail--collapsed' : ''}`}
-            aria-label={t().grading.title}
-        >
-            <RailFoldToggle />
-            <div className="sis-rail-card__list">
-                {SECTIONS.map((item) => {
-                    const label = sectionLabel(item.key);
-                    const count = counts[item.key];
-
-                    return (
-                        <button
-                            key={item.key}
-                            type="button"
-                            className="sis-rail-row"
-                            title={count === undefined ? label : `${label}: ${count}`}
-                            aria-current={item.key === current ? 'page' : undefined}
-                            onClick={() => item.key !== current && router.visit(item.href)}
-                        >
-                            <item.icon className={`sis-att-tone sis-att-tone--${item.tone} size-4 shrink-0`} aria-hidden />
-                            <span className="sis-rail-row__label">{label}</span>
-                            {count !== undefined ? (
-                                <span className="sis-rail-row__count" dir="ltr">
-                                    {/* Exact (owner's request, 2026-12-08), grouped by thousands. */}
-                                    {count.toLocaleString('en-US')}
-                                </span>
-                            ) : null}
-                        </button>
-                    );
-                })}
-            </div>
-        </nav>
+        <SystemRail
+            label={t().grading.title}
+            current={current}
+            items={SECTIONS.map((item) => ({ key: item.key, label: sectionLabel(item.key), icon: item.icon, tone: item.tone, count: counts[item.key], href: item.href }))}
+        />
     );
 }
 
@@ -254,8 +226,6 @@ export function GradingPage({
         const own = new Set(panel.map((g) => g.id));
         panel = [...homeFilters.specs.filter((spec) => !own.has(spec.key)).map((spec) => specGroup(spec, pageYears)), ...panel];
     }
-    const panels = useShellPanels();
-    const hideSide = panels.isHidden('calendar') && panels.isHidden('totals');
     useRegisterPageTitlebarHome(useMemo(() => ({ href: '/exams', ariaLabel: t().overview.back }), []));
     useSmoothWindowScroll();
     const [formatOpen, setFormatOpen] = useState(false);
@@ -279,21 +249,16 @@ export function GradingPage({
             <div className={sisListPageClass({ hiddenScroll: true, flush: true })} dir="rtl" lang="ar" data-grading-page>
                 <div className="sis-admission-page-body">
                     {shell ? (
-                        <div
-                            className={`sis-att-shell${panels.isHidden('rail') ? ' sis-att-shell--rail-collapsed' : ''}${hideSide ? ' sis-att-shell--side-collapsed' : ''}`}
+                        // The shared shell (system-shell.tsx). Folded (its switch is in «التصفية»'s bar, owner's request
+                        // 2026-12-08): a thin dark strip with the switch alone, white outline, to bring the column back.
+                        <SystemShellLayout
+                            sideLabel={t().grading.shell.side}
+                            strip={<SideFoldStrip groups={[...panel, ...columns.groups]} />}
+                            panel={<GradingSidePanel groups={[...panel, ...columns.groups]} current={current} summary={summary} />}
+                            rail={<GradingRail current={current} />}
                         >
-                            <aside className="sis-att-board__side" aria-label={t().grading.shell.side}>
-                                {/* Folded (its switch is in «التصفية»'s bar, owner's request 2026-12-08): a thin dark strip
-                                    with the switch alone, white outline, to bring the column back. */}
-                                {hideSide ? (
-                                    <SideFoldStrip groups={[...panel, ...columns.groups]} />
-                                ) : (
-                                    <GradingSidePanel groups={[...panel, ...columns.groups]} current={current} summary={summary} />
-                                )}
-                            </aside>
-                            <div className="sis-att-shell__main">{children}</div>
-                            <GradingRail current={current} />
-                        </div>
+                            {children}
+                        </SystemShellLayout>
                     ) : (
                         children
                     )}
@@ -310,7 +275,8 @@ export function GradingPage({
 // ── «الأعمدة» (owner's request, 2026-12-05) ───────────────────────────────────────────────────────────────────────
 
 const COLUMNS_KEY = 'grading-columns.hidden';
-const COLUMN_GROUP = 'columns:';
+/** The id prefix of a «الأعمدة» group (the side panel keeps them after the filters, outside «إلغاء التصفية»). */
+export const COLUMN_GROUP = 'columns:';
 
 function readHidden(): Record<string, string[]> {
     try {
@@ -928,6 +894,17 @@ const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
     section: { icon: Rows3, tone: 'sky' },
     subject: { icon: BookOpen, tone: 'forest' },
     status: { icon: CircleDot, tone: 'rose' },
+    // The base-data pages' filters (system-shell, owner's request 2026-12-12).
+    gender: { icon: UsersRound, tone: 'violet' },
+    enrolled: { icon: ClipboardCheck, tone: 'ok' },
+    'request-kind': { icon: GitBranch, tone: 'teal' },
+    // Teachers name their filters by column (branch_id, subject_id) — the same look as branch / subject.
+    branch_id: { icon: Building2, tone: 'forest' },
+    subject_id: { icon: BookOpen, tone: 'forest' },
+    specialization: { icon: Award, tone: 'gold' },
+    // The timetable's teacher / room views.
+    teacher: { icon: UserRound, tone: 'steel' },
+    room: { icon: DoorOpen, tone: 'teal' },
 };
 
 export function specGroup(spec: FilterSpec, years: YearRow[] = []): PanelGroup {

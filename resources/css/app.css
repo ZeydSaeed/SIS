@@ -7368,7 +7368,12 @@ body:has(.sis-admission-sheet-dialog--maximized) :is([data-slot='dialog-overlay'
 .sis-admission-page-body:has(.sis-admission-drafts-table) > section:has(.sis-admission-drafts-table),
 .sis-admission-page-body:has(.sis-admission-periods-table) > section:has(.sis-admission-periods-table),
 .sis-admission-page-body > .sis-admission-periods,
-.sis-admission-page-body > .sis-curriculum-table-stage {
+.sis-admission-page-body > .sis-curriculum-table-stage,
+/* The same pages inside the «نظام الدرجات» shell: its main column is where the body's children now sit. */
+.sis-admission-page-body .sis-att-shell__main > section:has(.sis-admission-drafts-table),
+.sis-admission-page-body .sis-att-shell__main > section:has(.sis-admission-periods-table),
+.sis-admission-page-body .sis-att-shell__main > .sis-admission-periods,
+.sis-admission-page-body .sis-att-shell__main > .sis-curriculum-table-stage {
     flex: 1 1 auto;
     box-sizing: border-box;
     width: 100%;
@@ -13089,6 +13094,23 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     padding: 0.9rem 1rem 1rem;
     color: var(--sis-oxford);
     font-family: var(--sis-font-stack);
+}
+
+/* «الفروع والاختصاصات» / «الصف والشعب» inside the «نظام الدرجات» shell: the page keeps its frame, the shell's middle
+   column scrolls (no bar) and spaces the header and the cards as the page did. */
+.sis-branches-page:has(> .sis-att-shell) {
+    overflow: hidden;
+    padding-bottom: 0;
+}
+
+.sis-branches-page > .sis-att-shell {
+    padding-top: 0;
+}
+
+.sis-branches-page > .sis-att-shell > .sis-att-shell__main {
+    gap: 0.9rem;
+    overflow-y: auto;
+    scrollbar-width: none;
 }
 
 .sis-branches-page__head {
@@ -23439,8 +23461,9 @@ body.sis-student-result-print .sis-student-result__table tr {
     outline: none;
 }
 
-/* The side panel reaches the foot of the page. */
-[data-grading-page] .sis-att-shell > .sis-att-board__side .sis-grading-panel {
+/* The side panel reaches the foot of the page (the base-data pages in the same shell too, owner's request 2026-12-12). */
+[data-grading-page] .sis-att-shell > .sis-att-board__side .sis-grading-panel,
+.sis-att-shell--page > .sis-att-board__side .sis-grading-panel {
     flex: 1 1 auto;
     min-height: 0;
     max-height: none;
@@ -23633,7 +23656,9 @@ body.sis-student-result-print .sis-student-result__table tr {
 /* Text stays inside its box (owner's request, 2026-12-10) on «نظام الدرجات», «إدخال / نشر النتائج», «اللجنة
    الامتحانية» and «المستخدمون والصلاحيات» (every page with `data-grading-page`): the side panel's card titles and the
    filter chips (the panel's, the role windows') wrap onto a second line instead of being cut or running past the edge. */
-[data-grading-page] .sis-grading-panel__title {
+[data-grading-page] .sis-grading-panel__title,
+/* …and in every side column of the shell (owner's request, 2026-12-12: «عناوين الخانات ظاهرة كاملة»). */
+.sis-att-board__side .sis-grading-panel__title {
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -23643,9 +23668,12 @@ body.sis-student-result-print .sis-student-result__table tr {
 /* «إظهار الأعمدة» on its line, the table it shows under it in a smaller, lighter line. */
 .sis-grading-panel__title--two { display: grid; gap: 0.0625rem; }
 .sis-grading-panel__title--two > small { font-size: 0.6875rem; font-weight: 600; line-height: 1.25; opacity: 0.85; }
-[data-grading-page] .sis-grading-panel__head { align-items: flex-start; }
-[data-grading-page] .sis-grading-panel__head > svg { margin-block-start: 0.1875rem; }
+[data-grading-page] .sis-grading-panel__head,
+.sis-att-board__side .sis-grading-panel__head { align-items: flex-start; }
+[data-grading-page] .sis-grading-panel__head > svg,
+.sis-att-board__side .sis-grading-panel__head > svg { margin-block-start: 0.1875rem; }
 [data-grading-page] .sis-grading-chip__label,
+.sis-att-board__side .sis-grading-chip__label,
 .sis-users-role-groups .sis-grading-chip__label {
     white-space: normal;
     overflow: visible;

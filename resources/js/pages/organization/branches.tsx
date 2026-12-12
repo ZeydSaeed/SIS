@@ -34,6 +34,8 @@ import { SheetSection } from '@/components/sis/admission-sheet';
 import { AppearanceDialog } from '@/components/sis/appearance-fields';
 import { ConfirmDialog } from '@/components/sis/confirm-dialog';
 import { useRegisterPageRibbon, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import {
     blankToNull,
@@ -210,6 +212,8 @@ function BranchesPage({ branches, authorization }: Props) {
     // «تحرير» ribbon filter tabs + titlebar search (same mechanism as the students page).
     const [filterKey, setFilterKey] = useState<'all' | 'with' | 'without'>('all');
     const [query, setQuery] = useState('');
+    // «الحالة» (side column, owner's request 2026-12-12): '' = every branch, else one status (1 / 2 / 3).
+    const [statusFilter, setStatusFilter] = useState('');
     const nameInputRef = useRef<HTMLInputElement | null>(null);
     const withCount = branches.filter((branch) => branch.departments.length > 0).length;
     const visibleBranches = useMemo(() => {
@@ -218,12 +222,19 @@ function BranchesPage({ branches, authorization }: Props) {
         return branches.filter((branch) => {
             if (filterKey === 'with' && branch.departments.length === 0) return false;
             if (filterKey === 'without' && branch.departments.length > 0) return false;
+            if (statusFilter !== '' && String(branch.status) !== statusFilter) return false;
 
             return q === '' || branch.name.includes(q) || branch.departments.some((department) => department.name.includes(q));
         });
-    }, [branches, filterKey, query]);
+    }, [branches, filterKey, query, statusFilter]);
 
     const branchOptions = branches.map((branch) => ({ value: String(branch.id), label: branch.name }));
+    // The «تحرير» filter tabs — one list: the ribbon's tabs and the «نظام الدرجات» rail (owner's request, 2026-12-12).
+    const filterTabs = [
+        { key: 'all' as const, label: i18n.orgRibbon.all, icon: Layers, count: branches.length },
+        { key: 'with' as const, label: i18n.orgRibbon.withDepartments, icon: CheckCircle2, count: withCount },
+        { key: 'without' as const, label: i18n.orgRibbon.withoutDepartments, icon: CircleSlash, count: branches.length - withCount },
+    ];
     const branchDirty =
         selected !== null &&
         (branchName.trim() !== selected.name
@@ -419,11 +430,7 @@ function BranchesPage({ branches, authorization }: Props) {
             {
                 id: 'org-branch-filters',
                 label: r.departments,
-                commands: [
-                    { key: 'all' as const, label: r.all, icon: Layers, count: branches.length },
-                    { key: 'with' as const, label: r.withDepartments, icon: CheckCircle2, count: withCount },
-                    { key: 'without' as const, label: r.withoutDepartments, icon: CircleSlash, count: branches.length - withCount },
-                ].map((tab) => ({
+                commands: filterTabs.map((tab) => ({
                     id: `org-branch-filter-${tab.key}`,
                     label: tab.label,
                     title: `${tab.label} (${tab.count})`,
@@ -494,6 +501,30 @@ function BranchesPage({ branches, authorization }: Props) {
     }, [branchDirty, branchName, branches, branchesPercent, canManage, departmentDraft, departmentEditable, filterKey, i18n, saving, selected, selectedDepartment, selectedDepartmentId, selectedId, withCount]);
     useRegisterPageRibbon('edit', editRibbonGroups);
 
+    // The side column: the branch the page works on — picked as a row of the list is (the same handler).
+    const branchPanelSpecs: FilterSpec[] = [
+        {
+            key: 'branch',
+            type: 'single',
+            label: b.branchesTitle,
+            value: selectedId === null ? '' : String(selectedId),
+            options: branchOptions,
+            onChange: (next) => next !== '' && selectBranch(Number(next)),
+        },
+        {
+            // The statuses the school's branches actually have.
+            key: 'status',
+            type: 'single',
+            label: i18n.orgRibbon.status,
+            value: statusFilter,
+            options: [
+                { value: '', label: i18n.orgRibbon.status },
+                ...statusOptions().filter((option) => branches.some((branch) => String(branch.status) === option.value)),
+            ],
+            onChange: setStatusFilter,
+        },
+    ];
+
     const titlebarSearch = useMemo(
         () => ({
             committedQuery: query,
@@ -510,6 +541,18 @@ function BranchesPage({ branches, authorization }: Props) {
         <>
             <Head title={b.title} />
             <div className="sis-ops-hub sis-branches-page" dir="rtl" lang="ar">
+                <PageSystemShell
+                    railLabel={b.title}
+                    rail={filterTabs.map((tab) => ({
+                        key: tab.key,
+                        label: tab.label,
+                        icon: tab.icon,
+                        count: tab.count,
+                        onSelect: () => setFilterKey(tab.key),
+                    }))}
+                    current={filterKey}
+                    filters={branchPanelSpecs}
+                >
                 <header className="sis-branches-page__head">
                     <div className="sis-branches-page__heading sis-branches-page__heading--centered">
                         <h1 className="sis-branches-page__title">
@@ -736,6 +779,7 @@ function BranchesPage({ branches, authorization }: Props) {
                         )}
                     </section>
                 </div>
+                </PageSystemShell>
             </div>
 
             {/* 1) Add branch */}

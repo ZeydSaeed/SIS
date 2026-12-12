@@ -45,7 +45,9 @@ import {
 import { writeStoredListPage } from '@/lib/sis-list-page-storage';
 import { usePageError } from '@/components/sis/page-error-context';
 import { OpsYearFilter } from '@/components/sis/ops-year-filter';
-import { RibbonFilterField } from '@/components/sis/ribbon-filter';
+import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { YearRow } from '@/components/grading/grading-chrome';
 import { encodeIds, sameIds } from '@/lib/filter-values';
 import { SisListSelect } from '@/components/sis/sis-list-select';
 import {
@@ -390,6 +392,8 @@ export function EnrollmentList({
         switch (key) {
             case 'name':
                 return studentQuadName(row);
+            case 'code':
+                return row.student_code;
             case 'gender':
                 return genderLabelFor(row.student_gender, i18n);
             case 'year':
@@ -544,8 +548,9 @@ export function EnrollmentList({
     }, [authorization.canCreate, page.url]);
 
     useAutoFitTableColumns(tableRef, scrollerRef, {
-        storageKey: 'enrollments.list.v5',
-        columnSignature: canSelect ? 'select-v5' : 'readonly-v5',
+        // v6: «الرقم التعريفي» after the name (owner's request, 2026-12-12) — the saved widths start over.
+        storageKey: 'enrollments.list.v6',
+        columnSignature: canSelect ? 'select-v6' : 'readonly-v6',
         enabled: displayRows.length > 0,
         rowsKey: displayRows.map((row) => row.id).join(','),
     });
@@ -1234,6 +1239,118 @@ export function EnrollmentList({
         [visitList],
     );
 
+    /**
+     * The list filters, one source (owner's request, 2026-12-12): in the filter mode the ribbon draws these, and the
+     * side column of the «نظام الدرجات» shell shows them as cards. (While a placement is edited / handed off the ribbon
+     * fields turn into single-value assignments of their own — not filters, so not in the side column.)
+     */
+    const listFilterSpecs = useMemo(
+        (): FilterSpec[] => [
+            {
+                key: 'branch',
+                type: 'multi',
+                label: i18n.enrollments.filterByBranch,
+                allLabel: i18n.enrollments.allBranches,
+                disabled: filtersBusy,
+                values: branchValues,
+                options: filterOptions.branches.map((item) => ({ value: String(item.id), label: item.name })),
+                onChange: (values) =>
+                    visitList({
+                        branch_id: values.map(Number),
+                        department_id: [],
+                        specialization_id: null,
+                    }),
+            },
+            {
+                key: 'department',
+                type: 'multi',
+                label: i18n.enrollments.filterByDepartment,
+                allLabel: i18n.enrollments.allDepartments,
+                disabled: filtersBusy,
+                values: departmentValues,
+                options: filterDepartments.map((item) => ({ value: String(item.id), label: item.name })),
+                onChange: (values) =>
+                    visitList({
+                        department_id: values.map(Number),
+                        specialization_id: null,
+                    }),
+            },
+            {
+                key: 'class',
+                type: 'multi',
+                label: i18n.enrollments.filterByClass,
+                allLabel: i18n.enrollments.allClasses,
+                disabled: filtersBusy,
+                values: classKeys,
+                options: sisClassSelectOptions(),
+                onChange: (values) =>
+                    visitList({
+                        class_id: values
+                            .map((key) => resolveSisClassId(key, filterOptions.classes))
+                            .filter((id): id is number => id !== null),
+                        section_id: [],
+                    }),
+            },
+            {
+                key: 'section',
+                type: 'multi',
+                label: i18n.enrollments.filterBySection,
+                allLabel: i18n.enrollments.allSections,
+                disabled: filtersBusy,
+                values: sectionCodes,
+                options: sisSectionSelectOptions(),
+                onChange: (codes) => {
+                    // A shared code (A / B / C) stands for one section of every chosen class.
+                    const ids = filterOptions.sections
+                        .filter(
+                            (section) =>
+                                codes.includes(resolveSisSectionCode(section.id, filterOptions.sections))
+                                && (filters.class_id.length === 0 || filters.class_id.includes(section.class_id)),
+                        )
+                        .map((section) => section.id);
+                    if (codes.length > 0 && ids.length === 0) {
+                        showWarning(i18n.students.enrollSectionNotFound);
+
+                        return;
+                    }
+                    visitList({ section_id: ids });
+                },
+            },
+        ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [branchValues.join(','), classKeys.join(','), departmentValues.join(','), sectionCodes.join(','), filterDepartments, filterOptions, filters.class_id, filtersBusy, i18n, visitList],
+    );
+    const pageYears = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
+    /** The side column: the year and the gender (the ribbon keeps its own year and gender controls), then the list filters. */
+    const panelFilterSpecs = useMemo(
+        (): FilterSpec[] => [
+            {
+                key: 'year',
+                type: 'single',
+                label: i18n.enrollments.academicYear,
+                disabled: filtersBusy,
+                value: filters.academic_year_id === null ? '' : String(filters.academic_year_id),
+                options: pageYears.map((year) => ({ value: String(year.id), label: year.code || year.name })),
+                onChange: (next) => !filtersBusy && next !== '' && visitList({ academic_year_id: Number(next) }),
+            },
+            {
+                key: 'gender',
+                type: 'single',
+                label: i18n.enrollments.filterByGender,
+                disabled: filtersBusy,
+                value: genderValue,
+                options: [
+                    { value: '', label: i18n.enrollments.gender },
+                    { value: '1', label: i18n.students.male },
+                    { value: '2', label: i18n.students.female },
+                ],
+                onChange: (next) => !filtersBusy && visitList({ gender: next === '1' || next === '2' ? Number(next) : null }),
+            },
+            ...listFilterSpecs,
+        ],
+        [filters.academic_year_id, filtersBusy, genderValue, i18n, listFilterSpecs, pageYears, visitList],
+    );
+
     const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
         return [
             {
@@ -1354,21 +1471,7 @@ export function EnrollmentList({
                                                   }
                                               },
                                           }
-                                        : {
-                                              key: 'branch',
-                                              type: 'multi',
-                                              label: i18n.enrollments.filterByBranch,
-                                              allLabel: i18n.enrollments.allBranches,
-                                              disabled: filtersBusy,
-                                              values: branchValues,
-                                              options: filterOptions.branches.map((item) => ({ value: String(item.id), label: item.name })),
-                                              onChange: (values) =>
-                                                  visitList({
-                                                      branch_id: values.map(Number),
-                                                      department_id: [],
-                                                      specialization_id: null,
-                                                  }),
-                                          }
+                                        : listFilterSpecs[0]
                                 }
                             />
 
@@ -1400,20 +1503,7 @@ export function EnrollmentList({
                                                   }
                                               },
                                           }
-                                        : {
-                                              key: 'department',
-                                              type: 'multi',
-                                              label: i18n.enrollments.filterByDepartment,
-                                              allLabel: i18n.enrollments.allDepartments,
-                                              disabled: filtersBusy,
-                                              values: departmentValues,
-                                              options: filterDepartments.map((item) => ({ value: String(item.id), label: item.name })),
-                                              onChange: (values) =>
-                                                  visitList({
-                                                      department_id: values.map(Number),
-                                                      specialization_id: null,
-                                                  }),
-                                          }
+                                        : listFilterSpecs[1]
                                 }
                             />
 
@@ -1451,22 +1541,7 @@ export function EnrollmentList({
                                                   }
                                               },
                                           }
-                                        : {
-                                              key: 'class',
-                                              type: 'multi',
-                                              label: i18n.enrollments.filterByClass,
-                                              allLabel: i18n.enrollments.allClasses,
-                                              disabled: filtersBusy,
-                                              values: classKeys,
-                                              options: sisClassSelectOptions(),
-                                              onChange: (values) =>
-                                                  visitList({
-                                                      class_id: values
-                                                          .map((key) => resolveSisClassId(key, filterOptions.classes))
-                                                          .filter((id): id is number => id !== null),
-                                                      section_id: [],
-                                                  }),
-                                          }
+                                        : listFilterSpecs[2]
                                 }
                             />
 
@@ -1516,31 +1591,7 @@ export function EnrollmentList({
                                                   applyPlacementPatch({ section_id: sectionId });
                                               },
                                           }
-                                        : {
-                                              key: 'section',
-                                              type: 'multi',
-                                              label: i18n.enrollments.filterBySection,
-                                              allLabel: i18n.enrollments.allSections,
-                                              disabled: filtersBusy,
-                                              values: sectionCodes,
-                                              options: sisSectionSelectOptions(),
-                                              onChange: (codes) => {
-                                                  // A shared code (A / B / C) stands for one section of every chosen class.
-                                                  const ids = filterOptions.sections
-                                                      .filter(
-                                                          (section) =>
-                                                              codes.includes(resolveSisSectionCode(section.id, filterOptions.sections))
-                                                              && (filters.class_id.length === 0 || filters.class_id.includes(section.class_id)),
-                                                      )
-                                                      .map((section) => section.id);
-                                                  if (codes.length > 0 && ids.length === 0) {
-                                                      showWarning(i18n.students.enrollSectionNotFound);
-
-                                                      return;
-                                                  }
-                                                  visitList({ section_id: ids });
-                                              },
-                                          }
+                                        : listFilterSpecs[3]
                                 }
                             />
                         </div>
@@ -1561,6 +1612,7 @@ export function EnrollmentList({
         ];
     }, [
         applyPlacementPatch,
+        listFilterSpecs,
         branchValue,
         classValue,
         clearStructureFilters,
@@ -1792,13 +1844,30 @@ export function EnrollmentList({
 
     const emptyMessage = filters.q ? i18n.enrollments.emptySearch : i18n.enrollments.emptyDesc;
 
+    // The rail: the module's views from its overview cards (one source with /enrollments/overview), opened through the
+    // ribbon's own status handler so the year and the other filters stay.
+    const railItems = enrollmentsOverviewCards(enrollments, i18n).map((card) => ({
+        key: card.key,
+        label: card.label,
+        icon: card.icon,
+        count: card.count,
+        onSelect: () => onStatusTabClick(card.key === 'all' ? null : Number(card.key), false),
+    }));
+
     return (
         <div
-            className={sisListPageClass()}
+            className={sisListPageClass({ hiddenScroll: true, flush: true })}
             dir="rtl"
             lang="ar"
         >
             <div className="sis-admission-page-body">
+                <PageSystemShell
+                    railLabel={i18n.enrollments.title}
+                    rail={railItems}
+                    current={filters.status === null || filters.status === undefined ? 'all' : String(filters.status)}
+                    filters={panelFilterSpecs}
+                    years={pageYears}
+                >
                 <section aria-label={i18n.enrollments.tableCaption} className="flex min-h-0 flex-1 flex-col">
                     {rows.length === 0 ? (
                         <p className="text-sm">{emptyMessage}</p>
@@ -1829,6 +1898,7 @@ export function EnrollmentList({
                                                         {i18n.enrollments.quadName}
                                                     </SortButton>
                                                 </th>
+                                                <th aria-sort={ariaSort(sort, 'code')}><SortButton sort={sort} column="code">{i18n.enrollments.studentIdNumber}</SortButton></th>
                                                 <th aria-sort={ariaSort(sort, 'class')}><SortButton sort={sort} column="class">{i18n.enrollments.className}</SortButton></th>
                                                 <th aria-sort={ariaSort(sort, 'section')}><SortButton sort={sort} column="section">{i18n.enrollments.sectionName}</SortButton></th>
                                                 <th aria-sort={ariaSort(sort, 'branch')}><SortButton sort={sort} column="branch">{i18n.enrollments.branchName}</SortButton></th>
@@ -1938,6 +2008,7 @@ export function EnrollmentList({
                         </>
                     )}
                 </section>
+                </PageSystemShell>
             </div>
 
             {viewingEnrollments !== null && viewingEnrollments.length > 0 ? (

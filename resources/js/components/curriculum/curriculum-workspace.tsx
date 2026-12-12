@@ -58,7 +58,8 @@ import {
 } from '@/components/sis/page-ribbon-context';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import { SisListSelect } from '@/components/sis/sis-list-select';
-import { RibbonFilterField } from '@/components/sis/ribbon-filter';
+import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
 import { encodeIds, joinSelection, sameIds, splitSelection } from '@/lib/filter-values';
 import { Button } from '@/components/ui/button';
 import {
@@ -1061,6 +1062,80 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    const changeYear = (next: string): void => {
+        setSelectedYear(next);
+        const yearId = next !== '' ? Number(next) : currentYearId;
+        if (yearId === null || yearId === undefined) {
+            return;
+        }
+        visitIndex({
+            academic_year_id: yearId,
+            all_curricula: false,
+        });
+    };
+
+    /**
+     * The catalog filters, one source (owner's request, 2026-12-12): the home ribbon draws them and the side column of
+     * the «نظام الدرجات» shell shows them as cards — the same specs, the same handlers.
+     */
+    const catalogFilterSpecs = useMemo(
+        (): FilterSpec[] => [
+            {
+                key: 'class',
+                type: 'multi',
+                label: c.gradeLevel,
+                allLabel: c.gradeLevel,
+                values: classSel,
+                options: classSelectOptions,
+                onChange: (values) => {
+                    setSelectedClass(joinSelection(values));
+                    visitIndex({
+                        class_id: values
+                            .map((key) => resolveSisClassId(key, filterOptions.classes))
+                            .filter((id): id is number => id !== null),
+                        grade_level_id: [],
+                        all_curricula: false,
+                    });
+                },
+            },
+            {
+                key: 'branch',
+                type: 'multi',
+                label: c.branch,
+                allLabel: c.branch,
+                values: branchSel,
+                options: catalogBranchOptions.map((name) => ({ value: name, label: name })),
+                onChange: (values) => {
+                    setSelectedBranch(joinSelection(values));
+                    setSelectedSpec('');
+                    visitIndex({
+                        branch: joinSelection(values),
+                        specialization: '',
+                        all_curricula: false,
+                    });
+                },
+            },
+            {
+                key: 'specialization',
+                type: 'multi',
+                label: c.specialization,
+                allLabel: c.specialization,
+                values: specSel,
+                options: catalogSpecOptions.map((item) => ({ value: item.name, label: item.name })),
+                onChange: (values) => {
+                    setSelectedSpec(joinSelection(values));
+                    visitIndex({
+                        specialization: joinSelection(values),
+                        all_curricula: false,
+                    });
+                },
+            },
+        ],
+        // visitIndex / setters close over latest values when commands fire
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [c, catalogBranchOptions, catalogSpecOptions, classSelectOptions, filterOptions.classes, selectedBranch, selectedClass, selectedSpec],
+    );
+
     const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
         return [
             {
@@ -1087,82 +1162,16 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
                                                 ),
                                             })),
                                         ]}
-                                        onChange={(next) => {
-                                            setSelectedYear(next);
-                                            const yearId =
-                                                next !== ''
-                                                    ? Number(next)
-                                                    : currentYearId;
-                                            if (yearId === null || yearId === undefined) {
-                                                return;
-                                            }
-                                            visitIndex({
-                                                academic_year_id: yearId,
-                                                all_curricula: false,
-                                            });
-                                        }}
+                                        onChange={changeYear}
                                         triggerClassName="sis-ops-hub__link px-2 py-1 min-h-0 min-w-0 sis-admission-year-control"
                                         dir="rtl"
                                         ariaLabel={c.academicYear}
                                     />
                                 </span>
                             </div>
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'class',
-                                    type: 'multi',
-                                    label: c.gradeLevel,
-                                    allLabel: c.gradeLevel,
-                                    values: classSel,
-                                    options: classSelectOptions,
-                                    onChange: (values) => {
-                                        setSelectedClass(joinSelection(values));
-                                        visitIndex({
-                                            class_id: values
-                                                .map((key) => resolveSisClassId(key, filterOptions.classes))
-                                                .filter((id): id is number => id !== null),
-                                            grade_level_id: [],
-                                            all_curricula: false,
-                                        });
-                                    },
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'branch',
-                                    type: 'multi',
-                                    label: c.branch,
-                                    allLabel: c.branch,
-                                    values: branchSel,
-                                    options: catalogBranchOptions.map((name) => ({ value: name, label: name })),
-                                    onChange: (values) => {
-                                        setSelectedBranch(joinSelection(values));
-                                        setSelectedSpec('');
-                                        visitIndex({
-                                            branch: joinSelection(values),
-                                            specialization: '',
-                                            all_curricula: false,
-                                        });
-                                    },
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'specialization',
-                                    type: 'multi',
-                                    label: c.specialization,
-                                    allLabel: c.specialization,
-                                    values: specSel,
-                                    options: catalogSpecOptions.map((item) => ({ value: item.name, label: item.name })),
-                                    onChange: (values) => {
-                                        setSelectedSpec(joinSelection(values));
-                                        visitIndex({
-                                            specialization: joinSelection(values),
-                                            all_curricula: false,
-                                        });
-                                    },
-                                }}
-                            />
+                            {catalogFilterSpecs.map((spec) => (
+                                <RibbonFilterField key={spec.key} spec={spec} />
+                            ))}
                         </div>
                         <button
                             type="button"
@@ -1197,9 +1206,7 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         c,
-        catalogBranchOptions,
-        catalogSpecOptions,
-        classSelectOptions,
+        catalogFilterSpecs,
         clearPageFilters,
         currentYearId,
         filterOptions.classes,
@@ -1974,13 +1981,56 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
         );
     }
 
+    // The rail: the list's own status views (the ribbon's «الحالة» tabs and «توزيع سابق»), the same counts and the
+    // same handler as the ribbon.
+    const railCountSource = activeView === 'subjects' ? catalogSubjectRows : curriculumPlanSubjectRows;
+    const railItems = [
+        ...CURRICULUM_STATUS_TABS.map((tab) => ({
+            key: tab.id,
+            label: c[tab.labelKey],
+            icon: tab.icon,
+            count: railCountSource.filter((row) => matchesCurriculumEditFilter(row, tab.filter)).length,
+            onSelect: () => setEditFilter(tab.filter),
+        })),
+        {
+            key: 'superseded',
+            label: c.ribbonSuperseded,
+            icon: CURRICULUM_SUPERSEDED_ICON,
+            count: railCountSource.filter((row) => matchesCurriculumEditFilter(row, { kind: 'superseded' })).length,
+            onSelect: () => setEditFilter({ kind: 'superseded' }),
+        },
+    ];
+    const railCurrent =
+        editFilter.kind === 'superseded'
+            ? 'superseded'
+            : (CURRICULUM_STATUS_TABS.find((tab) => editFilterEquals(editFilter, tab.filter))?.id ?? '');
+    const panelFilterSpecs: FilterSpec[] = [
+        {
+            key: 'year',
+            type: 'single',
+            label: c.academicYear,
+            // The ribbon's blank choice means «the current year»; the card marks the year the list actually shows.
+            value: selectedYear !== '' ? selectedYear : String(filters.academic_year_id ?? currentYearId ?? ''),
+            options: yearCatalog.map((item) => ({ value: item.id.toString(), label: item.code || item.name })),
+            onChange: changeYear,
+        },
+        ...catalogFilterSpecs,
+    ];
+
     return (
         <div
-            className={sisListPageClass({ extra: 'sis-curriculum-page', enrollments: false })}
+            className={sisListPageClass({ extra: 'sis-curriculum-page', enrollments: false, hiddenScroll: true, flush: true })}
             dir="rtl"
             lang="ar"
         >
             <div className="sis-admission-page-body">
+                <PageSystemShell
+                    railLabel={activeView === 'subjects' ? c.subjectsCaption : c.plansCaption}
+                    rail={railItems}
+                    current={railCurrent}
+                    filters={panelFilterSpecs}
+                    years={yearCatalog}
+                >
                 <section
                     aria-label={
                         activeView === 'subjects' ? c.subjectsCaption : c.plansCaption
@@ -2383,6 +2433,7 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
                         </>
                     )}
                 </section>
+                </PageSystemShell>
             </div>
 
             {planCreateOpen ? (

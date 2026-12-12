@@ -2457,6 +2457,7 @@ export const ar = {
     },
     enrollments: {
         title: 'التسجيلات',
+        studentIdNumber: 'الرقم التعريفي',
         description: 'توزيعات الطلاب للسنة الدراسية المحددة.',
         enrollStudent: 'تسجيل طالب',
         handoffPendingTitle: 'طلاب بانتظار التسجيل',

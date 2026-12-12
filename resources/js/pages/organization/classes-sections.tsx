@@ -37,6 +37,8 @@ import {
 } from '@/components/sis/page-ribbon-context';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import { SisListSelect } from '@/components/sis/sis-list-select';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import { initialSearchParam } from '@/lib/initial-search';
@@ -398,6 +400,28 @@ function ClassesSectionsPage({
             viewOnly,
         });
 
+    // The «تحرير» filter tabs — one list: the ribbon's tabs and the «نظام الدرجات» rail (owner's request, 2026-12-12).
+    const filterTabs = [
+        {
+            key: 'all' as const,
+            label: c.all,
+            icon: Layers,
+            count: classes.length,
+        },
+        {
+            key: 'active' as const,
+            label: c.active,
+            icon: CheckCircle2,
+            count: activeCount,
+        },
+        {
+            key: 'inactive' as const,
+            label: c.inactive,
+            icon: CircleSlash,
+            count: classes.length - activeCount,
+        },
+    ];
+
     const changeYear = (next: string) => {
         if (next === '' || Number(next) === yearId) {
             return;
@@ -408,6 +432,27 @@ function ClassesSectionsPage({
             { preserveScroll: true },
         );
     };
+
+    // The side column: the year (the ribbon's own year field and handler), then the class the page works on — picked as
+    // a row of the list is (the same handler).
+    const classPanelSpecs: FilterSpec[] = [
+        {
+            key: 'year',
+            type: 'single',
+            label: c.academicYear,
+            value: yearId === null ? '' : String(yearId),
+            options: years.map((year) => ({ value: String(year.id), label: year.code || year.name })),
+            onChange: changeYear,
+        },
+        {
+            key: 'class',
+            type: 'single',
+            label: c.title,
+            value: selectedId === null ? '' : String(selectedId),
+            options: classes.map((item) => ({ value: String(item.id), label: item.name })),
+            onChange: (next) => next !== '' && selectClass(Number(next)),
+        },
+    ];
 
     const homeroomPercent =
         allSections.length === 0
@@ -515,26 +560,7 @@ function ClassesSectionsPage({
             {
                 id: 'classes-filters',
                 label: c.filters,
-                commands: [
-                    {
-                        key: 'all' as const,
-                        label: c.all,
-                        icon: Layers,
-                        count: classes.length,
-                    },
-                    {
-                        key: 'active' as const,
-                        label: c.active,
-                        icon: CheckCircle2,
-                        count: activeCount,
-                    },
-                    {
-                        key: 'inactive' as const,
-                        label: c.inactive,
-                        icon: CircleSlash,
-                        count: classes.length - activeCount,
-                    },
-                ].map((tab) => ({
+                commands: filterTabs.map((tab) => ({
                     id: `classes-filter-${tab.key}`,
                     label: tab.label,
                     title: `${tab.label} (${tab.count})`,
@@ -745,6 +771,19 @@ function ClassesSectionsPage({
                 dir="rtl"
                 lang="ar"
             >
+                <PageSystemShell
+                    railLabel={c.title}
+                    rail={filterTabs.map((tab) => ({
+                        key: tab.key,
+                        label: tab.label,
+                        icon: tab.icon,
+                        count: tab.count,
+                        onSelect: () => setFilterKey(tab.key),
+                    }))}
+                    current={filterKey}
+                    filters={classPanelSpecs}
+                    years={years}
+                >
                 <header className="sis-branches-page__head">
                     <div className="sis-branches-page__heading sis-branches-page__heading--centered">
                         <h1 className="sis-branches-page__title">
@@ -1095,6 +1134,7 @@ function ClassesSectionsPage({
                         )}
                     </section>
                 </div>
+                </PageSystemShell>
             </div>
 
             {/* 1) Add class */}

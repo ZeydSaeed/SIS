@@ -69,7 +69,8 @@ import {
     type PageRibbonGroup,
 } from '@/components/sis/page-ribbon-context';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
-import { RibbonFilterField } from '@/components/sis/ribbon-filter';
+import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
 import { ariaSort, SortButton, useTableSort } from '@/components/sis/table-sort';
 import {
     tableActionIds,
@@ -1424,36 +1425,72 @@ function TeachersPage({
     }, [canManage, i18n, single, yearId]);
     useRegisterPageRibbon('add', addRibbonGroups);
 
-    const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
+    /**
+     * The roster filters, one source (owner's request, 2026-12-12): the home ribbon draws them and the side column of
+     * the «نظام الدرجات» shell shows them as cards — the same specs, the same handlers.
+     */
+    const rosterFilterSpecs = useMemo((): FilterSpec[] => {
         const setFilter = (patch: Partial<RosterFilters>) => {
             clearSelection();
             setRosterFilters((current) => ({ ...current, ...patch }));
         };
-        const yearOptions = years.map((year) => ({
-            value: String(year.id),
-            label: formatAcademicYearOptionLabel(year.name, year.code),
-        }));
         const multi = (
             key: keyof RosterFilters,
             label: string,
             allLabel: string,
             options: Array<{ value: string; label: string }>,
             extra: Partial<RosterFilters> = {},
-        ) => (
-            <RibbonFilterField
-                key={key}
-                spec={{
-                    key,
-                    type: 'multi',
-                    label,
-                    allLabel,
-                    values: rosterFilters[key],
-                    options,
-                    onChange: (values) =>
-                        setFilter({ [key]: values, ...extra }),
-                }}
-            />
-        );
+        ): FilterSpec => ({
+            key,
+            type: 'multi',
+            label,
+            allLabel,
+            values: rosterFilters[key],
+            options,
+            onChange: (values) => setFilter({ [key]: values, ...extra }),
+        });
+
+        return [
+            {
+                key: 'year',
+                type: 'single',
+                label: tc.academicYear,
+                value: yearId === null ? '' : String(yearId),
+                options: years.map((year) => ({
+                    value: String(year.id),
+                    label: formatAcademicYearOptionLabel(year.name, year.code),
+                })),
+                onChange: changeYear,
+            },
+            multi(
+                'specialization',
+                tc.certificateSpecialization,
+                tc.allSpecializations,
+                specializationOptions.map((value) => ({ value, label: value })),
+            ),
+            multi(
+                'branch_id',
+                tc.branch,
+                tc.allBranches,
+                branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+                { department: [] },
+            ),
+            multi('department', tc.department, tc.allBranchDepartments, departmentOptions),
+            multi(
+                'subject_id',
+                tc.subject,
+                tc.allSubjects,
+                subjects.map((subject) => ({ value: String(subject.id), label: subject.name })),
+            ),
+        ];
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [branches, departmentOptions, i18n, rosterFilters, specializationOptions, subjects, years, yearId]);
+
+    const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
+        const setFilter = (patch: Partial<RosterFilters>) => {
+            clearSelection();
+            setRosterFilters((current) => ({ ...current, ...patch }));
+        };
 
         return [
             {
@@ -1467,51 +1504,9 @@ function TeachersPage({
                         dir="rtl"
                     >
                         <div className="sis-ribbon__filters-stack sis-ribbon__filters-stack--curriculum sis-ribbon__filters-stack--teachers">
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'year',
-                                    type: 'single',
-                                    label: tc.academicYear,
-                                    value:
-                                        yearId === null ? '' : String(yearId),
-                                    options: yearOptions,
-                                    onChange: changeYear,
-                                }}
-                            />
-                            {multi(
-                                'specialization',
-                                tc.certificateSpecialization,
-                                tc.allSpecializations,
-                                specializationOptions.map((value) => ({
-                                    value,
-                                    label: value,
-                                })),
-                            )}
-                            {multi(
-                                'branch_id',
-                                tc.branch,
-                                tc.allBranches,
-                                branches.map((branch) => ({
-                                    value: String(branch.id),
-                                    label: branch.name,
-                                })),
-                                { department: [] },
-                            )}
-                            {multi(
-                                'department',
-                                tc.department,
-                                tc.allBranchDepartments,
-                                departmentOptions,
-                            )}
-                            {multi(
-                                'subject_id',
-                                tc.subject,
-                                tc.allSubjects,
-                                subjects.map((subject) => ({
-                                    value: String(subject.id),
-                                    label: subject.name,
-                                })),
-                            )}
+                            {rosterFilterSpecs.map((spec) => (
+                                <RibbonFilterField key={spec.key} spec={spec} />
+                            ))}
                         </div>
                         <button
                             type="button"
@@ -1533,15 +1528,9 @@ function TeachersPage({
         ];
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
-        branches,
-        departmentOptions,
         i18n,
-        rosterFilters,
+        rosterFilterSpecs,
         rosterFiltered,
-        specializationOptions,
-        subjects,
-        years,
-        yearId,
     ]);
     useRegisterPageRibbon('home', homeRibbonGroups);
 
@@ -1606,7 +1595,7 @@ function TeachersPage({
         <>
             <Head title={tc.title} />
             <div
-                className={sisListPageClass({ extra: 'sis-teachers-page' })}
+                className={sisListPageClass({ extra: 'sis-teachers-page', hiddenScroll: true, flush: true })}
                 dir="rtl"
                 lang="ar"
             >
@@ -1625,6 +1614,20 @@ function TeachersPage({
                 ) : null}
 
                 <div className="sis-admission-page-body">
+                    <PageSystemShell
+                        railLabel={tc.title}
+                        rail={teachersOverviewCards(teachers).map((card) => ({
+                            key: card.key,
+                            label: card.label,
+                            icon: card.icon,
+                            count: card.count,
+                            // The views of /teachers/overview (one source), applied as the ribbon's own tabs do.
+                            onSelect: () => setFilterKey(card.key as FilterKey),
+                        }))}
+                        current={filterKey}
+                        filters={rosterFilterSpecs}
+                        years={years}
+                    >
                     <section
                         aria-label={tc.tableCaption}
                         className="flex min-h-0 flex-1 flex-col"
@@ -2186,6 +2189,7 @@ function TeachersPage({
                             </>
                         )}
                     </section>
+                    </PageSystemShell>
                 </div>
             </div>
 

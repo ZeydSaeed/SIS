@@ -40,7 +40,8 @@ import {
 import { writeStoredListPage } from '@/lib/sis-list-page-storage';
 import { usePageError } from '@/components/sis/page-error-context';
 import { OpsYearFilter } from '@/components/sis/ops-year-filter';
-import { RibbonFilterField } from '@/components/sis/ribbon-filter';
+import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
 import {
     tableActionIds,
     toggleTableRowChecked,
@@ -1398,6 +1399,84 @@ export function StudentList({
         })();
     }, [editingIds, savingRows]);
 
+    /**
+     * The page's attribute filters, one source (owner's request, 2026-12-12): the ribbon draws them and the side column
+     * of the «نظام الدرجات» shell shows them as cards — both through the same specs and the same `visitList`.
+     */
+    const attributeFilterSpecs = useMemo((): FilterSpec[] => [
+        {
+            key: 'gender',
+            type: 'single',
+            label: i18n.students.filterByGender,
+            disabled: filtersBusy,
+            value: genderValue,
+            options: [
+                { value: '', label: i18n.students.gender },
+                { value: '1', label: i18n.students.male },
+                { value: '2', label: i18n.students.female },
+            ],
+            onChange: (next) => {
+                if (filtersBusy) {
+                    return;
+                }
+                visitList({ gender: next === '1' || next === '2' ? Number(next) : null, student: undefined });
+            },
+        },
+        {
+            key: 'enrolled',
+            type: 'single',
+            label: i18n.students.filterByEnrollment,
+            disabled: filtersBusy,
+            value: enrolledValue,
+            options: [
+                { value: '', label: i18n.students.enrollmentFilter },
+                { value: '1', label: i18n.students.enrolledStudents },
+                { value: '0', label: i18n.students.notEnrolledStudents },
+            ],
+            onChange: (next) => {
+                if (filtersBusy) {
+                    return;
+                }
+                visitList({ enrolled: next === '1' || next === '0' ? Number(next) : null, student: undefined });
+            },
+        },
+        {
+            key: 'request-kind',
+            type: 'single',
+            label: i18n.students.filterByRequestKind,
+            disabled: filtersBusy,
+            value: requestKindValue,
+            options: [
+                { value: '', label: i18n.students.requestKindFilter },
+                { value: '2', label: i18n.students.requestKindVocational },
+                { value: '1', label: i18n.students.requestKindAcademicTransfer },
+            ],
+            onChange: (next) => {
+                if (filtersBusy) {
+                    return;
+                }
+                visitList({ request_kind: next === '1' || next === '2' ? Number(next) : null, student: undefined });
+            },
+        },
+    ], [enrolledValue, filtersBusy, genderValue, i18n, requestKindValue, visitList]);
+
+    /** The year as a side-column card (the ribbon keeps its own year control); the same `visitList` as the ribbon. */
+    const yearFilterSpec = useMemo((): FilterSpec => ({
+        key: 'year',
+        type: 'single',
+        label: i18n.students.academicYear,
+        disabled: filtersBusy,
+        value: filters.academic_year_id === null ? '' : String(filters.academic_year_id),
+        // «2026-2027», as the year card of «نظام الدرجات» shows it (the name repeats «السنة الدراسية»).
+        options: (academicYears ?? []).map((year) => ({ value: String(year.id), label: year.code || year.name })),
+        onChange: (next) => {
+            if (filtersBusy || next === '') {
+                return;
+            }
+            visitList({ academic_year_id: Number(next), student: undefined });
+        },
+    }), [academicYears, filters.academic_year_id, filtersBusy, i18n, visitList]);
+
     const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
         return [
             {
@@ -1446,67 +1525,11 @@ export function StudentList({
                                     controlClassName="sis-admission-year-control"
                                 />
                             </div>
-                            {/* Binary attribute filters: the same shared ribbon field as every other page (single choice — two values). */}
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'gender',
-                                    type: 'single',
-                                    label: i18n.students.filterByGender,
-                                    disabled: filtersBusy,
-                                    value: genderValue,
-                                    options: [
-                                        { value: '', label: i18n.students.gender },
-                                        { value: '1', label: i18n.students.male },
-                                        { value: '2', label: i18n.students.female },
-                                    ],
-                                    onChange: (next) => {
-                                        if (filtersBusy) {
-                                            return;
-                                        }
-                                        visitList({ gender: next === '1' || next === '2' ? Number(next) : null, student: undefined });
-                                    },
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'enrolled',
-                                    type: 'single',
-                                    label: i18n.students.filterByEnrollment,
-                                    disabled: filtersBusy,
-                                    value: enrolledValue,
-                                    options: [
-                                        { value: '', label: i18n.students.enrollmentFilter },
-                                        { value: '1', label: i18n.students.enrolledStudents },
-                                        { value: '0', label: i18n.students.notEnrolledStudents },
-                                    ],
-                                    onChange: (next) => {
-                                        if (filtersBusy) {
-                                            return;
-                                        }
-                                        visitList({ enrolled: next === '1' || next === '0' ? Number(next) : null, student: undefined });
-                                    },
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'request-kind',
-                                    type: 'single',
-                                    label: i18n.students.filterByRequestKind,
-                                    disabled: filtersBusy,
-                                    value: requestKindValue,
-                                    options: [
-                                        { value: '', label: i18n.students.requestKindFilter },
-                                        { value: '2', label: i18n.students.requestKindVocational },
-                                        { value: '1', label: i18n.students.requestKindAcademicTransfer },
-                                    ],
-                                    onChange: (next) => {
-                                        if (filtersBusy) {
-                                            return;
-                                        }
-                                        visitList({ request_kind: next === '1' || next === '2' ? Number(next) : null, student: undefined });
-                                    },
-                                }}
-                            />
+                            {/* Binary attribute filters: the same shared ribbon field as every other page (single choice — two values);
+                                defined once in `attributeFilterSpecs`, which the side column («التصفية») reads too. */}
+                            {attributeFilterSpecs.map((spec) => (
+                                <RibbonFilterField key={spec.key} spec={spec} />
+                            ))}
                         </div>
                         <button
                             type="button"
@@ -1524,16 +1547,14 @@ export function StudentList({
             },
         ];
     }, [
+        attributeFilterSpecs,
         clearStructureFilters,
-        enrolledValue,
         filters.academic_year_id,
         filters.enrolled,
         filters.gender,
         filters.request_kind,
         filters.status,
         filtersBusy,
-        genderValue,
-        requestKindValue,
         i18n,
         visitList,
     ]);
@@ -1774,15 +1795,31 @@ export function StudentList({
     }, [deleteTarget, i18n.errors.deleteFailed, selectedId, showInertiaErrors]);
 
     const emptyMessage = filters.q ? i18n.students.emptySearch : i18n.students.emptyDesc;
+    // The rail: the module's views from its overview cards (one source with /students/overview), opened through the
+    // ribbon's own status handler so the year and the other filters stay.
+    const railItems = studentsOverviewCards(students, i18n).map((card) => ({
+        key: card.key,
+        label: card.label,
+        icon: card.icon,
+        count: card.count,
+        onSelect: () => onStatusTabClick(card.key === 'all' ? null : Number(card.key), false),
+    }));
 
     return (
         <div
-            className={sisListPageClass()}
+            className={sisListPageClass({ hiddenScroll: true, flush: true })}
             dir="rtl"
             lang="ar"
         >
 
             <div className="sis-admission-page-body">
+                <PageSystemShell
+                    railLabel={i18n.students.title}
+                    rail={railItems}
+                    current={filters.status === null || filters.status === undefined ? 'all' : String(filters.status)}
+                    filters={[yearFilterSpec, ...attributeFilterSpecs]}
+                    years={academicYears ?? []}
+                >
                 <section aria-label={i18n.students.tableCaption} className="flex min-h-0 flex-1 flex-col">
                     {rows.length === 0 ? (
                         <p className="text-sm">{emptyMessage}</p>
@@ -1915,6 +1952,7 @@ export function StudentList({
                         </>
                     )}
                 </section>
+                </PageSystemShell>
             </div>
 
             {!authorization.canViewPii ? (

@@ -1,18 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense, type MutableRefObject, type ReactNode } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
+import { CalendarRange } from 'lucide-react';
 import AppLayout from '@/layouts/app-layout';
 import { AdmissionPeriodFilter } from '@/components/admission/admission-period-filter';
 import {
     ADMISSION_PERIOD_FILTER_ALL,
     ADMISSION_STAGE_PATHS,
     ADMISSION_STATUS_ACCEPTED,
+    ADMISSION_STATUS_DRAFT,
     ADMISSION_STATUS_REQUEST,
     admissionWorkspaceQuery,
     type AdmissionPageAuthorization,
     type AdmissionWorkspace,
 } from '@/components/admission/admission-workspace';
 import { AdmissionSearchProvider } from '@/components/admission/admission-search-context';
-import { AdmissionWorkflowProgress } from '@/components/admission/admission-workflow-progress';
+import {
+    admissionDisplaySteps,
+    admissionStageVisual,
+    AdmissionWorkflowProgress,
+} from '@/components/admission/admission-workflow-progress';
+import type { YearRow } from '@/components/grading/grading-chrome';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import {
     useRegisterPageRibbon,
     type PageRibbonGroup,
@@ -371,6 +380,75 @@ function AdmissionPageShellInner({
         ? ADMISSION_STATUS_REQUEST
         : activeStatus;
 
+    // The «نظام الدرجات» columns (owner's request, 2026-12-12). The rail: the module's own views — the periods home,
+    // the drafts and the workflow bar's stages (the same labels, icons and counts, opened by the bar's own handler).
+    // «طلب قبول» is an action (a dialog), not a view, so it stays on the bar only.
+    const liveQuery = (): string =>
+        admissionWorkspaceQuery(academicYearId, periodQueryId, null, searchDraftRef.current, null, listPerPage);
+    const railItems = [
+        {
+            key: 'periods',
+            label: i18n.admission.periodsTitle,
+            icon: CalendarRange,
+            count: workspace.periods.length,
+            onSelect: () => {
+                if (activeStatus !== null) {
+                    router.visit(`/admission${liveQuery()}`);
+                }
+            },
+        },
+        ...[ADMISSION_STATUS_DRAFT, ...admissionDisplaySteps(workspace.workflow_steps).map((step) => step.status)]
+            .filter((status) => status !== ADMISSION_STATUS_REQUEST)
+            .map((status) => {
+                const stage = admissionStageVisual(status, workspace.workflow_progress);
+
+                return {
+                    key: String(status),
+                    label: stage.label,
+                    icon: stage.icon,
+                    count: stage.count,
+                    onSelect: () => {
+                        if (status !== ADMISSION_STATUS_DRAFT) {
+                            handleStageSelect(status);
+                        } else if (activeStatus !== status) {
+                            router.visit(`/admission/drafts${liveQuery()}`);
+                        }
+                    },
+                };
+            }),
+    ];
+    const { academicYears } = page.props as { academicYears?: YearRow[] };
+    const panelFilterSpecs: FilterSpec[] = [
+        {
+            key: 'year',
+            type: 'single',
+            label: i18n.enrollments.academicYear,
+            value: academicYearId === null ? '' : String(academicYearId),
+            options: (academicYears ?? []).map((year) => ({ value: String(year.id), label: year.code || year.name })),
+            onChange: (next) => {
+                if (next === '' || Number(next) === academicYearId) {
+                    return;
+                }
+                // As the ribbon's year field: the same list, the period and search kept, back to page 1.
+                router.visit(
+                    `${yearFilterAction}${admissionWorkspaceQuery(Number(next), periodQueryId, 1, searchDraftRef.current, null, listPerPage)}`,
+                    { preserveState: true, preserveScroll: true },
+                );
+            },
+        },
+        {
+            key: 'period',
+            type: 'single',
+            label: i18n.admission.periodNameAbbr,
+            value: selectedPeriodId !== null && selectedPeriodId > 0 ? String(selectedPeriodId) : String(ADMISSION_PERIOD_FILTER_ALL),
+            options: [
+                { value: String(ADMISSION_PERIOD_FILTER_ALL), label: i18n.admission.allPeriods },
+                ...(workspace.active_periods ?? []).map((period) => ({ value: String(period.id), label: period.name })),
+            ],
+            onChange: (next) => handlePeriodSelect(Number(next)),
+        },
+    ];
+
     return (
         <>
             <Head title={title} />
@@ -386,15 +464,9 @@ function AdmissionPageShellInner({
             />
             <div className={
                     themed
-                        ? sisListPageClass({ extra: 'sis-admission-themed px-4' })
-                        : 'sis-ops-hub sis-admission-page flex h-full min-h-0 flex-col overflow-hidden px-4 pb-4'
+                        ? sisListPageClass({ extra: 'sis-admission-themed px-4', hiddenScroll: true, flush: true })
+                        : 'sis-ops-hub sis-admission-page flex h-full min-h-0 flex-col overflow-hidden px-4'
                 } dir="rtl" lang="ar">
-                <AdmissionWorkflowProgress
-                    steps={workspace.workflow_steps}
-                    progress={workspace.workflow_progress}
-                    activeStatus={ribbonActiveStatus}
-                    onStageSelect={handleStageSelect}
-                />
 
                 {requestTypeOpen ? (
                     <Suspense fallback={null}>
@@ -430,7 +502,21 @@ function AdmissionPageShellInner({
 
                 <SchoolEditRibbon canManageSchools={authorization.can_manage_schools === true} />
                 <div className="sis-admission-page-body">
-                    <AdmissionSearchProvider value={filtersQ}>{children}</AdmissionSearchProvider>
+                    <PageSystemShell
+                        railLabel={i18n.admission.title}
+                        rail={railItems}
+                        current={activeStatus === null ? 'periods' : String(activeStatus)}
+                        filters={panelFilterSpecs}
+                        years={academicYears ?? []}
+                    >
+                        <AdmissionWorkflowProgress
+                            steps={workspace.workflow_steps}
+                            progress={workspace.workflow_progress}
+                            activeStatus={ribbonActiveStatus}
+                            onStageSelect={handleStageSelect}
+                        />
+                        <AdmissionSearchProvider value={filtersQ}>{children}</AdmissionSearchProvider>
+                    </PageSystemShell>
                 </div>
             </div>
         </>
