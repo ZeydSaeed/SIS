@@ -82,13 +82,17 @@ const pages = [
     '/organization/rooms',
     '/timetable',
     '/curriculum/curricula/8',
+    '/curriculum/curricula/all',
 ];
 // The rail's place on «نظام الدرجات» — every page's rail must sit exactly there: against the page's edge, right under
 // the toolbar, down to the foot (owner's request, 2026-12-12).
 const railRect = () =>
     page.evaluate(() => {
         const r = document.querySelector('.sis-att-board__rail')?.getBoundingClientRect();
-        return r ? { left: Math.round(r.left), top: Math.round(r.top), bottom: Math.round(r.bottom), foot: innerHeight } : null;
+        if (!r) return null;
+        // Painted, not only placed: the point 4px from the page's edge belongs to the rail (nothing clips it).
+        const edge = document.elementFromPoint(4, r.top + (r.bottom - r.top) / 2)?.closest('.sis-att-board__rail') !== null;
+        return { left: Math.round(r.left), top: Math.round(r.top), bottom: Math.round(r.bottom), foot: innerHeight, edge };
     });
 await page.goto(base + '/exams/gradebook', { timeout: 90_000 });
 await settle();
@@ -108,7 +112,7 @@ for (const path of pages) {
     const rail = await railRect();
     check(
         `${path}: rail placed as on «نظام الدرجات» (edge, under the toolbar, to the foot)`,
-        rail !== null && reference !== null && rail.left === reference.left && rail.top === reference.top && rail.bottom === rail.foot,
+        rail !== null && reference !== null && rail.left === reference.left && rail.top === reference.top && rail.bottom === rail.foot && rail.edge === reference.edge && rail.edge,
         JSON.stringify(rail),
     );
     if (path === '/timetable') {
