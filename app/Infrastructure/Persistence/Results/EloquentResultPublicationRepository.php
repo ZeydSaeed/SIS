@@ -131,6 +131,9 @@ final class EloquentResultPublicationRepository implements ResultPublicationRepo
 
     private function drifted(int $publicationId, string $kind): int
     {
+        if ($kind === 'grading') {
+            return $this->gradingDrifted($publicationId);
+        }
         [$table, $current, $version] = $this->officialColumns($kind);
         $scope = $kind === 'term' ? 'AND r.term_id = p.term_id AND r.subject_id = p.subject_id' : '';
         $results = SchemaHelper::qualified('results', $table);
@@ -148,6 +151,30 @@ final class EloquentResultPublicationRepository implements ResultPublicationRepo
                     AND {$current}
                     AND {$version} = (e->>'version')::int
                     {$scope}
+              )
+        ", [$publicationId])->n;
+    }
+
+    /**
+     * «نظام الدرجات» publications (DEC-077) freeze grading.subject_results rows: an entry has drifted when the result
+     * it names is no longer the current one (QA-D-003 — counting them against annual_results made every entry drift).
+     */
+    private function gradingDrifted(int $publicationId): int
+    {
+        $results = SchemaHelper::qualified('grading', 'subject_results');
+        $publications = $this->table();
+
+        return (int) DB::selectOne("
+            SELECT count(*) AS n
+            FROM {$publications} p
+            CROSS JOIN LATERAL jsonb_array_elements(p.published_snapshot) AS e
+            WHERE p.id = ?
+              AND NOT EXISTS (
+                  SELECT 1 FROM {$results} r
+                  WHERE r.id = (e->>'result_id')::bigint
+                    AND r.school_id = p.school_id
+                    AND r.academic_year_id = p.academic_year_id
+                    AND r.is_current
               )
         ", [$publicationId])->n;
     }

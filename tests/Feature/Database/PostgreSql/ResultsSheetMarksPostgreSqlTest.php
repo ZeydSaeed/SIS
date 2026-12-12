@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Database\PostgreSql;
 
+use App\Application\Results\Contracts\ResultPublicationRepositoryInterface;
 use App\Database\SchemaHelper;
 use App\Database\StudentGradesPartitionManager;
 use App\Models\User;
@@ -478,6 +479,29 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         $this->assertSame($s['month'], (int) $rows[1]->assessment_item_id);
         $final = collect(json_decode((string) $rows[0]->published_snapshot, true))->keyBy('enrollment_id');
         $this->assertSame('75.00', $final[$s['students'][0]]['value']);
+    }
+
+    /**
+     * QA-D-003: the drift of a «نظام الدرجات» publication is counted against grading.subject_results (the snapshot's
+     * result ids), not against results.annual_results — which made every entry of every grading publication «drifted».
+     */
+    #[Test]
+    public function a_grading_publication_drifts_only_for_the_results_that_changed(): void
+    {
+        $s = $this->scene();
+        $publisher = $this->publisher($s['school']);
+        $this->approvedAndCalculated($s);
+        $this->publish($s, $publisher, null, 'drift-pub')->assertSessionHas('success');
+
+        $publication = DB::table(SchemaHelper::qualified('results', 'result_publications'))->where('school_id', $s['school'])->where('kind', 'grading')->first();
+        $drift = fn (): int => (int) collect(app(ResultPublicationRepositoryInterface::class)->activeWithDrift($s['school']))
+            ->firstWhere('publication_id', (int) $publication->id)['drifted'];
+        $this->assertSame(0, $drift(), 'a fresh publication has no drift');
+
+        // One published result stops being current (as a recalculation does): exactly that entry drifts.
+        $resultId = (int) json_decode((string) $publication->published_snapshot, true)[0]['result_id'];
+        DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('id', $resultId)->update(['is_current' => false]);
+        $this->assertSame(1, $drift());
     }
 
     #[Test]
