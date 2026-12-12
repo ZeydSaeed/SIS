@@ -465,13 +465,14 @@ final class GradingQueries
      */
     public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit = self::FINAL_RESULTS_LIMIT): array
     {
-        $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, $limit);
-        $verdicts = array_map('intval', (array) ($filters['verdict'] ?? []));
         // The periods chosen in «الفترة» (owner's request, 2026-12-08): each subject shows its mark in each of them.
         $periodKeys = array_values(array_filter(
             $this->periodViews($schoolId, $academicYearId, array_map('intval', (array) ($filters['period_id'] ?? []))),
             static fn (string $k): bool => $k !== GetStudentResultHandler::FINAL,
         ));
+        // Without chosen periods only the coursework node is read (QA-D-005: a whole school's traces exhausted memory).
+        $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, $limit, $periodKeys !== []);
+        $verdicts = array_map('intval', (array) ($filters['verdict'] ?? []));
         $rows = [];
         foreach ($out['students'] as $student) {
             $failed = [];

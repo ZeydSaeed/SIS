@@ -66,10 +66,14 @@ interface GradingReadPort
      * «النتائج النهائية ومعالجتها» (DEC-078): the current subject results of the students at the filters, grouped by
      * student (at most `$limit` students, ordered by class, section and name), with who approved each section's sheets.
      *
+     * Each subject carries `nodes` from its calculation trace: all of them when `$allNodes` (the chosen periods need
+     * the whole tree), otherwise only the yearly coursework node — the exemption label's input (QA-D-005: the whole
+     * trace of a school's 12,000 results did not fit a 256 MB PHP process).
+     *
      * @param  array<string, mixed>  $filters
      * @return array{students: list<array<string, mixed>>, more: bool, approvers: array<int, array<int, list<string>>>}
      */
-    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit): array;
+    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit, bool $allNodes = true): array;
 
     /** @return array<string, mixed>|null */
     public function result(int $schoolId, int $resultId): ?array;
@@ -97,7 +101,7 @@ interface GradingReadPort
     /** @return list<array<string, mixed>> */
     /**
      * @param  array{branch_id?: ?int, department_id?: ?int, class_id?: ?int, section_id?: ?int, subject_id?: ?int, part?: ?string, role?: ?int, status?: ?int}  $filters
-     *   strict: a place matches only an assignment that names it; `part` = 'whole' or a part code
+     *                                                                                                                                                                     strict: a place matches only an assignment that names it; `part` = 'whole' or a part code
      */
     public function assignments(int $schoolId, int $academicYearId, ?int $teacherUserId, array $filters = []): array;
 

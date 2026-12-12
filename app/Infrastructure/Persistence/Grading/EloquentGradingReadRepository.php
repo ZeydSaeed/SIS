@@ -6,6 +6,7 @@ use App\Application\Grading\Contracts\GradingReadPort;
 use App\Application\Grading\Support\GradingReportBuilder;
 use App\Database\SchemaHelper;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
+use App\Domain\Grading\Services\ExamExemption;
 use App\Domain\Grading\ValueObjects\DecisionStatus;
 use App\Domain\Teachers\ValueObjects\TeachingAssignmentStatus;
 use Illuminate\Database\Query\Builder;
@@ -385,7 +386,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             ->all();
     }
 
-    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit): array
+    public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit, bool $allNodes = true): array
     {
         // The students first (one page of them), then all their current results — no row cap cutting a student short.
         $ids = $this->resultQuery($schoolId)
@@ -406,15 +407,21 @@ final class EloquentGradingReadRepository implements GradingReadPort
         }
 
         $students = [];
+        // The calculation's nodes: the whole tree when periods are shown; otherwise only the coursework node, picked in
+        // SQL so the rest of each trace never reaches PHP (QA-D-005 — the same title match as ExamExemption).
+        $nodes = $allNodes
+            ? DB::raw("r.trace->'nodes' AS trace_nodes")
+            : DB::raw("(SELECT coalesce(jsonb_agg(jsonb_build_object('title', n->'title', 'score', n->'score', 'max', n->'max')), '[]'::jsonb)
+                FROM jsonb_array_elements(r.trace->'nodes') AS n WHERE btrim(n->>'title') = "
+                .DB::getPdo()->quote(ExamExemption::COURSEWORK_TITLE).') AS trace_nodes');
         $this->resultQuery($schoolId)
             ->where('r.academic_year_id', $academicYearId)->whereIn('r.enrollment_id', $ids)
             ->tap(static fn ($q) => self::match($q, 'r.subject_id', $filters['subject_id'] ?? null))
             ->orderBy('su.name')
-            // With the calculation's nodes (the periods' marks, the coursework) — the list is one chosen place.
-            ->get([...self::RESULT_COLUMNS, 'r.trace'])
+            ->get([...self::RESULT_COLUMNS, $nodes])
             ->each(static function (object $r) use (&$students): void {
-                $trace = json_decode((string) $r->trace, true);
-                $row = self::resultRow($r) + ['nodes' => is_array($trace) ? ($trace['nodes'] ?? []) : []];
+                $decoded = json_decode((string) $r->trace_nodes, true);
+                $row = self::resultRow($r) + ['nodes' => is_array($decoded) ? $decoded : []];
                 $id = $row['enrollment_id'];
                 $students[$id] ??= ['enrollment_id' => $id, 'student_name' => $row['student_name'], 'student_code' => $row['student_code'],
                     'class_name' => $row['class_name'], 'section_name' => $row['section_name'], 'section_id' => $row['section_id'], 'subjects' => []];
