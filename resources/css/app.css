@@ -13103,10 +13103,6 @@ button.sis-admission-drafts-table__transition:focus-visible:not(:disabled) {
     padding-bottom: 0;
 }
 
-.sis-branches-page > .sis-att-shell {
-    padding-top: 0;
-}
-
 .sis-branches-page > .sis-att-shell > .sis-att-shell__main {
     gap: 0.9rem;
     overflow-y: auto;
@@ -23459,6 +23455,22 @@ body.sis-student-result-print .sis-student-result__table tr {
 .sis-bar-toggle:focus-visible {
     background: color-mix(in srgb, #ffffff 16%, transparent);
     outline: none;
+}
+
+/* The rail and the side column touch the toolbar and the page's foot on every base-data page, as on «نظام الدرجات»
+   (owner's request, 2026-12-12): no page padding above the shell, and the same 1rem gutter on both sides that the rail's
+   and the shell's negative margins expect (the timetable and «المواد» had none / a lopsided one). */
+.sis-ops-hub:has(.sis-att-shell--page) {
+    padding-top: 0 !important;
+}
+
+.sis-timetable-page > .sis-att-shell--page {
+    padding-inline: 1rem;
+}
+
+.sis-curriculum-page .sis-admission-page-body:has(> .sis-att-shell--page),
+.sis-curriculum-detail .sis-admission-page-body:has(> .sis-att-shell--page) {
+    padding-inline: 1rem;
 }
 
 /* The side panel reaches the foot of the page (the base-data pages in the same shell too, owner's request 2026-12-12). */

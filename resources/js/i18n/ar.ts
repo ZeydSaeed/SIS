@@ -4901,6 +4901,15 @@ export const ar = {
         assignErrors: 'تعذّر التعيين',
     },
     timetable: {
+        /** «إظهار وإخفاء» in the side column (owner's request, 2026-12-12). */
+        panel: {
+            cellFields: 'إظهار في الخلية',
+            tableParts: 'إظهار في الجدول',
+            breaks: 'الاستراحات',
+            periodTimes: 'أوقات الحصص',
+            teacherTitle: 'اللقب العلمي',
+            sheetCell: 'محتوى الخلية',
+        },
         format: {
             title: 'تنسيق الجدول ومعاينته',
             open: 'تنسيق الجدول',

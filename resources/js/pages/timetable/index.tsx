@@ -1,5 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import { PageSystemShell } from '@/components/sis/page-system-shell';
+import { COLUMN_GROUP, type PanelGroup } from '@/components/grading/grading-chrome';
 import {
     BadgeCheck,
     FileText,
@@ -4460,6 +4461,88 @@ function TimetablePage({
         day: 'numeric',
     });
     /** Prints the sheet shown in the preview. */
+    // «إظهار وإخفاء» (owner's request, 2026-12-12): the timetable's display, from the side column — what the ribbon's
+    // «إظهار» buttons and «تنسيق الجدول» change (setDisplayOverride), so the three stay one. Not filters: they keep out
+    // of «إلغاء التصفية» (the «columns:» id prefix).
+    const cellFields = Object.keys(settings.fields) as Array<keyof DisplaySettings['fields']>;
+    const shownFields = cellFields.filter((field) => settings.fields[field]);
+    const setFields = (fields: DisplaySettings['fields']) => setDisplayOverride({ ...settings, fields });
+    const displayGroups: PanelGroup[] = [
+        {
+            id: `${COLUMN_GROUP}tt-cell`,
+            title: tt.panel.cellFields,
+            icon: Eye,
+            tone: 'steel',
+            count: cellFields.length - shownFields.length,
+            onSelectAll:
+                shownFields.length === cellFields.length
+                    ? undefined
+                    : () => setFields(Object.fromEntries(cellFields.map((f) => [f, true])) as DisplaySettings['fields']),
+            items: cellFields.map((field) => ({
+                key: `tt-cell-${field}`,
+                label: tt.format.fieldNames[field] ?? field,
+                active: settings.fields[field],
+                // One field always stays in the cell.
+                onSelect: () =>
+                    (!settings.fields[field] || shownFields.length > 1) &&
+                    setFields({ ...settings.fields, [field]: !settings.fields[field] }),
+            })),
+        },
+        {
+            id: `${COLUMN_GROUP}tt-table`,
+            title: tt.panel.tableParts,
+            icon: Clock,
+            tone: 'steel',
+            items: [
+                {
+                    key: 'tt-breaks',
+                    label: tt.panel.breaks,
+                    active: settings.show_breaks,
+                    onSelect: () => setDisplayOverride({ ...settings, show_breaks: !settings.show_breaks }),
+                },
+                {
+                    key: 'tt-time',
+                    label: tt.panel.periodTimes,
+                    active: settings.period_header.show_time,
+                    onSelect: () =>
+                        setDisplayOverride({
+                            ...settings,
+                            period_header: { ...settings.period_header, show_time: !settings.period_header.show_time },
+                        }),
+                },
+                {
+                    key: 'tt-title',
+                    label: tt.panel.teacherTitle,
+                    active: settings.teacher_title,
+                    onSelect: () => setDisplayOverride({ ...settings, teacher_title: !settings.teacher_title }),
+                },
+            ],
+        },
+        // The stage sheet's cell (the ribbon's three buttons): one choice, on the sections view.
+        ...(view === 'section'
+            ? [
+                  {
+                      id: `${COLUMN_GROUP}tt-sheet`,
+                      title: tt.panel.sheetCell,
+                      icon: LayoutGrid,
+                      tone: 'steel',
+                      single: true,
+                      items: [
+                          { key: 'lesson', label: tt.master.lessonOnly, active: !stageTeachers && !stageMerged, teachers: false, merged: false },
+                          { key: 'teacher', label: tt.master.lessonTeacher, active: stageTeachers, teachers: true, merged: false },
+                          { key: 'subject', label: tt.master.subjectTeacher, active: !stageTeachers && stageMerged, teachers: false, merged: true },
+                      ].map(({ teachers: withTeachers, merged, ...item }) => ({
+                          ...item,
+                          onSelect: () => {
+                              setStageTeachers(withTeachers);
+                              setStageMerged(merged);
+                          },
+                      })),
+                  } satisfies PanelGroup,
+              ]
+            : []),
+    ];
+
     const printNow = () => {
         setPrintPanel(false);
         window.print();
@@ -4473,6 +4556,23 @@ function TimetablePage({
                 dir="rtl"
                 lang="ar"
             >
+                {/* The «نظام الدرجات» columns (owner's request, 2026-12-12): the rail = the ribbon's «عرض حسب» views, the side
+                    column = the ribbon's own filter list (filterSpecs) as cards. */}
+                <PageSystemShell
+                    railLabel={tt.title}
+                    rail={[
+                        { key: 'section', label: tt.bySection, icon: LayoutGrid, count: sections.length, onSelect: () => setView('section') },
+                        { key: 'teacher', label: tt.byTeacher, icon: UserRound, count: teachers.length, onSelect: () => setView('teacher') },
+                        // As on the ribbon: the room view only when the school has rooms.
+                        ...((engine?.rooms.length ?? 0) === 0
+                            ? []
+                            : [{ key: 'room', label: et.byRoom, icon: DoorOpen, count: engine?.rooms.length ?? 0, onSelect: () => setView('room') }]),
+                    ]}
+                    current={view}
+                    filters={filterSpecs()}
+                    groups={displayGroups}
+                    years={years}
+                >
                 {authorization.can_create ? null : (
                     <p className="sis-branches-page__notice">{tt.readOnly}</p>
                 )}
@@ -4505,22 +4605,6 @@ function TimetablePage({
                     </p>
                 ) : null}
 
-                {/* The «نظام الدرجات» columns (owner's request, 2026-12-12): the rail = the ribbon's «عرض حسب» views, the side
-                    column = the ribbon's own filter list (filterSpecs) as cards. */}
-                <PageSystemShell
-                    railLabel={tt.title}
-                    rail={[
-                        { key: 'section', label: tt.bySection, icon: LayoutGrid, count: sections.length, onSelect: () => setView('section') },
-                        { key: 'teacher', label: tt.byTeacher, icon: UserRound, count: teachers.length, onSelect: () => setView('teacher') },
-                        // As on the ribbon: the room view only when the school has rooms.
-                        ...((engine?.rooms.length ?? 0) === 0
-                            ? []
-                            : [{ key: 'room', label: et.byRoom, icon: DoorOpen, count: engine?.rooms.length ?? 0, onSelect: () => setView('room') }]),
-                    ]}
-                    current={view}
-                    filters={filterSpecs()}
-                    years={years}
-                >
                 <div
                     className="sis-admission-page-body sis-timetable-body"
                     data-zoomed={gridZoom !== 1 ? 'yes' : undefined}

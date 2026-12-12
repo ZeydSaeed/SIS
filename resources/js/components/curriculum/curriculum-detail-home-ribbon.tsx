@@ -6,7 +6,7 @@ import { ALL_CURRICULA_PATH, type CurriculumRow } from '@/components/curriculum/
 import { formatAcademicYearOptionLabel, type YearOption } from '@/components/sis/ops-year-filter';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
-import { RibbonFilterField } from '@/components/sis/ribbon-filter';
+import { RibbonFilterField, type FilterSpec } from '@/components/sis/ribbon-filter';
 import { t } from '@/i18n';
 import { sisClassLabel, sisClassSelectOptions } from '@/lib/sis-class-section-options';
 
@@ -63,12 +63,12 @@ export function curriculumForFilter(
  * «إلغاء الفلترة», «كل المناهج»), showing this curriculum's place. A filter works on this same page: it shows the
  * curriculum that has the chosen value. «كل المناهج» opens every curriculum's card.
  */
-export function useCurriculumDetailHomeRibbon(curriculum: CurriculumRow, places: CurriculumPlace[]): PageRibbonGroup[] {
+export function useCurriculumDetailFilterSpecs(curriculum: CurriculumRow, places: CurriculumPlace[]): FilterSpec[] {
     const c = t().curriculum;
     const { academicYears } = usePage().props as { academicYears?: YearOption[] };
     const { showWarning } = usePageError();
 
-    return useMemo((): PageRibbonGroup[] => {
+    return useMemo((): FilterSpec[] => {
         const shown: CurriculumPlace = places.find((place) => place.id === curriculum.id) ?? curriculum;
         const choose = (dimension: Dimension, values: string[]): void => {
             // The field shows this curriculum's value: a value ticked beside it is the one asked for.
@@ -89,61 +89,70 @@ export function useCurriculumDetailHomeRibbon(curriculum: CurriculumRow, places:
 
         return [
             {
+                key: 'year',
+                type: 'single',
+                label: c.academicYear,
+                value: String(shown.academic_year_id),
+                options: (academicYears ?? []).map((item) => ({
+                    value: String(item.id),
+                    label: formatAcademicYearOptionLabel(item.name, item.code),
+                })),
+                onChange: (year) => choose('year', year === '' ? [] : [year]),
+            },
+            {
+                key: 'class',
+                type: 'multi',
+                label: c.gradeLevel,
+                allLabel: c.gradeLevel,
+                values: shownClassKey === '' ? [] : [shownClassKey],
+                options: sisClassSelectOptions(),
+                onChange: (keys) => choose('class', keys.map((key) => sisClassLabel(key)).filter(Boolean)),
+            },
+            {
+                key: 'branch',
+                type: 'multi',
+                label: c.branch,
+                allLabel: c.branch,
+                values: branch === '' ? [] : [branch],
+                options: catalogBranches().map((name) => ({ value: name, label: name })),
+                onChange: (values) => choose('branch', values),
+            },
+            {
+                key: 'specialization',
+                type: 'multi',
+                label: c.specialization,
+                allLabel: c.specialization,
+                values: specialization === '' ? [] : [specialization],
+                options: (branch === '' ? catalogBranches() : [branch])
+                    .flatMap((name) => catalogDepartmentsForBranch(name))
+                    .filter((name, index, all) => all.indexOf(name) === index)
+                    .map((name) => ({ value: name, label: name })),
+                onChange: (values) => choose('specialization', values),
+            },
+        ];
+    }, [academicYears, c, curriculum, places, showWarning]);
+}
+
+/**
+ * «الصفحة الرئيسية» of the curriculum page: the filters above (the side column shows the same list), «إلغاء الفلترة»
+ * and «كل المناهج».
+ */
+export function useCurriculumDetailHomeRibbon(curriculum: CurriculumRow, places: CurriculumPlace[]): PageRibbonGroup[] {
+    const c = t().curriculum;
+    const specs = useCurriculumDetailFilterSpecs(curriculum, places);
+
+    return useMemo((): PageRibbonGroup[] => {
+        return [
+            {
                 id: 'curriculum-filters',
                 label: c.ribbonFilters,
                 commands: [],
                 custom: (
                     <div className="sis-ribbon__filters" aria-label={c.filtersTitle} dir="rtl">
                         <div className="sis-ribbon__filters-stack sis-ribbon__filters-stack--curriculum">
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'year',
-                                    type: 'single',
-                                    label: c.academicYear,
-                                    value: String(shown.academic_year_id),
-                                    options: (academicYears ?? []).map((item) => ({
-                                        value: String(item.id),
-                                        label: formatAcademicYearOptionLabel(item.name, item.code),
-                                    })),
-                                    onChange: (year) => choose('year', year === '' ? [] : [year]),
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'class',
-                                    type: 'multi',
-                                    label: c.gradeLevel,
-                                    allLabel: c.gradeLevel,
-                                    values: shownClassKey === '' ? [] : [shownClassKey],
-                                    options: sisClassSelectOptions(),
-                                    onChange: (keys) => choose('class', keys.map((key) => sisClassLabel(key)).filter(Boolean)),
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'branch',
-                                    type: 'multi',
-                                    label: c.branch,
-                                    allLabel: c.branch,
-                                    values: branch === '' ? [] : [branch],
-                                    options: catalogBranches().map((name) => ({ value: name, label: name })),
-                                    onChange: (values) => choose('branch', values),
-                                }}
-                            />
-                            <RibbonFilterField
-                                spec={{
-                                    key: 'specialization',
-                                    type: 'multi',
-                                    label: c.specialization,
-                                    allLabel: c.specialization,
-                                    values: specialization === '' ? [] : [specialization],
-                                    options: (branch === '' ? catalogBranches() : [branch])
-                                        .flatMap((name) => catalogDepartmentsForBranch(name))
-                                        .filter((name, index, all) => all.indexOf(name) === index)
-                                        .map((name) => ({ value: name, label: name })),
-                                    onChange: (values) => choose('specialization', values),
-                                }}
-                            />
+                            {specs.map((spec) => (
+                                <RibbonFilterField key={spec.key} spec={spec} />
+                            ))}
                         </div>
                         <button
                             type="button"
@@ -170,5 +179,5 @@ export function useCurriculumDetailHomeRibbon(curriculum: CurriculumRow, places:
                 ),
             },
         ];
-    }, [academicYears, c, curriculum, places, showWarning]);
+    }, [c, specs]);
 }

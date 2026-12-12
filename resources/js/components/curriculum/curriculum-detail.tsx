@@ -1,8 +1,8 @@
 import { router, usePage } from '@inertiajs/react';
-import { Eye, ListChecks, Palette, Pencil, Trash2, XCircle } from 'lucide-react';
+import { BookOpen, Eye, GitBranch, ListChecks, Palette, Pencil, ScrollText, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CurriculumCreateSheetDialog } from '@/components/curriculum/curriculum-create-sheet';
-import { useCurriculumDetailHomeRibbon, type CurriculumPlace } from '@/components/curriculum/curriculum-detail-home-ribbon';
+import { useCurriculumDetailFilterSpecs, useCurriculumDetailHomeRibbon, type CurriculumPlace } from '@/components/curriculum/curriculum-detail-home-ribbon';
 import { CurriculumPlaceHeading, CurriculumPlaceStatus, CurriculumSheet } from '@/components/curriculum/curriculum-sheet';
 import {
     CURRICULUM_DISTRIBUTION_ACTIONS,
@@ -28,6 +28,8 @@ import { ConfirmDialog } from '@/components/sis/confirm-dialog';
 import { DataTable, type DataTableColumn } from '@/components/sis/data-table';
 import { OpsFormField, OpsTextInput } from '@/components/sis/ops-form-field';
 import { sisListPageClass } from '@/components/sis/page-theme';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { YearRow } from '@/components/grading/grading-chrome';
 import type { ChromeTabId } from '@/components/sis/chrome-tabs';
 import {
     useActivePageRibbonTab,
@@ -294,6 +296,8 @@ export function CurriculumDetail(props: CurriculumShowProps) {
 
     // «الصفحة الرئيسية»: the curricula page's own tab (تصفية المناهج + the ribbon's clipboard / font groups).
     useRegisterPageRibbon('home', useCurriculumDetailHomeRibbon(curriculum, props.curriculumPlaces ?? []));
+    const detailFilterSpecs = useCurriculumDetailFilterSpecs(curriculum, props.curriculumPlaces ?? []);
+    const shellYears = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
     useRegisterPageRibbon('lists', subjectsRibbonGroups);
     useRegisterPageRibbon('tools', prerequisitesRibbonGroups);
     useRegisterPageRibbon('reports', studentsRibbonGroups);
@@ -745,14 +749,42 @@ export function CurriculumDetail(props: CurriculumShowProps) {
         { id: 'students', label: c.tabStudents },
     ];
 
+    // The «نظام الدرجات» columns (owner's request, 2026-12-12): the rail = the page's four views (the ribbon tabs, the
+    // same handler), the side column = its «تصفية المناهج» (the ribbon's own list) and «إظهار الأعمدة».
+    const tabIcons: Record<CurriculumShowTab, LucideIcon> = { plan: ScrollText, subjects: BookOpen, prerequisites: GitBranch, students: Users };
+    const tabCounts: Record<CurriculumShowTab, number | undefined> = {
+        plan: undefined,
+        subjects: linkedSubjects.length,
+        prerequisites: prerequisites.length,
+        students: enrollments.pagination?.total ?? enrollments.data.length,
+    };
+
     return (
         <div
-            ref={pageRef}
-            tabIndex={-1}
-            className={`${sisListPageClass({ enrollments: false, extra: 'sis-curriculum-detail sis-scroll-y-thin' })} gap-4 p-4 outline-none`}
+            className={`${sisListPageClass({ enrollments: false, extra: 'sis-curriculum-detail', hiddenScroll: true, flush: true })}`}
             dir="rtl"
             lang="ar"
         >
+          <div className="sis-admission-page-body">
+            <PageSystemShell
+                railLabel={c.showTitle}
+                rail={tabs.map((tab) => ({
+                    key: tab.id,
+                    label: tab.label,
+                    icon: tabIcons[tab.id],
+                    count: tabCounts[tab.id],
+                    onSelect: () => setTab(tab.id),
+                }))}
+                current={activeTab}
+                filters={detailFilterSpecs}
+                years={shellYears}
+            >
+            {/* The page's own scrolling box (drag-to-scroll, focus on open), now the middle column. */}
+            <div
+                ref={pageRef}
+                tabIndex={-1}
+                className="sis-curriculum-detail__scroll sis-scroll-y-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 outline-none"
+            >
             {/* The subjects view holds the heading in its card; the other views show it above. */}
             {activeTab !== 'subjects' ? (
                 <>
@@ -1105,6 +1137,9 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                 />
             ) : null}
 
+            </div>
+            </PageSystemShell>
+          </div>
             <ConfirmDialog
                 open={confirm !== null}
                 title={confirmCopy.title}
