@@ -24,7 +24,7 @@ const settle = async () => {
 };
 const params = () => new URL(page.url()).searchParams;
 const current = () => page.locator('.sis-att-board__rail .sis-rail-row[aria-current="page"] .sis-rail-row__label').innerText({ timeout: 3000 }).catch(() => '');
-const shot = (path, tag = '') => page.screenshot({ path: `${out}/check${path.replace(/[^a-z]+/g, '-')}${tag}.png` });
+const shot = (path, tag = '') => page.screenshot({ path: `${out}/check${path.replace(/[^a-z0-9]+/g, '-')}${tag}.png` });
 
 const folds = async (path) => {
     await page.locator('.sis-att-board__rail button[aria-expanded]').first().click();
@@ -81,7 +81,19 @@ const pages = [
     '/teachers',
     '/organization/rooms',
     '/timetable',
+    '/curriculum/curricula/8',
 ];
+// The rail's place on «نظام الدرجات» — every page's rail must sit exactly there: against the page's edge, right under
+// the toolbar, down to the foot (owner's request, 2026-12-12).
+const railRect = () =>
+    page.evaluate(() => {
+        const r = document.querySelector('.sis-att-board__rail')?.getBoundingClientRect();
+        return r ? { left: Math.round(r.left), top: Math.round(r.top), bottom: Math.round(r.bottom), foot: innerHeight } : null;
+    });
+await page.goto(base + '/exams/gradebook', { timeout: 90_000 });
+await settle();
+const reference = await railRect();
+console.log(`INFO rail on «نظام الدرجات»: ${JSON.stringify(reference)}`);
 for (const path of pages) {
     await page.goto(base + path, { timeout: 90_000 });
     await settle();
@@ -93,6 +105,26 @@ for (const path of pages) {
         return el ? el.scrollWidth - el.clientWidth : 0;
     });
     check(`${path}: no horizontal page overflow`, overflow <= 1, `${overflow}px`);
+    const rail = await railRect();
+    check(
+        `${path}: rail placed as on «نظام الدرجات» (edge, under the toolbar, to the foot)`,
+        rail !== null && reference !== null && rail.left === reference.left && rail.top === reference.top && rail.bottom === rail.foot,
+        JSON.stringify(rail),
+    );
+    if (path === '/timetable') {
+        // «إظهار وإخفاء»: «الاستراحات» toggles the break rows and back.
+        const chip = page.locator('.sis-att-board__side .sis-grading-panel__chips button', { hasText: 'الاستراحات' }).first();
+        const before = await chip.getAttribute('aria-pressed');
+        await chip.click();
+        await page.waitForTimeout(500);
+        check('/timetable: «الاستراحات» toggles', (await chip.getAttribute('aria-pressed')) !== before, `${before} → ${await chip.getAttribute('aria-pressed')}`);
+        await chip.click();
+        await page.waitForTimeout(500);
+        check('/timetable: «الاستراحات» back', (await chip.getAttribute('aria-pressed')) === before);
+        for (const title of ['إظهار في الخلية', 'إظهار في الجدول', 'محتوى الخلية']) {
+            check(`/timetable: card «${title}» present`, (await page.locator('.sis-att-board__side .sis-grading-panel__head', { hasText: title }).count()) === 1);
+        }
+    }
     const rows = page.locator('.sis-att-board__rail .sis-rail-row');
     const railCount = await rows.count();
     check(`${path}: rail lists the page views`, railCount >= 2, `${railCount} rows`);
