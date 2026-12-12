@@ -57,7 +57,8 @@ final class GradingDemoCommand extends Command
                             {--seed=2026 : Random seed of the synthetic marks}
                             {--reset : Clear the grading page data of the school first}
                             {--fill : Only fill the empty periods of the active scheme (no clearing, no new scheme)}
-                            {--force : Required: this writes to the configured database}';
+                            {--force : Required: this writes to the configured database}
+                            {--subjects-from=curriculum : Source of each section subjects: curriculum (curricula of the class) or enrollments (subjects its students are registered in; sis:e2e-seed curricula have no class)}';
 
     protected $description = 'Clear and seed the «نظام الدرجات» demo data (grading page only)';
 
@@ -81,6 +82,11 @@ final class GradingDemoCommand extends Command
         $approver = (int) $this->option('approve-user');
         if ($entry === $approver) {
             $this->error('The approving user must differ from the entering user (four eyes).');
+
+            return self::FAILURE;
+        }
+        if (! in_array($this->option('subjects-from'), ['curriculum', 'enrollments'], true)) {
+            $this->error('--subjects-from must be curriculum or enrollments.');
 
             return self::FAILURE;
         }
@@ -110,9 +116,13 @@ final class GradingDemoCommand extends Command
                 ->orderBy('c.grade_level_id')->orderBy('s.name')
                 ->get(['s.id', 's.name', 'c.id as class_id', 'c.name as class_name']);
             foreach ($sections as $section) {
-                $subjects = $this->curriculumSubjects($school, $year, (int) $section->class_id);
+                $subjects = $this->sectionSubjects($school, $year, $section);
                 $roster = $store->sectionRoster($school, $year, (int) $section->id);
                 if ($roster === [] || $subjects === []) {
+                    if ($roster !== []) {
+                        $this->warn("{$section->class_name} {$section->name}: ".count($roster).' طالباً بلا مواد (--subjects-from='.$this->option('subjects-from').') — تُخطّى');
+                    }
+
                     continue;
                 }
                 $this->line("{$section->class_name} {$section->name}: ".count($roster).' طالباً × '.count($subjects).' مادة × '.count($periods).' فترات');
@@ -165,7 +175,7 @@ final class GradingDemoCommand extends Command
         $touched = [];
         foreach ($sections as $section) {
             $roster = $store->sectionRoster($school, $year, (int) $section->id);
-            $subjects = $this->curriculumSubjects($school, $year, (int) $section->class_id);
+            $subjects = $this->sectionSubjects($school, $year, $section);
             if ($roster === [] || $subjects === []) {
                 continue;
             }
@@ -294,6 +304,25 @@ final class GradingDemoCommand extends Command
         $this->info("المخطط #{$plan} فُعّل.");
 
         return $plan;
+    }
+
+    /**
+     * The section's subjects: from the class's active curricula (default), or — with --subjects-from=enrollments — the
+     * active subjects its active students are registered in.
+     *
+     * @return list<int>
+     */
+    private function sectionSubjects(int $school, int $year, object $section): array
+    {
+        if ($this->option('subjects-from') !== 'enrollments') {
+            return $this->curriculumSubjects($school, $year, (int) $section->class_id);
+        }
+
+        return DB::table(SchemaHelper::qualified('enrollment', 'enrollment_subjects').' as es')
+            ->join(SchemaHelper::qualified('enrollment', 'enrollments').' as e', 'e.id', '=', 'es.enrollment_id')
+            ->where('e.school_id', $school)->where('e.academic_year_id', $year)->where('e.section_id', (int) $section->id)
+            ->where('e.status', 1)->where('es.status', 1)
+            ->distinct()->orderBy('es.subject_id')->pluck('es.subject_id')->map(static fn ($v): int => (int) $v)->values()->all();
     }
 
     /** @return list<int> the subjects of the class's active curricula, in curriculum order */
