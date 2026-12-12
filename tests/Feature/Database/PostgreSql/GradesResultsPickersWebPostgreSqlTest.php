@@ -49,21 +49,6 @@ final class GradesResultsPickersWebPostgreSqlTest extends PostgreSqlIntegrationT
     }
 
     #[Test]
-    public function the_grades_page_lists_the_schools_sessions_and_student_names(): void
-    {
-        $s = $this->scene();
-        $this->markSessionInProgressForGradeEntry($s['session_id']);
-        $this->as(['GradesManager'], $s['school']);
-        $this->post("/grades/sheet/{$s['session_id']}", ['rows' => [['exam_enrollment_id' => $s['exam_enrollment_id'], 'score' => '77', 'is_absent' => false]]],
-            ['X-Idempotency-Key' => 'pick-grade']);
-
-        $this->get("/grades?academic_year_id={$s['year_id']}&session_id={$s['session_id']}")->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->component('grades/index')
-            ->where('sessions', fn ($rows) => collect($rows)->pluck('id')->all() === [$s['session_id']])
-            ->where("students.{$s['enrollment_id']}.student_name", $s['name']));
-    }
-
-    #[Test]
     public function the_results_picker_finds_only_the_schools_students(): void
     {
         $s = $this->scene();

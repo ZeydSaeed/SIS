@@ -64,6 +64,16 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         return self::TERM_URL."?academic_year_id={$s['year_id']}&term_id={$s['term_id']}&subject_id={$s['subject_id']}&class_id={$s['class']}&section_id={$s['section']}";
     }
 
+    /**
+     * The signed-in student's published term result on the portal API («نتائجي» page removed, 2026-12-13).
+     *
+     * @param  array<string, mixed>  $s
+     */
+    private function portalTermUrl(array $s): string
+    {
+        return sprintf('/api/v1/portal/results/term?enrollment_id=%d&academic_year_id=%d&term_id=%d&subject_id=%d', $s['final'], $s['year_id'], $s['term_id'], $s['subject_id']);
+    }
+
     /** Issues the transcript of the finalized student through the results API (needs the official GPA). */
     private function issueTranscript(array $s): void
     {
@@ -226,12 +236,12 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         $this->publishTerm($s)->assertSessionHas('success');
         $stored = DB::table($this->table())->value('published_snapshot');
         $student = $this->portalStudent($s);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 1)->has('rows.0.terms', 1));
+        $this->getJson($this->portalTermUrl($s))->assertOk();
 
         DB::table(SchemaHelper::qualified('results', 'term_results'))->where('enrollment_id', $s['final'])->where('is_current_official', true)
             ->update(['result_version' => DB::raw('result_version + 10')]);
 
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 0));
+        $this->getJson($this->portalTermUrl($s))->assertNotFound();
         $this->flushHeaders();
         $this->as('ResultsPublisher', $s['school']);
         $this->get($this->termUrl($s))->assertInertia(fn (Assert $page) => $page->where('publications.0.drifted', 1));
@@ -247,7 +257,7 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         $this->publishTerm($s)->assertSessionHas('success');
         $id = (int) DB::table($this->table())->value('id');
         $student = $this->portalStudent($s);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows.0.terms', 1));
+        $this->getJson($this->portalTermUrl($s))->assertOk();
 
         $this->flushHeaders();
         $this->as('ResultsPublisher', $s['school']);
@@ -256,7 +266,6 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         $this->assertSame(['withdrawn', 'سحب للاختبار'], [DB::table($this->table())->value('status'), DB::table($this->table())->value('withdraw_reason')]);
 
         $this->actAs($student, $s['school']);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 0));
         $this->getJson(sprintf('/api/v1/portal/results/term?enrollment_id=%d&academic_year_id=%d&term_id=%d&subject_id=%d', $s['final'], $s['year_id'], $s['term_id'], $s['subject_id']))
             ->assertNotFound();
     }
@@ -277,29 +286,6 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         $this->publishTerm($s)->assertSessionHas('success');
         $this->publishTerm($s)->assertSessionHas('error', 'results.publish.already_published');
         $this->assertSame(1, DB::table($this->table())->count());
-    }
-
-    #[Test]
-    public function the_portal_shows_only_the_published_term_of_the_signed_in_student(): void
-    {
-        $s = $this->officialScene();
-        $this->portalStudent($s);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 0));
-
-        $this->flushHeaders();
-        $this->as('ResultsPublisher', $s['school']);
-        $this->publishTerm($s)->assertSessionHas('success');
-        // Another student of the class, seated but not published: a parameter naming the published one changes nothing.
-        $this->flushHeaders();
-        $other = $this->actingAsPortalResultsViewerForSchool($s['school']);
-        DB::table(SchemaHelper::qualified('security', 'scopes'))->insert([
-            'user_id' => $other->id, 'scope_type' => PortalScopeType::STUDENT, 'scope_id' => $this->studentOf($s['entered']), 'created_at' => now(),
-        ]);
-        $this->get('/portal/results?'.http_build_query(['enrollment_id' => $s['final'], 'student_id' => $this->studentOf($s['final'])]))
-            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('rows', 0));
-
-        $this->portalStudent($s);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 1)->where('rows.0.terms.0.incomplete', false)->where('rows.0.annual', null));
     }
 
     // ── Transcripts ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -323,14 +309,12 @@ final class TermAndTranscriptPublicationPostgreSqlTest extends PostgreSqlIntegra
         $this->assertSame(['transcript', $number], [$pub->kind, json_decode($pub->published_snapshot, true)[0]['value']]);
 
         $student = $this->portalStudent($s);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 1)->where('rows.0.transcript.value', $number)->where('rows.0.annual', null));
         $this->getJson(sprintf('/api/v1/portal/results/transcripts/issued?enrollment_id=%d&academic_year_id=%d', $s['final'], $s['year_id']))->assertOk();
 
         $this->flushHeaders();
         $this->as('ResultsPublisher', $s['school']);
         $this->withdraw((int) $pub->id, 'u03-tr-w')->assertSessionHas('success');
         $this->actAs($student, $s['school']);
-        $this->get('/portal/results')->assertInertia(fn (Assert $page) => $page->has('rows', 0));
         $this->getJson(sprintf('/api/v1/portal/results/transcripts/issued?enrollment_id=%d&academic_year_id=%d', $s['final'], $s['year_id']))->assertNotFound();
     }
 

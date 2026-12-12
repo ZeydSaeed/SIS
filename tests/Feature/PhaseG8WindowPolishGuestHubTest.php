@@ -26,12 +26,6 @@ final class PhaseG8WindowPolishGuestHubTest extends TestCase
     }
 
     #[Test]
-    public function guest_cannot_open_grades_without_login(): void
-    {
-        $this->get('/grades')->assertRedirect('/login');
-    }
-
-    #[Test]
     public function guest_cannot_open_authenticated_dashboard_without_login(): void
     {
         $this->get('/dashboard')->assertRedirect('/login');

@@ -22,9 +22,7 @@ final class PhaseOpsPageContentGuestTest extends TestCase
         $this->get('/exams')->assertRedirect('/login');
         $this->get('/enrollments')->assertRedirect('/login');
         $this->get('/teachers')->assertRedirect('/login');
-        $this->get('/grades')->assertRedirect('/login');
         $this->get('/results')->assertRedirect('/login');
-        $this->get('/reports')->assertRedirect('/login');
         $this->get('/admission')->assertRedirect('/login');
         $this->get('/admission/drafts')->assertRedirect('/login');
         $this->get('/admission/submitted')->assertRedirect('/login');

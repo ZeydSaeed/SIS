@@ -51,7 +51,7 @@ final class OpsWorkflowPagesSmokePostgreSqlTest extends PostgreSqlIntegrationTes
                 ->flatMap(fn ($directorate) => collect($directorate['schools'])->pluck('id'))
                 ->contains($context['school_id'])));
 
-        foreach (['/admission/submitted', '/transfers', '/students', '/enrollments', '/curriculum'] as $path) {
+        foreach (['/admission/submitted', '/students', '/enrollments', '/curriculum'] as $path) {
             $this->get($path)->assertOk();
         }
     }

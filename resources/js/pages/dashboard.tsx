@@ -52,7 +52,7 @@ function DashboardWorkspace() {
     const allTiles = useMemo<SisModuleNavItem[]>(
         () =>
             portalOnly
-                ? [{ title: i18n.portalResults.title, href: '/portal/results', icon: ScrollText }]
+                ? [{ title: i18n.portalResults.title, href: '/portal/results', icon: ScrollText, disabled: true }]
                 : getSisModuleNavItems().filter((item) => !item.sidebarOnly),
         [portalOnly, i18n.portalResults.title],
     );
@@ -94,25 +94,42 @@ function DashboardWorkspace() {
                             ROW_ICON_COLORS[row % ROW_ICON_COLORS.length];
                         const cardFill = cardBackgroundForRow(row);
 
+                        const content = (
+                            <>
+                                <span
+                                    className="sis-dashboard-launch__icon"
+                                    style={{ backgroundColor: iconFill }}
+                                    aria-hidden
+                                >
+                                    <Icon className="size-7" strokeWidth={1.75} />
+                                </span>
+                                <span className="sis-dashboard-launch__label">
+                                    {item.title}
+                                </span>
+                            </>
+                        );
+
                         return (
                             <li key={item.href}>
-                                <Link
-                                    href={item.href}
-                                    prefetch
-                                    className="sis-dashboard-launch__tile"
-                                    style={{ backgroundColor: cardFill }}
-                                >
+                                {item.disabled ? (
+                                    // Name and icon only: the module's page was removed, so the tile opens nothing.
                                     <span
-                                        className="sis-dashboard-launch__icon"
-                                        style={{ backgroundColor: iconFill }}
-                                        aria-hidden
+                                        className="sis-dashboard-launch__tile"
+                                        style={{ backgroundColor: cardFill, cursor: 'default' }}
+                                        aria-disabled="true"
                                     >
-                                        <Icon className="size-7" strokeWidth={1.75} />
+                                        {content}
                                     </span>
-                                    <span className="sis-dashboard-launch__label">
-                                        {item.title}
-                                    </span>
-                                </Link>
+                                ) : (
+                                    <Link
+                                        href={item.href}
+                                        prefetch
+                                        className="sis-dashboard-launch__tile"
+                                        style={{ backgroundColor: cardFill }}
+                                    >
+                                        {content}
+                                    </Link>
+                                )}
                             </li>
                         );
                     })}

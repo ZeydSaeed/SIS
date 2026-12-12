@@ -6,7 +6,6 @@ use App\Application\Results\Contracts\ResultPublicationRepositoryInterface;
 use App\Database\SchemaHelper;
 use App\Database\StudentGradesPartitionManager;
 use App\Models\User;
-use App\Security\Authorization\PortalScopeType;
 use Database\Seeders\SecurityPermissionSeeder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -436,19 +435,6 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
                 ['X-Idempotency-Key' => $key]);
     }
 
-    /** A portal user who may see the scene's first student. */
-    private function portalUserOf(array $s): User
-    {
-        $user = User::factory()->create();
-        app(SecurityPermissionSeeder::class)->grantPortalResultsViewer($user, $s['school']);
-        $studentId = (int) DB::table(SchemaHelper::qualified('enrollment', 'enrollments'))->where('id', $s['students'][0])->value('student_id');
-        DB::table(SchemaHelper::qualified('security', 'scopes'))->insert([
-            'user_id' => $user->id, 'scope_type' => PortalScopeType::STUDENT, 'scope_id' => $studentId, 'created_at' => now(),
-        ]);
-
-        return $user;
-    }
-
     #[Test]
     public function results_are_published_only_once_approved_and_calculated(): void
     {
@@ -502,36 +488,6 @@ final class ResultsSheetMarksPostgreSqlTest extends PostgreSqlIntegrationTestCas
         $resultId = (int) json_decode((string) $publication->published_snapshot, true)[0]['result_id'];
         DB::table(SchemaHelper::qualified('grading', 'subject_results'))->where('id', $resultId)->update(['is_current' => false]);
         $this->assertSame(1, $drift());
-    }
-
-    #[Test]
-    public function the_student_sees_the_published_result_until_it_is_withdrawn(): void
-    {
-        $s = $this->scene();
-        $publisher = $this->publisher($s['school']);
-        $this->approvedAndCalculated($s);
-        $student = $this->portalUserOf($s);
-
-        // Calculated but not published: the student sees nothing.
-        $this->actingAs($student)->withSession(['current_school_id' => $s['school']])->get('/portal/results')
-            ->assertOk()->assertInertia(fn ($p) => $p->has('rows', 0));
-
-        $this->publish($s, $publisher, null, 'portal-pub')->assertSessionHas('success');
-        $this->actingAs($student)->withSession(['current_school_id' => $s['school']])->get('/portal/results')
-            ->assertOk()->assertInertia(fn ($p) => $p
-            ->has('rows', 1)
-            ->where('rows.0.enrollment_id', $s['students'][0])
-            ->has('rows.0.terms', 1)
-            ->where('rows.0.terms.0.value', '75.00'));
-
-        // Withdrawn with a reason: gone for the student; the row stays.
-        $id = (int) DB::table(SchemaHelper::qualified('results', 'result_publications'))->where('school_id', $s['school'])->value('id');
-        $this->actingAs($publisher)->withSession(['current_school_id' => $s['school']])->from('/results/grading-publications')
-            ->post('/results/publications/'.$id.'/withdraw', ['reason' => 'مراجعة'], ['X-Idempotency-Key' => 'portal-withdraw'])
-            ->assertSessionHas('success');
-        $this->actingAs($student)->withSession(['current_school_id' => $s['school']])->get('/portal/results')
-            ->assertOk()->assertInertia(fn ($p) => $p->has('rows', 0));
-        $this->assertSame('withdrawn', DB::table(SchemaHelper::qualified('results', 'result_publications'))->where('id', $id)->value('status'));
     }
 
     #[Test]

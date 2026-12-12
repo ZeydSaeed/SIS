@@ -55,27 +55,35 @@ export function NavMain({ items = [] }: { items: NavItem[] }) {
     return (
         <SidebarGroup className="px-2 py-0">
             <SidebarMenu>
-                {ordered.map((item, index) => (
-                    <SidebarMenuItem key={item.href.toString()}>
-                        <SidebarMenuButton
-                            asChild
-                            isActive={isActive(item.href.toString())}
-                            tooltip={{ children: item.title }}
-                        >
-                            <Link
-                                href={item.href}
-                                prefetch
-                                {...itemProps(item.href.toString(), {
-                                    previous: ordered[index - 1]?.href.toString(),
-                                    next: ordered[index + 1]?.href.toString(),
-                                })}
+                {ordered.map((item, index) => {
+                    const orderProps = itemProps(item.href.toString(), {
+                        previous: ordered[index - 1]?.href.toString(),
+                        next: ordered[index + 1]?.href.toString(),
+                    });
+
+                    return (
+                        <SidebarMenuItem key={item.href.toString()}>
+                            <SidebarMenuButton
+                                asChild
+                                isActive={item.disabled ? false : isActive(item.href.toString())}
+                                tooltip={{ children: item.title }}
                             >
-                                {item.icon ? <item.icon /> : null}
-                                <span>{item.title}</span>
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                ))}
+                                {item.disabled ? (
+                                    // Name and icon only: the module has no page, so nothing to open.
+                                    <span aria-disabled="true" {...orderProps}>
+                                        {item.icon ? <item.icon /> : null}
+                                        <span>{item.title}</span>
+                                    </span>
+                                ) : (
+                                    <Link href={item.href} prefetch {...orderProps}>
+                                        {item.icon ? <item.icon /> : null}
+                                        <span>{item.title}</span>
+                                    </Link>
+                                )}
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                    );
+                })}
             </SidebarMenu>
         </SidebarGroup>
     );

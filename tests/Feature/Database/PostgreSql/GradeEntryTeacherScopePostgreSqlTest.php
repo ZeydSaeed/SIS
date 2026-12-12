@@ -334,19 +334,6 @@ final class GradeEntryTeacherScopePostgreSqlTest extends PostgreSqlIntegrationTe
             ->assertForbidden();
     }
 
-    #[Test]
-    public function web_grade_form_applies_the_same_scope(): void
-    {
-        $s = $this->seedScene();
-        [$user] = $this->teacherUser($s);
-        $this->actingAs($user);
-        $this->withSession(['current_school_id' => $s['school']]);
-
-        $this->post('/grades', ['exam_enrollment_id' => $s['seat'], 'score' => 70, 'is_absent' => 0], ['X-Idempotency-Key' => 'gts-web'])
-            ->assertForbidden();
-        $this->assertSame(0, $this->gradeCount($s['seat']));
-    }
-
     /**
      * @param  list<string>  $permissions
      */

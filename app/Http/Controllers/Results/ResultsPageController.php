@@ -103,20 +103,19 @@ final class ResultsPageController extends Controller
 
     /**
      * «روابط الدخول للمدرسين والطلاب» (owner's request, 2026-11-29): the cyber_security «?tab=links» page in SIS —
-     * the addresses handed to the teachers (mark entry), the students («نتائجي») and the administration («النتائج»),
-     * on the current host. It reads no results, grades or students, so there is no results-data access to record.
+     * the addresses handed to the teachers (mark entry) and the administration («النتائج»), on the current host.
+     * It reads no results, grades or students, so there is no results-data access to record.
      */
     public function links(): Response
     {
         $this->authorize('viewOfficial', TermResultRecord::class);
         $this->schoolContext->requireId();
 
-        // Three links only (owner's request, 2026-12-06); the teachers' link opens «النتائج» for entry (DEC-077).
-        // Sign-in by teacher ID numbers is left for later (owner).
+        // The teachers' link opens «النتائج» for entry (DEC-077). The students' «نتائجي» link went with that page
+        // (owner's request, 2026-12-13). Sign-in by teacher ID numbers is left for later (owner).
         return Inertia::render('results/links', [
             'links' => [
                 'teacher' => route('exams.transcript.sheet'),
-                'student' => route('portal.results'),
                 'admin' => route('results.index'),
             ],
         ]);

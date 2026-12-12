@@ -76,7 +76,7 @@ final class PhaseUiResTermResultsPagePostgreSqlTest extends PostgreSqlIntegratio
                 // DEC-077 (2026-12-06): the teachers enter on «النتائج» (the gradebook's source); three links only.
                 ->where('links.teacher', route('exams.transcript.sheet'))
                 ->missing('personal')
-                ->where('links.student', route('portal.results'))
+                ->missing('links.student')
                 ->where('links.admin', route('results.index'))
                 ->missing('results')
                 ->missing('students'));

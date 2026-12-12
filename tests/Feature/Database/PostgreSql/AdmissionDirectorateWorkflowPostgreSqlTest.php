@@ -155,22 +155,6 @@ final class AdmissionDirectorateWorkflowPostgreSqlTest extends PostgreSqlIntegra
     }
 
     #[Test]
-    public function transfer_to_a_school_of_another_directorate_keeps_the_period_rule(): void
-    {
-        $period = $this->openPeriod('فترة كربلاء', $this->karbala);
-        $this->postApplication($period, $this->husain, 'الصناعي', 'كهرباء', 'محمد')->assertSessionHasNoErrors();
-        $applicationId = $this->applicationId('محمد');
-
-        $this->from('/transfers')->post("/transfers/applications/{$applicationId}", [
-            'target_school_id' => $this->kufa, 'request_kind' => 2, 'application_period_id' => $period,
-        ])->assertSessionHasErrors(['transfer' => 'admission.period_directorate_mismatch']);
-
-        $this->from('/transfers')->post("/transfers/applications/{$applicationId}", [
-            'target_school_id' => $this->zahraa, 'request_kind' => 2, 'application_period_id' => $period,
-        ])->assertSessionHasNoErrors();
-    }
-
-    #[Test]
     public function follow_up_roster_lists_each_schools_students_and_saves_in_the_chosen_school(): void
     {
         $period = $this->openPeriod('فترة كربلاء', $this->karbala);

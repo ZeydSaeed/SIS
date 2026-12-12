@@ -36,7 +36,7 @@ final class PortalNavigationPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $school = $this->createSchool('SCH-R09-A', 'R-09 A');
         $this->user($school, 'PortalResultsViewer');
 
-        $this->get('/portal/results')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get('/dashboard')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('portalNav.results', true)
             ->where('portalNav.portalOnly', true));
         $this->get('/results/publications')->assertForbidden();
@@ -49,7 +49,7 @@ final class PortalNavigationPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $school = $this->createSchool('SCH-R09-B', 'R-09 B');
         $this->user($school, 'PortalResultsViewer', 'ResultsViewer');
 
-        $this->get('/portal/results')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get('/dashboard')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('portalNav.results', true)
             ->where('portalNav.portalOnly', false));
     }

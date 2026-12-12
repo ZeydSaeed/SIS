@@ -8,7 +8,6 @@ use App\Domain\Results\ValueObjects\ResultsLifecycleStatus;
 use App\Security\Authorization\Permission;
 use App\Security\Authorization\PortalScopeType;
 use Illuminate\Support\Facades\DB;
-use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithSecurity;
 use Tests\Support\Database\PostgreSqlIntegrationTestCase;
@@ -97,41 +96,6 @@ final class Phase78PortalResultsHttpApiPostgreSqlTest extends PostgreSqlIntegrat
             ->update(['status' => 'withdrawn', 'withdrawn_at' => now(), 'withdraw_reason' => 'republish']);
         $this->publishOfficialResult($seed['school_id'], $seed['year_id'], $seed['enrollment_id'], 'annual', 2);
         $this->getJson($url)->assertOk()->assertJsonPath('data.result_version', 2);
-    }
-
-    #[Test]
-    public function web_page_lists_only_published_results_of_the_users_own_students(): void
-    {
-        $mine = $this->seedOfficialResults('WEB-A');
-        $other = $this->seedOfficialResults('WEB-B');
-        $user = $this->actingAsPortalResultsViewerForSchool($mine['school_id']);
-        $this->linkStudentScope((int) $user->id, $mine['student_id']);
-
-        $this->get('/portal/results')->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->component('portal/results')
-            ->has('rows', 1)
-            ->where('rows.0.enrollment_id', $mine['enrollment_id'])
-            ->where('rows.0.annual.version', 1)
-            ->where('rows.0.gpa.version', 1)
-            ->has('rows.0.terms', 1)
-            ->where('rows.0.transcript.version', 1));
-        $this->assertNotSame($mine['enrollment_id'], $other['enrollment_id']);
-
-        DB::table(SchemaHelper::qualified('results', 'result_publications'))->where('school_id', $mine['school_id'])
-            ->update(['status' => 'withdrawn', 'withdrawn_at' => now(), 'withdraw_reason' => 'test']);
-        $this->get('/portal/results')->assertOk()->assertInertia(fn (Assert $page) => $page->has('rows', 0));
-    }
-
-    #[Test]
-    public function web_page_needs_the_portal_permission_and_a_scope(): void
-    {
-        $seed = $this->seedOfficialResults('WEB-C');
-
-        $this->actingAsPortalResultsViewerForSchool($seed['school_id']);
-        $this->get('/portal/results')->assertOk()->assertInertia(fn (Assert $page) => $page->has('rows', 0));
-
-        $this->actingAsResultsViewerForSchool($seed['school_id']);
-        $this->get('/portal/results')->assertForbidden();
     }
 
     #[Test]

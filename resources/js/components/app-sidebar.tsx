@@ -30,12 +30,15 @@ export function AppSidebar() {
             title: item.title,
             href: item.href,
             icon: item.icon,
+            disabled: item.disabled,
         }));
     if (portalNav?.results === true) {
+        // «نتائجي»: its page was removed (owner's request, 2026-12-13) — name and icon only, no link.
         mainNavItems.push({
             title: i18n.portalResults.title,
             href: '/portal/results',
             icon: ScrollText,
+            disabled: true,
         });
     }
 

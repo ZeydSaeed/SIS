@@ -134,10 +134,7 @@ function findAndReplace(): void {
 const ADD_ROUTES: Partial<Record<RibbonActionId, string>> = {
     addTeacher: '/teachers',
     addHoliday: '/leave/holidays',
-    addGrades: '/grades',
-    addDocument: '/documents',
     addAttendance: '/attendance/create',
-    addGuardian: '/guardians',
     addExam: '/exams',
     addTimetable: '/timetable',
     directoratesSchools: '/organization/directorates-schools',
@@ -151,48 +148,30 @@ const SETTINGS_ROUTES: Partial<Record<RibbonActionId, string>> = {
     settingsAppearance: appearance.edit.url(),
     settingsTimetable: '/timetable',
     settingsAccount: profileEdit.url(),
-    settingsNotes: '/documents',
     settingsDefinitions: '/curriculum',
     settingsPractical: '/curriculum',
     settingsLabs: '/organization/rooms',
-    settingsReports: '/reports',
     settingsScheduling: '/timetable',
-    settingsDocuments: '/documents',
-    settingsTasks: '/workflow',
-    settingsStats: '/reports',
 };
 
 const LISTS_ROUTES: Partial<Record<RibbonActionId, string>> = {
     listStudents: '/students',
-    listCommunications: '/communication',
     listSchools: '/admission',
     listDepartments: '/curriculum',
     listSections: '/organization/classes-sections',
-    listWorkshops: '/hr',
-    listEmployees: '/hr',
     listTeachers: '/teachers',
-    listEquipment: '/documents',
-    listGuardians: '/guardians',
 };
 
 const TOOLS_ROUTES: Partial<Record<RibbonActionId, string>> = {
-    toolsCertificates: '/certificates',
-    toolsDbMaintenance: '/reports',
-    toolsMobileSync: '/communication',
-    toolsEvaluations: '/grades',
     toolsInstallWizard: '/admission',
     toolsStudentRequirements: '/students',
     toolsTeacherRequirements: '/teachers',
 };
 
 const REPORTS_ROUTES: Partial<Record<RibbonActionId, string>> = {
-    reportsStandard: '/reports',
-    reportsCharts: '/reports',
 };
 
 const HELP_ROUTES: Partial<Record<RibbonActionId, string>> = {
-    helpLiveSupport: '/communication',
-    helpDocsSupport: '/documents',
     helpUpdate: '/dashboard',
 };
 

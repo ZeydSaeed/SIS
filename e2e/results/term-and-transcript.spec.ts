@@ -1,6 +1,6 @@
 /**
  * EXAMIS U-03 — «نشر نتائج الفصول» and the transcripts on «نشر النتائج السنوية», through the real browser and server:
- * publish → the portal student sees it on «نتائجي» → withdraw → the student sees nothing; the pages in ar (RTL) and
+ * publish → withdraw (the students' «نتائجي» page was removed, 2026-12-13); the pages in ar (RTL) and
  * en (LTR) without page-level horizontal scroll at 1366 / 820 / 390 px (desktop project) and on the tablet and phone
  * projects (@responsive).
  *
@@ -9,9 +9,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Browser, Page, TestInfo } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { dbValue } from '../support/db';
-import { BASE_URL, E2E_DB, RUN, personaPassword } from '../support/env';
+import { BASE_URL, E2E_DB, RUN } from '../support/env';
 import { expect, test } from '../support/test';
 import { expectNotice, openDialog } from '../support/ui';
 
@@ -21,18 +21,6 @@ type Portal = { email: string; enrollment_id: number };
 
 const DIR = path.join('storage', 'app', 'e2e');
 const read = <T>(file: string): T => JSON.parse(fs.readFileSync(path.join(DIR, file), 'utf8')) as T;
-
-async function student(browser: Browser, email: string): Promise<{ page: Page; close: () => Promise<void> }> {
-    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
-    const page = await context.newPage();
-    await page.goto('/login');
-    await page.locator('input[name="email"]').fill(email);
-    await page.locator('input[name="password"]').fill(personaPassword());
-    await page.locator('[data-test="login-button"]').click();
-    await expect(page).not.toHaveURL(/\/login(\?|$)/, { timeout: 30_000 });
-
-    return { page, close: () => context.close() };
-}
 
 /** No page-level horizontal scroll, in ar and en; the desktop project also checks 820 and 390 px. */
 async function responsive(page: Page, url: string, heading: { ar: string; en: string }, info: TestInfo): Promise<void> {
@@ -82,7 +70,7 @@ test.describe('term and transcript publications (U-03)', () => {
         await responsive(page, yearUrl(), { ar: 'نشر النتائج السنوية', en: 'Publish annual results' }, info);
     });
 
-    test('the whole class is not ready for the term; the seated section is published, shown to the student, then withdrawn', async ({ page, browser }) => {
+    test('the whole class is not ready for the term; the seated section is published, then withdrawn', async ({ page }) => {
         await page.goto(termUrl().replace(`&section_id=${term.section_id}`, ''));
         // Section B students are seated too but have no official term result: the whole class is not ready.
         await expect(page.getByRole('button', { name: 'نشر نتائج الفصل' })).toBeDisabled();
@@ -97,10 +85,6 @@ test.describe('term and transcript publications (U-03)', () => {
         await expectNotice(page, 'نُشرت نتائج الفصل للطلبة.');
         await expect.poll(() => count('term')).toBe(1);
 
-        const s = await student(browser, portal.email);
-        await s.page.goto('/portal/results');
-        await expect(s.page.getByRole('table', { name: 'نتائج الفصول' })).toBeVisible();
-
         await page.goto(termUrl());
         await page.getByRole('button', { name: /^سحب النشر: نتائج/ }).first().click();
         const dialog = openDialog(page, 'سحب نشر النتائج');
@@ -109,12 +93,9 @@ test.describe('term and transcript publications (U-03)', () => {
         await expectNotice(page, 'سُحب نشر النتائج.');
         await expect.poll(() => count('term')).toBe(0);
 
-        await s.page.goto('/portal/results');
-        await expect(s.page.getByRole('table', { name: 'نتائج الفصول' })).toHaveCount(0);
-        await s.close();
     });
 
-    test('transcripts: published from the year page, shown with their number to the student, then withdrawn', async ({ page, browser }) => {
+    test('transcripts: published from the year page, then withdrawn', async ({ page }) => {
         const number = String(dbValue('SELECT transcript_number FROM results.transcripts WHERE enrollment_id = ? AND is_current', [portal.enrollment_id]));
         expect(count('transcript')).toBe(0);
 
@@ -126,10 +107,6 @@ test.describe('term and transcript publications (U-03)', () => {
         await expectNotice(page, 'نُشرت كشوف الدرجات للطلبة.');
         await expect.poll(() => count('transcript')).toBe(1);
 
-        const s = await student(browser, portal.email);
-        await s.page.goto('/portal/results');
-        await expect(s.page.getByText(number, { exact: true })).toBeVisible();
-
         await page.goto(yearUrl());
         await page.getByRole('button', { name: /^سحب النشر: كشوف الدرجات/ }).first().click();
         const dialog = openDialog(page, 'سحب نشر النتائج');
@@ -138,8 +115,5 @@ test.describe('term and transcript publications (U-03)', () => {
         await expectNotice(page, 'سُحب نشر النتائج.');
         await expect.poll(() => count('transcript')).toBe(0);
 
-        await s.page.goto('/portal/results');
-        await expect(s.page.getByText(number, { exact: true })).toHaveCount(0);
-        await s.close();
     });
 });

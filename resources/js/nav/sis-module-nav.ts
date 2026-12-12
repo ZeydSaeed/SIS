@@ -44,6 +44,8 @@ export type SisModuleNavItem = {
     sidebarOnly?: boolean;
     /** When true, excluded from sidebar sections (dashboard tile only). */
     dashboardOnly?: boolean;
+    /** Name and icon only: the module's page was removed, so it is not a link (`href` is only its key). */
+    disabled?: boolean;
 };
 
 export type SisNavSection = {
@@ -88,17 +90,18 @@ type ModuleKey =
 
 const MODULE_DEFS: Record<
     ModuleKey,
-    { href: string; icon: LucideIcon; dashboardOnly?: boolean }
+    { href: string; icon: LucideIcon; dashboardOnly?: boolean; disabled?: boolean }
 > = {
+    // `disabled`: the page and its code were removed (owner's request, 2026-12-13) — name and icon only, no link.
     students: { href: '/students/overview', icon: GraduationCap },
-    guardians: { href: '/guardians', icon: UserRound },
+    guardians: { href: '/guardians', icon: UserRound, disabled: true },
     admission: { href: '/admission', icon: UserPlus },
     enrollments: { href: '/enrollments/overview', icon: ClipboardList },
     attendance: { href: '/attendance/overview', icon: CalendarCheck },
     holidays: { href: '/holidays', icon: CalendarDays },
-    health: { href: '/health', icon: HeartPulse },
+    health: { href: '/health', icon: HeartPulse, disabled: true },
     teachers: { href: '/teachers/overview', icon: Users },
-    hr: { href: '/hr', icon: Briefcase },
+    hr: { href: '/hr', icon: Briefcase, disabled: true },
     leave: { href: '/leave/overview', icon: Plane },
     rooms: { href: '/organization/rooms/overview', icon: DoorOpen },
     timetable: { href: '/timetable', icon: CalendarRange },
@@ -107,17 +110,17 @@ const MODULE_DEFS: Record<
     subjects: { href: '/curriculum', icon: Library },
     curriculum: { href: '/curriculum/curricula/overview', icon: BookOpen },
     exams: { href: '/exams', icon: NotebookPen },
-    grades: { href: '/grades', icon: ListChecks },
+    grades: { href: '/grades', icon: ListChecks, disabled: true },
     results: { href: '/results', icon: ScrollText },
-    promotion: { href: '/promotion', icon: Award },
-    transfers: { href: '/transfers', icon: ArrowLeftRight },
-    graduation: { href: '/graduation', icon: BadgeCheck },
-    certificates: { href: '/certificates', icon: FileBadge },
-    finance: { href: '/finance', icon: Banknote },
-    documents: { href: '/documents', icon: FolderOpen },
-    communication: { href: '/communication', icon: MessagesSquare },
-    workflow: { href: '/workflow', icon: Workflow },
-    reports: { href: '/reports', icon: FileBarChart },
+    promotion: { href: '/promotion', icon: Award, disabled: true },
+    transfers: { href: '/transfers', icon: ArrowLeftRight, disabled: true },
+    graduation: { href: '/graduation', icon: BadgeCheck, disabled: true },
+    certificates: { href: '/certificates', icon: FileBadge, disabled: true },
+    finance: { href: '/finance', icon: Banknote, disabled: true },
+    documents: { href: '/documents', icon: FolderOpen, disabled: true },
+    communication: { href: '/communication', icon: MessagesSquare, disabled: true },
+    workflow: { href: '/workflow', icon: Workflow, disabled: true },
+    reports: { href: '/reports', icon: FileBarChart, disabled: true },
     users: { href: '/users', icon: UserCog },
     committee: { href: '/committee', icon: Gavel },
     committeeInbox: { href: '/committee/inbox', icon: Inbox },
@@ -132,6 +135,7 @@ function moduleItem(key: ModuleKey): SisModuleNavItem {
         href: def.href,
         icon: def.icon,
         dashboardOnly: def.dashboardOnly,
+        disabled: def.disabled,
     };
 }
 

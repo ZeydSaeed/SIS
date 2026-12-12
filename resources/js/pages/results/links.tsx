@@ -2,7 +2,6 @@ import {
     ClipboardCopy,
     Copy,
     ExternalLink,
-    GraduationCap,
     ShieldCheck,
     UserCog,
     type LucideIcon,
@@ -25,7 +24,7 @@ import AppLayout from "@/layouts/app-layout";
 import { t } from "@/i18n";
 import type { BreadcrumbItem } from "@/types";
 
-type LinkKey = "teacher" | "student" | "admin";
+type LinkKey = "teacher" | "admin";
 
 type Props = {
     links: Record<LinkKey, string>;
@@ -104,15 +103,6 @@ function LinksContent({ links }: Props) {
                 href: links.teacher,
                 icon: UserCog,
                 tone: 3,
-            },
-            {
-                id: 2,
-                key: "student",
-                label: l.student,
-                hint: l.studentHint,
-                href: links.student,
-                icon: GraduationCap,
-                tone: 1,
             },
             {
                 id: 3,

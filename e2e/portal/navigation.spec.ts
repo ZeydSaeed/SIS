@@ -1,6 +1,7 @@
 /**
  * EXAMIS R-09 — a portal-only account (synthetic student) sees «نتائجي» and no staff module, in the sidebar and on the
- * dashboard; a staff persona (teacher) keeps its modules. Needs the portal user written by
+ * dashboard; a staff persona (teacher) keeps its modules. «نتائجي» is a name only since its page was removed (2026-12-13):
+ * shown, but not a link. Needs the portal user written by
  * D:\Projects\sis-examis-lab\scripts\e2e_u01_fixture.php (portal-user) on a disposable sis_e2e_examis_* copy.
  */
 import fs from 'node:fs';
@@ -35,12 +36,13 @@ test.describe('portal-only navigation (R-09)', () => {
         if (wide) {
             const sidebar = page.locator('[data-sidebar="content"]').first();
             await expect(sidebar).toBeAttached();
-            await expect(sidebar.getByRole('link')).toHaveCount(1);
-            await expect(sidebar.getByRole('link', { name: 'نتائجي' })).toHaveCount(1);
+            await expect(sidebar.getByRole('link')).toHaveCount(0);
+            await expect(sidebar.getByText('نتائجي', { exact: true })).toHaveCount(1);
         }
-        const tiles = page.locator('.sis-dashboard-launch').getByRole('link');
-        await expect(tiles).toHaveCount(1);
-        await expect(tiles.first()).toHaveAttribute('href', /\/portal\/results$/);
+        const launcher = page.locator('.sis-dashboard-launch');
+        await expect(launcher.getByRole('link')).toHaveCount(0);
+        await expect(launcher.locator('li')).toHaveCount(1);
+        await expect(launcher.getByText('نتائجي', { exact: true })).toBeVisible();
         await context.close();
 
         const teacher = await browser.newContext({ ...device, storageState: authFile('teacher') });

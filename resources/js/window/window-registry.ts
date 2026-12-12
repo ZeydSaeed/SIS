@@ -64,18 +64,6 @@ export function getWindowCatalog(): Record<string, SisWindowDescriptor> {
             href: embedHref('/exams'),
             minimumSize: { width: 720, height: 520 },
         },
-        'grades.list': {
-            windowId: 'grades.list',
-            title: i18n.modules.grades,
-            href: embedHref('/grades'),
-            minimumSize: { width: 720, height: 520 },
-        },
-        'reports.hub': {
-            windowId: 'reports.hub',
-            title: i18n.modules.reports,
-            href: embedHref('/reports'),
-            minimumSize: { width: 640, height: 480 },
-        },
         'dashboard.home': {
             windowId: 'dashboard.home',
             title: i18n.dashboard.title,
@@ -136,8 +124,6 @@ export function windowIdForPath(path: string): string | null {
         '/timetable': 'timetable.list',
         '/results': 'results.list',
         '/exams': 'exams.list',
-        '/grades': 'grades.list',
-        '/reports': 'reports.hub',
         '/curriculum': 'curriculum.list',
     };
     if (map[clean]) {

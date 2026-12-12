@@ -71,7 +71,7 @@ class HandleInertiaRequests extends Middleware
                     (int) app(\App\Security\Context\SchoolContext::class)->id(), (int) $year, (string) $request->segment(2),
                 ))
                 : null,
-            // EXAMIS U-02: the «نتائجي» sidebar entry only for viewers the portal results gate admits (the page re-checks).
+            // EXAMIS U-02: the «نتائجي» sidebar entry (name only since its page was removed, 2026-12-13) only for viewers the portal results gate admits.
             // R-09: a portal-only account (student / guardian) sees no staff modules in the sidebar.
             'portalNav' => fn () => [
                 'results' => $request->user()?->can('viewPortalOfficial') ?? false,

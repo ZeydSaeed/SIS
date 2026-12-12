@@ -114,7 +114,7 @@ final class GradeReviewWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $s = $this->scene();
         $enterer = $this->as('GradesManager', $s['school']);
         // The enterer's own correction creates a grade version entered by them; someone else objects to it.
-        $this->post('/grades/'.$this->currentGradeId($s).'/correct', ['academic_year_id' => $s['year_id'], 'score' => '82', 'is_absent' => false, 'reason' => 'تصحيح'], ['X-Idempotency-Key' => 'rv-ent-1'])->assertRedirect();
+        $this->postJson('/api/v1/grades/'.$this->currentGradeId($s).'/correct', ['academic_year_id' => $s['year_id'], 'score' => '82', 'is_absent' => false, 'reason' => 'تصحيح'], ['X-Idempotency-Key' => 'rv-ent-1'])->assertSuccessful();
         $this->as('GradesManager', $s['school']);
         $this->open($s, 'rv-ent-2')->assertSessionHas('success', 'flash.grades.review.opened');
         $id = (int) DB::table($this->reviews())->value('id');
@@ -202,20 +202,6 @@ final class GradeReviewWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->as('GradesManager', $other);
         $this->act("/grades/reviews/{$id}/start", [], 'rv-p3')->assertNotFound();
         $this->assertSame('submitted', DB::table($this->reviews())->value('status'));
-    }
-
-    #[Test]
-    public function the_grade_actions_page_names_the_student_subject_and_exam_instead_of_ids(): void
-    {
-        $s = $this->scene();
-        $this->as('GradesManager', $s['school']);
-        $gradeId = $this->currentGradeId($s);
-
-        $this->get("/grades/actions?grade_id={$gradeId}&academic_year_id={$s['year_id']}")->assertOk()
-            ->assertInertia(fn ($page) => $page->component('grades/actions')
-                ->where('context.student_name', 'Test Student')->whereType('context.student_code', 'string')
-                ->whereType('context.subject_name', 'string')->whereType('context.exam_name', 'string')->whereType('context.session_date', 'string'));
-        $this->get('/grades/actions')->assertOk()->assertInertia(fn ($page) => $page->where('grade', null)->where('context', null));
     }
 
     #[Test]

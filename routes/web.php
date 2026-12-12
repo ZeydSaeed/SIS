@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\Academic\HolidayPageController;
 use App\Http\Controllers\Admission\AdmissionPageController;
-use App\Http\Controllers\Admission\ApplicationTransferPageController;
 use App\Http\Controllers\Attendance\AttendanceAlertController;
 use App\Http\Controllers\Attendance\AttendanceExcuseController;
 use App\Http\Controllers\Attendance\AttendancePageController;
@@ -15,7 +14,6 @@ use App\Http\Controllers\Curriculum\CurriculumPageController;
 use App\Http\Controllers\Enrollment\ClassSectionPageController;
 use App\Http\Controllers\Enrollment\EnrollmentPageController;
 use App\Http\Controllers\Bank\QuestionBankController;
-use App\Http\Controllers\Grades\GradesPageController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\Imports\ImportPageController;
 use App\Http\Controllers\Intelligence\RecommendationController;
@@ -24,14 +22,11 @@ use App\Http\Controllers\Leave\LeaveNotificationController;
 use App\Http\Controllers\Leave\LeavePageController;
 use App\Http\Controllers\Leave\LeaveRequestController;
 use App\Http\Controllers\Leave\LeaveSettingsController;
-use App\Http\Controllers\Ops\OpsModulePageController;
 use App\Http\Controllers\Organization\BranchStructurePageController;
 use App\Http\Controllers\Organization\DirectorateRegistryController;
 use App\Http\Controllers\Organization\DirectorateSchoolPageController;
 use App\Http\Controllers\Organization\RoomCataloguePageController;
 use App\Http\Controllers\Organization\SchoolRegistryController;
-use App\Http\Controllers\Portal\PortalPublishedResultsPageController;
-use App\Http\Controllers\Reports\ReportsPageController;
 use App\Http\Controllers\Results\ResultPublicationController;
 use App\Http\Controllers\Results\ResultsPageController;
 use App\Http\Controllers\Results\TermResultPublicationController;
@@ -420,9 +415,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('enrollment_subjects.store');
     });
 
-    // EXAMIS U-02 — «نتائجي»: published results of the signed-in student / guardian only.
-    Route::get('portal/results', [PortalPublishedResultsPageController::class, 'show'])->middleware('require.school.context')->name('portal.results');
-
     Route::prefix('results')->name('results.')->middleware('require.school.context')->group(function (): void {
         Route::get('/', [ResultsPageController::class, 'index'])->name('index');
         // «إدخال الدرجات / إعلان النتائج للطلبة» (2026-11-28): the cyber_security window tab's layout only — no data, saves nothing.
@@ -607,22 +599,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/versions/{version}/decide', [QuestionBankController::class, 'decide'])->whereNumber('version')->name('versions.decide');
     });
 
-    Route::prefix('grades')->name('grades.')->middleware('require.school.context')->group(function (): void {
-        Route::get('/', [GradesPageController::class, 'index'])->name('index');
-        Route::get('/enter', [GradesPageController::class, 'enterForm'])->name('enter');
-        Route::post('/', [GradesPageController::class, 'store'])->name('store');
-        Route::get('/actions', [GradesPageController::class, 'actions'])->name('actions');
-        Route::post('/{grade}/correct', [GradesPageController::class, 'correct'])->name('correct');
-        Route::post('/{grade}/void', [GradesPageController::class, 'void'])->name('void');
-        Route::post('/{grade}/finalize', [GradesPageController::class, 'finalize'])->name('finalize');
-    });
-
-    Route::prefix('reports')->name('reports.')->middleware('require.school.context')->group(function (): void {
-        Route::get('/', [ReportsPageController::class, 'index'])->name('index');
-        Route::get('/attendance-daily', [ReportsPageController::class, 'attendanceDaily'])->name('attendance-daily');
-        Route::get('/enrollment-roster', [ReportsPageController::class, 'enrollmentRoster'])->name('enrollment-roster');
-    });
-
     // «الإجازات والغياب» — staff leave: dashboard, requests + approvals, balances, types & policies, calendar, reports.
     // Student leave stays in attendance («الأعذار»); holidays in «الاجازات»; lesson cover through the timetable.
     Route::prefix('leave')->name('leave.')->middleware('require.school.context')->group(function (): void {
@@ -662,25 +638,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/calendar', [LeavePageController::class, 'calendar'])->name('calendar');
         Route::get('/reports', [LeavePageController::class, 'reports'])->name('reports');
         Route::get('/reports/export', [LeavePageController::class, 'exportReport'])->name('reports.export');
-    });
-
-    // Blueprint lifecycle / support shells (UI scaffolding — handlers land per module gate).
-    Route::middleware('require.school.context')->group(function (): void {
-        Route::get('/guardians', [OpsModulePageController::class, 'guardians'])->name('guardians.index');
-        Route::get('/promotion', [OpsModulePageController::class, 'promotion'])->name('promotion.index');
-        // النقل — the only place an application's school / request kind / academic year changes.
-        Route::get('/transfers', [ApplicationTransferPageController::class, 'index'])->name('transfers.index');
-        Route::post('/transfers/applications/{application}', [ApplicationTransferPageController::class, 'store'])
-            ->whereNumber('application')
-            ->name('transfers.applications.store');
-        Route::get('/graduation', [OpsModulePageController::class, 'graduation'])->name('graduation.index');
-        Route::get('/certificates', [OpsModulePageController::class, 'certificates'])->name('certificates.index');
-        Route::get('/finance', [OpsModulePageController::class, 'finance'])->name('finance.index');
-        Route::get('/health', [OpsModulePageController::class, 'health'])->name('health.index');
-        Route::get('/hr', [OpsModulePageController::class, 'hr'])->name('hr.index');
-        Route::get('/documents', [OpsModulePageController::class, 'documents'])->name('documents.index');
-        Route::get('/communication', [OpsModulePageController::class, 'communication'])->name('communication.index');
-        Route::get('/workflow', [OpsModulePageController::class, 'workflow'])->name('workflow.index');
     });
 
     Route::prefix('intelligence')->name('intelligence.')->group(function () {

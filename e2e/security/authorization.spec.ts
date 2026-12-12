@@ -9,7 +9,7 @@ import { expect, inertiaPage, test } from '../support/test';
 
 const MODULE_PAGES = [
     '/students', '/enrollments', '/admission', '/curriculum', '/teachers', '/organization/rooms', '/organization/classes-sections',
-    '/timetable', '/attendance', '/attendance/staff', '/attendance/excuses', '/leave', '/leave/requests', '/leave/holidays', '/reports',
+    '/timetable', '/attendance', '/attendance/staff', '/attendance/excuses', '/leave', '/leave/requests', '/leave/holidays',
 ];
 
 const schoolOneStudent = () => dbValue<string>("SELECT full_name FROM students.students WHERE school_id = 1 AND status = 1 ORDER BY id LIMIT 1");
