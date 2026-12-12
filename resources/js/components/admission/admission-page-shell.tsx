@@ -464,8 +464,10 @@ function AdmissionPageShellInner({
             />
             <div className={
                     themed
-                        ? sisListPageClass({ extra: 'sis-admission-themed px-4', hiddenScroll: true, flush: true })
-                        : 'sis-ops-hub sis-admission-page flex h-full min-h-0 flex-col overflow-hidden px-4'
+                        // The 1rem gutter is the page body's (app.css), as on «نظام الدرجات»: the body clips, and the rail
+                        // reaches the page's edge only if the gutter is inside it.
+                        ? sisListPageClass({ extra: 'sis-admission-themed', hiddenScroll: true, flush: true })
+                        : 'sis-ops-hub sis-admission-page flex h-full min-h-0 flex-col overflow-hidden'
                 } dir="rtl" lang="ar">
 
                 {requestTypeOpen ? (

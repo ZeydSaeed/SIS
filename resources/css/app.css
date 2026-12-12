@@ -23468,8 +23468,8 @@ body.sis-student-result-print .sis-student-result__table tr {
     padding-inline: 1rem;
 }
 
-.sis-curriculum-page .sis-admission-page-body:has(> .sis-att-shell--page),
-.sis-curriculum-detail .sis-admission-page-body:has(> .sis-att-shell--page) {
+/* The page body holds the 1rem gutter (it clips its content: a gutter outside it would cut the rail's edge). */
+.sis-admission-page-body:has(> .sis-att-shell--page) {
     padding-inline: 1rem;
 }
 

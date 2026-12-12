@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { Eye, Palette, Pencil, Trash2, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { CurriculumCreateSheetDialog } from '@/components/curriculum/curriculum-create-sheet';
@@ -26,12 +26,16 @@ import { ConfirmDialog } from '@/components/sis/confirm-dialog';
 import { useOverviewHome } from '@/components/sis/module-overview';
 import { useRegisterPageRibbon, type PageRibbonCommand, type PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { sisListPageClass } from '@/components/sis/page-theme';
+import { PageSystemShell } from '@/components/sis/page-system-shell';
+import type { FilterSpec } from '@/components/sis/ribbon-filter';
+import type { YearRow } from '@/components/grading/grading-chrome';
 import { useDragScroll } from '@/hooks/use-drag-scroll';
 import AppLayout from '@/layouts/app-layout';
 import { t } from '@/i18n';
 import type { BreadcrumbItem } from '@/types';
 
 type Sheet = { curriculum: CurriculumRow; linkedSubjects: LinkedSubjectRow[] };
+type PlaceKey = 'year' | 'class' | 'branch' | 'department';
 
 type Props = {
     /** Every curriculum of the page, in order (year, class, name), each as on its own page. */
@@ -111,7 +115,41 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
             ),
         [sheets, subjectsByName],
     );
-    const shown = sheets.filter((_, index) => matchesCurriculumEditFilter(filterRows[index]!, editFilter));
+    // The side column's place filters (owner's request, 2026-12-12): the year, class, branch and specialization of the
+    // curricula this page holds — only values that occur, each a several-choice filter (none chosen = all).
+    const [place, setPlace] = useState<Record<PlaceKey, string[]>>({ year: [], class: [], branch: [], department: [] });
+    const { academicYears } = usePage().props as { academicYears?: YearRow[] };
+    const placeOf = (sheet: Sheet): Record<PlaceKey, string> => ({
+        year: String(sheet.curriculum.academic_year_id),
+        class: sheet.curriculum.grade_level_name ?? sheet.curriculum.class_name ?? '',
+        branch: sheet.curriculum.branch_name ?? '',
+        department: sheet.curriculum.department_name ?? '',
+    });
+    const inPlace = (sheet: Sheet): boolean => {
+        const at = placeOf(sheet);
+
+        return (Object.keys(place) as PlaceKey[]).every((key) => place[key].length === 0 || place[key].includes(at[key]));
+    };
+    // The «حالة» counts follow the place chosen (the rail and the ribbon count what the page would show).
+    const placeRows = filterRows.filter((_, index) => inPlace(sheets[index]!));
+    const shown = sheets.filter((sheet, index) => inPlace(sheet) && matchesCurriculumEditFilter(filterRows[index]!, editFilter));
+    const placeLabels: Record<PlaceKey, string> = { year: c.academicYear, class: c.gradeLevel, branch: c.branch, department: c.specialization };
+    const yearLabel = (id: string) => {
+        const year = (academicYears ?? []).find((item) => String(item.id) === id);
+
+        return year ? year.code || year.name : id;
+    };
+    const placeSpecs: FilterSpec[] = (Object.keys(placeLabels) as PlaceKey[]).map((key) => ({
+        key,
+        type: 'multi',
+        label: placeLabels[key],
+        allLabel: placeLabels[key],
+        values: place[key],
+        options: [...new Set(sheets.map((sheet) => placeOf(sheet)[key]).filter((value) => value !== ''))]
+            .sort((a, b) => a.localeCompare(b, 'ar'))
+            .map((value) => ({ value, label: key === 'year' ? yearLabel(value) : value })),
+        onChange: (values) => setPlace((current) => ({ ...current, [key]: values })),
+    }));
 
     // «تحرير» — the curricula page's own tab (إجراءات · حالة · توزيعات · توزيع سابق), here on the chosen curriculum.
     const editGroups = useMemo((): PageRibbonGroup[] => {
@@ -163,7 +201,7 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
         ];
         const statusCommands: PageRibbonCommand[] = CURRICULUM_STATUS_TABS.map((tab) => {
             const label = c[tab.labelKey];
-            const count = filterRows.filter((row) => matchesCurriculumEditFilter(row, tab.filter)).length;
+            const count = placeRows.filter((row) => matchesCurriculumEditFilter(row, tab.filter)).length;
 
             return {
                 id: tab.id,
@@ -190,7 +228,7 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
                 }
             },
         }));
-        const supersededCount = filterRows.filter((row) => matchesCurriculumEditFilter(row, { kind: 'superseded' })).length;
+        const supersededCount = placeRows.filter((row) => matchesCurriculumEditFilter(row, { kind: 'superseded' })).length;
 
         return [
             { id: 'curriculum-actions', label: c.ribbonActions, commands: actionCommands },
@@ -212,7 +250,8 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
                 ],
             },
         ];
-    }, [c, canManage, editFilter, filterRows, i18n, selected]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [c, canManage, editFilter, filterRows, i18n, selected, place]);
     useRegisterPageRibbon('edit', editGroups);
 
     const goTo = (page: number): void => {
@@ -223,15 +262,47 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
     const pages = Array.from({ length: pagination.last_page }, (_, index) => index + 1);
     const editYear = editing ? String(editing.curriculum.academic_year_id) : '';
 
+    // The «نظام الدرجات» columns (owner's request, 2026-12-12): the rail = the page's «حالة» views and «توزيع سابق» (the
+    // ribbon's tabs: the same counts and handler), the side column = the place filters and «إظهار الأعمدة».
+    const railItems = [
+        ...CURRICULUM_STATUS_TABS.map((tab) => ({
+            key: tab.id,
+            label: c[tab.labelKey],
+            icon: tab.icon,
+            count: placeRows.filter((row) => matchesCurriculumEditFilter(row, tab.filter)).length,
+            onSelect: () => setEditFilter(tab.filter),
+        })),
+        {
+            key: 'superseded',
+            label: c.ribbonSuperseded,
+            icon: CURRICULUM_SUPERSEDED_ICON,
+            count: placeRows.filter((row) => matchesCurriculumEditFilter(row, { kind: 'superseded' })).length,
+            onSelect: () => setEditFilter({ kind: 'superseded' }),
+        },
+    ];
+    const railCurrent =
+        editFilter.kind === 'superseded' ? 'superseded' : (CURRICULUM_STATUS_TABS.find((tab) => editFilterEquals(editFilter, tab.filter))?.id ?? '');
+
     return (
-        // The page scrolls up and down with a very thin scrollbar on the start (left) side.
         <div
-            ref={scrollRef}
-            className={`${sisListPageClass({ enrollments: false })} ${SCROLL_CLASS} p-4`}
-            style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', gap: '2.5rem', touchAction: 'pan-y' }}
+            className={sisListPageClass({ enrollments: false, extra: 'sis-curricula-all', hiddenScroll: true, flush: true })}
             dir="rtl"
             lang="ar"
         >
+          <div className="sis-admission-page-body">
+            <PageSystemShell
+                railLabel={i18n.overview.allCurricula}
+                rail={railItems}
+                current={railCurrent}
+                filters={placeSpecs}
+                years={academicYears ?? []}
+            >
+            {/* The page's own scrolling box (drag with a glide, a very thin bar on the start side), the middle column. */}
+            <div
+                ref={scrollRef}
+                className={`${SCROLL_CLASS} flex flex-col pb-4`}
+                style={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', gap: '2.5rem', touchAction: 'pan-y' }}
+            >
             <style>{SCROLL_STYLE}</style>
             <h1 className="sr-only">{i18n.overview.allCurricula}</h1>
             {shown.length === 0 ? <p className="px-1 py-2 text-sm">{c.linkedEmptyTitle}</p> : null}
@@ -293,6 +364,10 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
                     </ul>
                 </nav>
             ) : null}
+
+            </div>
+            </PageSystemShell>
+          </div>
 
             {editing ? (
                 <CurriculumCreateSheetDialog

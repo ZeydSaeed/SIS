@@ -30,9 +30,13 @@ function readHidden(): Record<string, string[]> {
     }
 }
 
-/** The plain tables of the middle column, in page order, with their named columns (1-based positions). */
+/**
+ * The plain tables of the middle column, in page order, with their named columns (1-based positions). Tables with the
+ * very same columns (one per curriculum on «كل المناهج») are one entry: one card shows / hides that column in all.
+ */
 function scan(root: HTMLElement): PageTable[] {
     const tables: PageTable[] = [];
+    const bySignature = new Map<string, PageTable>();
     root.querySelectorAll('table').forEach((table) => {
         const head = table.tHead?.rows[0] ?? null;
         // The timetable grids are periods × days, not a list of records: no column card.
@@ -49,14 +53,20 @@ function scan(root: HTMLElement): PageTable[] {
         if (columns.length < 2) {
             return;
         }
-        const index = tables.length;
-        table.setAttribute(TABLE_ATTR, String(index));
-        const caption =
-            table.getAttribute('aria-label') ??
-            table.caption?.textContent?.trim() ??
-            table.closest('section[aria-label]')?.getAttribute('aria-label') ??
-            '';
-        tables.push({ key: `${window.location.pathname}#${index}`, index, caption, columns });
+        const signature = JSON.stringify(columns);
+        let entry = bySignature.get(signature);
+        if (entry === undefined) {
+            const index = tables.length;
+            const caption =
+                table.getAttribute('aria-label') ??
+                table.caption?.textContent?.trim() ??
+                table.closest('section[aria-label]')?.getAttribute('aria-label') ??
+                '';
+            entry = { key: `${window.location.pathname}#${index}`, index, caption, columns };
+            bySignature.set(signature, entry);
+            tables.push(entry);
+        }
+        table.setAttribute(TABLE_ATTR, String(entry.index));
     });
 
     return tables;
