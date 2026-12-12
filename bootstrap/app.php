@@ -64,6 +64,16 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
 
+        // QA-D-006: a route id of more digits than an int holds (/students/999999999999999999999) passes whereNumber
+        // but cannot become the action's `int` parameter — a TypeError, i.e. HTTP 500. Such an id names no record: 404.
+        $exceptions->map(function (\TypeError $e): \Throwable {
+            $message = $e->getMessage();
+
+            return str_contains($message, 'must be of type int, string given, called in') && str_contains($message, 'Dispatcher.php')
+                ? new \Symfony\Component\HttpKernel\Exception\NotFoundHttpException('Not Found', $e)
+                : $e;
+        });
+
         $exceptions->render(function (SisDomainException $exception, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
                 $status = match (true) {
