@@ -32,6 +32,8 @@ final class EloquentAcademicYearRepository implements AcademicYearRepositoryInte
                 'status',
                 'created_at',
                 'updated_at',
+                'abbreviation',
+                'color_hue',
             ]);
 
         return $row === null ? null : $this->map($row);
@@ -52,6 +54,8 @@ final class EloquentAcademicYearRepository implements AcademicYearRepositoryInte
                 'status',
                 'created_at',
                 'updated_at',
+                'abbreviation',
+                'color_hue',
             ])
             ->map(fn (object $row): AcademicYearSnapshot => $this->map($row))
             ->all();
@@ -77,6 +81,39 @@ final class EloquentAcademicYearRepository implements AcademicYearRepositoryInte
         ]);
     }
 
+    public function update(int $id, string $name, string $startDate, string $endDate): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'academic_years'))
+            ->where('id', $id)
+            ->update([
+                'name' => $name,
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+                'updated_at' => now(),
+            ]);
+    }
+
+    public function makeCurrent(int $id): void
+    {
+        $table = SchemaHelper::qualified('academic', 'academic_years');
+        DB::table($table)->where('id', '<>', $id)->where('is_current', true)->update(['is_current' => false, 'updated_at' => now()]);
+        DB::table($table)->where('id', $id)->update(['is_current' => true, 'updated_at' => now()]);
+    }
+
+    public function setStatus(int $id, int $status): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'academic_years'))->where('id', $id)->update(['status' => $status, 'updated_at' => now()]);
+    }
+
+    public function setAppearance(int $id, ?string $abbreviation, ?int $colorHue): void
+    {
+        DB::table(SchemaHelper::qualified('academic', 'academic_years'))->where('id', $id)->update([
+            'abbreviation' => $abbreviation,
+            'color_hue' => $colorHue,
+            'updated_at' => now(),
+        ]);
+    }
+
     private function map(object $row): AcademicYearSnapshot
     {
         return new AcademicYearSnapshot(
@@ -89,6 +126,8 @@ final class EloquentAcademicYearRepository implements AcademicYearRepositoryInte
             status: (int) $row->status,
             createdAt: (string) $row->created_at,
             updatedAt: (string) $row->updated_at,
+            abbreviation: isset($row->abbreviation) ? (string) $row->abbreviation : null,
+            colorHue: isset($row->color_hue) ? (int) $row->color_hue : null,
         );
     }
 }

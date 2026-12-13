@@ -35,7 +35,12 @@ abstract class GradingController extends Controller
     protected function yearId(Request $request): int
     {
         $year = $this->years->resolve($request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null, $request);
-        abort_if($year === null, 404);
+        if ($year === null) {
+            // No academic year exists yet (a fresh database): a notice page instead of a blank 404.
+            throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                \Inertia\Inertia::render('errors/academic-year-required')->toResponse($request)->setStatusCode(409),
+            );
+        }
 
         return $year;
     }

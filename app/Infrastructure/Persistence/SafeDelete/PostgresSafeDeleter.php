@@ -156,6 +156,19 @@ final class PostgresSafeDeleter implements SafeDeleter
             'owned' => ['DELETE FROM security.user_roles WHERE directorate_id = {id}'],
         ],
         // Holiday of this school's calendar (shared / ministry holidays are not deletable here).
+        // Academic year (shared by every school; «السنوات الدراسية», 2026-12-13): refused while it is the current year;
+        // its own calendar goes with it — the other items, the breaks shared by every school, the terms. A term in
+        // use, a school's own holiday, an enrolment, a grade… anything else that names the year keeps it.
+        'academic_year' => [
+            'table' => 'academic.academic_years',
+            'scope' => 'TRUE',
+            'elsewhere' => ['sql' => 'SELECT 1 FROM academic.academic_years WHERE id = {id} AND is_current', 'linked_to' => 'current_year'],
+            'owned' => [
+                'DELETE FROM academic.year_events WHERE academic_year_id = {id}',
+                'DELETE FROM academic.holidays WHERE academic_year_id = {id} AND school_id IS NULL',
+                'DELETE FROM academic.terms WHERE academic_year_id = {id}',
+            ],
+        ],
         'holiday' => [
             'table' => 'academic.holidays',
             'scope' => 'school_id = {school}',

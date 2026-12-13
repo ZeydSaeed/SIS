@@ -71,6 +71,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('organization')->name('organization.')->middleware('require.school.context')->group(function (): void {
         // «المديريات والمدارس» — directorates → schools → branches (writes below; delete = deactivate).
         Route::get('/directorates-schools', [DirectorateSchoolPageController::class, 'index'])->name('directorates-schools.index');
+        // «السنوات الدراسية» (owner's requests, 2026-12-13): the list, each year's page (terms, breaks, other items),
+        // states, colours, current year, safe delete.
+        Route::get('/academic-years', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'index'])->name('academic-years.index');
+        Route::get('/academic-years/create', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'create'])->name('academic-years.create');
+        Route::get('/academic-years/{year}', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'show'])->whereNumber('year')->name('academic-years.show');
+        Route::post('/academic-years', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'store'])->name('academic-years.store');
+        Route::patch('/academic-years/{year}', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'update'])->whereNumber('year')->name('academic-years.update');
+        Route::post('/academic-years/status', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'status'])->name('academic-years.status');
+        Route::patch('/academic-years/appearance', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'appearance'])->name('academic-years.appearance');
+        Route::post('/academic-years/delete', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'destroy'])->name('academic-years.delete');
+        Route::post('/academic-years/{year}/current', [\App\Http\Controllers\Academic\AcademicYearPageController::class, 'makeCurrent'])->whereNumber('year')->name('academic-years.current');
         Route::post('/schools', [SchoolRegistryController::class, 'store'])->name('schools.store');
         Route::patch('/schools/{school}', [SchoolRegistryController::class, 'update'])
             ->whereNumber('school')

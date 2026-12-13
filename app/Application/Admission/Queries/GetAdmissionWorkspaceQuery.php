@@ -8,7 +8,8 @@ final readonly class GetAdmissionWorkspaceQuery implements Query
 {
     public function __construct(
         public int $schoolId,
-        public int $academicYearId,
+        /** null = no academic year exists yet (a fresh database): the workspace comes back empty. */
+        public ?int $academicYearId,
         public ?int $applicationPeriodId = null,
         public ?int $statusFilter = null,
         public bool $includeApplications = true,

@@ -53,7 +53,7 @@ function DashboardWorkspace() {
         () =>
             portalOnly
                 ? [{ title: i18n.portalResults.title, href: '/portal/results', icon: ScrollText, disabled: true }]
-                : getSisModuleNavItems().filter((item) => !item.sidebarOnly),
+                : getSisModuleNavItems().filter((item) => !item.sidebarOnly && !item.noDashboardTile),
         [portalOnly, i18n.portalResults.title],
     );
 

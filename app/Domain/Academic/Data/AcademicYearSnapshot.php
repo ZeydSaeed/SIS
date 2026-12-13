@@ -14,5 +14,7 @@ final readonly class AcademicYearSnapshot
         public int $status,
         public string $createdAt,
         public string $updatedAt,
+        public ?string $abbreviation = null,
+        public ?int $colorHue = null,
     ) {}
 }

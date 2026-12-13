@@ -355,6 +355,8 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(GradeLevelRepositoryInterface::class, EloquentGradeLevelRepository::class);
         $this->app->bind(TermRepositoryInterface::class, EloquentTermRepository::class);
         $this->app->bind(HolidayRepositoryInterface::class, EloquentHolidayRepository::class);
+        $this->app->bind(\App\Domain\Academic\Repositories\YearEventRepositoryInterface::class, \App\Infrastructure\Persistence\Academic\EloquentYearEventRepository::class);
+        $this->app->bind(\App\Application\Academic\Contracts\AcademicYearReadRepositoryInterface::class, \App\Infrastructure\Persistence\Academic\AcademicYearReadRepository::class);
         $this->app->bind(ExamRepositoryInterface::class, EloquentExamRepository::class);
         $this->app->bind(ExamAdministrationAuthorityPort::class, PermissionCatalogExamAuthority::class);
         $this->app->bind(GradeEntryScopePort::class, TeachingAssignmentGradeEntryScope::class);

@@ -124,6 +124,7 @@ export type HomeRibbonActionId =
 
 export type AddRibbonActionId =
     | 'directoratesSchools'
+    | 'academicYears'
     | 'addStudent'
     | 'addTeacher'
     | 'addHoliday'
@@ -333,6 +334,12 @@ const ADD_RIBBON_GROUPS: RibbonGroup[] = [
         id: 'school-data',
         label: 'المرافق والبيانات',
         items: [
+            {
+                id: 'academicYears',
+                label: 'السنوات الدراسية',
+                icon: CalendarDays,
+                iconTone: 'authority',
+            },
             {
                 id: 'roomsCatalogue',
                 label: 'الغرف الدراسية',
@@ -752,6 +759,8 @@ export function TitleBarRibbon({
         path === '/teachers' || path.startsWith('/teachers/') || isGradingLayoutPath(path);
     // «النتائج» pages take the «المناهج» ribbon surface (owner's request, 2026-11-28): styling only.
     const isResultsPage = path === '/results' || path.startsWith('/results/');
+    // «السنوات الدراسية» (owner's request, 2026-12-13): every group of the «تحرير» tab on one line, as «النتائج».
+    const isAcademicYearsPage = path === '/organization/academic-years' || path.startsWith('/organization/academic-years/');
     // Pages may own any chrome tab via registration (SSOT). home/edit/add merge with
     // static chrome; lists/tools/reports are replaced when the page registers them.
     const pageOwnsContentTab =
@@ -852,7 +861,7 @@ export function TitleBarRibbon({
     // «الجدول الدراسي» and «الحضور»: a group that does not fit the window folds into one button that opens its
     // commands (طي / إظهار); the other pages keep every group in the strip and scroll it sideways.
     // «النتائج» too (owner's request, 2026-11-28): every icon shows; a group that does not fit folds (طي / إظهار).
-    const accordion = isTimetablePage || isAttendancePage || isResultsPage;
+    const accordion = isTimetablePage || isAttendancePage || isResultsPage || isAcademicYearsPage;
     const bodyRef = useRef<HTMLDivElement | null>(null);
     const [collapsedCount, setCollapsedCount] = useState(0);
     // Groups stay unfolded: a strip wider than the window first tightens its spacing (before it ever scrolls).
@@ -983,6 +992,7 @@ export function TitleBarRibbon({
         isCurriculumRibbon ? 'sis-ribbon--curriculum-edit' : '',
         isCurriculumPage || isResultsPage ? 'sis-ribbon--curriculum-page' : '',
         isResultsPage ? 'sis-ribbon--results-page' : '',
+        isAcademicYearsPage ? 'sis-ribbon--one-line' : '',
         isEnrollmentsPage ? 'sis-ribbon--enrollments-page' : '',
         isStudentsPage ? 'sis-ribbon--students-page' : '',
         isAdmissionPage ? 'sis-ribbon--admission-page' : '',
@@ -1087,6 +1097,7 @@ export function TitleBarRibbon({
                 isCurriculumRibbon ? 'sis-ribbon--curriculum-edit' : '',
                 isCurriculumPage || isResultsPage ? 'sis-ribbon--curriculum-page' : '',
                 isResultsPage ? 'sis-ribbon--results-page' : '',
+        isAcademicYearsPage ? 'sis-ribbon--one-line' : '',
                 isEnrollmentsPage ? 'sis-ribbon--enrollments-page' : '',
                 isStudentsPage ? 'sis-ribbon--students-page' : '',
                 isAdmissionPage ? 'sis-ribbon--admission-page' : '',

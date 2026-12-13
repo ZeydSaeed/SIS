@@ -514,6 +514,10 @@ final class PermissionCatalog
         'organization.directorates.archive' => 'organization.directorates.archive',
         'organization.directorates.delete' => 'organization.directorates.archive',
         'organization.directorates.*' => 'organization.directorates.manage',
+        // «السنوات الدراسية»: shared by every school — seen with the directorates, changed with their permission.
+        'organization.academic-years.index' => 'organization.directorates.view',
+        'organization.academic-years.show' => 'organization.directorates.view',
+        'organization.academic-years.*' => 'organization.directorates.manage',
         'organization.schools.archive' => 'organization.schools.archive',
         'organization.schools.delete' => 'organization.schools.archive',
         'organization.schools.*' => 'organization.schools.manage',

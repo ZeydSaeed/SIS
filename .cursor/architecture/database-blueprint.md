@@ -149,7 +149,7 @@ Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مخ
 
 ---
 
-## Schema: `academic` (5 tables)
+## Schema: `academic` (6 tables)
 
 ### `academic.academic_years`
 
@@ -161,11 +161,34 @@ Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مخ
 | start_date | DATE | NOT NULL |
 | end_date | DATE | NOT NULL |
 | is_current | BOOLEAN | NOT NULL DEFAULT false |
-| status | SMALLINT | NOT NULL DEFAULT 1 |
+| status | SMALLINT | NOT NULL DEFAULT 1 (1 فعالة, 2 غير فعالة, 3 قيد الإعداد, 4 مغلقة, 5 مؤرشفة) |
+| abbreviation | VARCHAR(20) | NULL — «تلوين» |
+| color_hue | SMALLINT | NULL, 0–359 — «تلوين» |
 | created_at | TIMESTAMPTZ | NOT NULL |
 | updated_at | TIMESTAMPTZ | NOT NULL |
 
 **Indexes:** `UNIQUE(code)`, `PARTIAL(is_current) WHERE is_current = true`
+
+**Constraints:** `CHECK (status IN (1..5))`, `CHECK (NOT is_current OR status = 1)`, colour/abbreviation checks (migration `2026_12_13_120000_academic_year_appearance_status_and_events`). Never deleted while used — «حذف آمن» only (no reference anywhere, not current).
+
+**Year lock (2026-12-13, migration `2026_12_13_150000_lock_writes_of_closed_academic_years`):** a closed (4) or archived (5) year is read-only in every module — trigger `academic_year_lock` (function `academic.reject_locked_year_write()`, BEFORE INSERT/UPDATE/DELETE, old and new year) on **every** table with `academic_year_id` raises `academic.year_locked` (SQLSTATE `SY001`); `bootstrap/app.php` turns it into the page message / HTTP 409. `academic_years` itself is not guarded (reopen, colour). **A new table with `academic_year_id` must get the trigger** — `AcademicYearLockTriggersPostgreSqlTest` checks every one.
+
+### `academic.year_events`
+
+The year's dated items besides terms and holidays (owner's request, 2026-12-13). Shared by every school (no school_id).
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK |
+| academic_year_id | BIGINT | FK → academic_years (restrict) |
+| event_type | SMALLINT | NOT NULL, 1 exam period, 2 registration/admission, 3 occasion/activity, 4 other |
+| name | VARCHAR(150) | NOT NULL, not blank |
+| start_date | DATE | NOT NULL |
+| end_date | DATE | NOT NULL, `>= start_date` |
+| created_at | TIMESTAMP | NOT NULL |
+| updated_at | TIMESTAMP | NULL |
+
+**Indexes:** `BTREE(academic_year_id, start_date)` — every read is «events of one year in date order».
 
 ### `academic.terms`
 
@@ -207,7 +230,7 @@ Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مخ
 | name | VARCHAR(255) | NOT NULL |
 | start_date | DATE | NOT NULL |
 | end_date | DATE | NOT NULL |
-| holiday_type | SMALLINT | NOT NULL (1 official, 2 school, 3 break between terms) |
+| holiday_type | SMALLINT | NOT NULL (1 official, 2 school, 3 break between terms / mid-year, 4 spring break, 5 end-of-year break — 4/5 app-level, 2026-12-13) |
 | status | SMALLINT | NOT NULL DEFAULT 1 (1 in the calendar, 2 taken out — never deleted) |
 | created_at | TIMESTAMPTZ | NOT NULL |
 | updated_at | TIMESTAMPTZ | NULL |

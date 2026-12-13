@@ -6,6 +6,7 @@ import {
     BookOpen,
     Briefcase,
     CalendarCheck,
+    CalendarClock,
     CalendarDays,
     CalendarRange,
     ClipboardList,
@@ -46,6 +47,8 @@ export type SisModuleNavItem = {
     dashboardOnly?: boolean;
     /** Name and icon only: the module's page was removed, so it is not a link (`href` is only its key). */
     disabled?: boolean;
+    /** In the sidebar, not among the dashboard's module tiles. */
+    noDashboardTile?: boolean;
 };
 
 export type SisNavSection = {
@@ -56,6 +59,7 @@ export type SisNavSection = {
 };
 
 type ModuleKey =
+    | 'academicYears'
     | 'students'
     | 'guardians'
     | 'admission'
@@ -90,9 +94,11 @@ type ModuleKey =
 
 const MODULE_DEFS: Record<
     ModuleKey,
-    { href: string; icon: LucideIcon; dashboardOnly?: boolean; disabled?: boolean }
+    { href: string; icon: LucideIcon; dashboardOnly?: boolean; noDashboardTile?: boolean; disabled?: boolean }
 > = {
     // `disabled`: the page and its code were removed (owner's request, 2026-12-13) — name and icon only, no link.
+    // «السنوات الدراسية» (owner's request, 2026-12-13): a sidebar button; the dashboard tiles stay as they are.
+    academicYears: { href: '/organization/academic-years', icon: CalendarClock, noDashboardTile: true },
     students: { href: '/students/overview', icon: GraduationCap },
     guardians: { href: '/guardians', icon: UserRound, disabled: true },
     admission: { href: '/admission', icon: UserPlus },
@@ -135,6 +141,7 @@ function moduleItem(key: ModuleKey): SisModuleNavItem {
         href: def.href,
         icon: def.icon,
         dashboardOnly: def.dashboardOnly,
+        noDashboardTile: def.noDashboardTile,
         disabled: def.disabled,
     };
 }
@@ -147,6 +154,7 @@ export function getSisSidebarSections(): SisNavSection[] {
             titleAr: 'إدارة الطلاب',
             titleEn: 'Student Management',
             items: [
+                moduleItem('academicYears'),
                 moduleItem('admission'),
                 moduleItem('students'),
                 moduleItem('enrollments'),

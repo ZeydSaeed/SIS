@@ -24,6 +24,9 @@ final class GetAdmissionWorkspaceHandler implements QueryHandler
         assert($query instanceof GetAdmissionWorkspaceQuery);
 
         $schoolOptions = $this->admission->schoolOptions($query->allowedSchoolIds);
+        if ($query->academicYearId === null) {
+            return $this->emptyWorkspace($query, $schoolOptions);
+        }
         $shell = $this->admission->periodShell($query->schoolId, $query->academicYearId);
         // The current school applies only in its directorate's periods (NULL = legacy shared period).
         $summaries = $this->activePeriods->summarize(
@@ -84,6 +87,31 @@ final class GetAdmissionWorkspaceHandler implements QueryHandler
                 $query->academicYearId,
             ),
             periodCounts: $workspace['period_counts'] ?? [],
+            acceptedStudentsIncluded: $query->includeAcceptedStudents,
+            schoolOptions: $schoolOptions,
+        );
+    }
+
+    /**
+     * No academic year exists yet (a fresh database): nothing can be filed, so every list is empty.
+     *
+     * @param  list<array<string, mixed>>  $schoolOptions
+     */
+    private function emptyWorkspace(GetAdmissionWorkspaceQuery $query, array $schoolOptions): AdmissionWorkspaceDTO
+    {
+        return new AdmissionWorkspaceDTO(
+            periods: [],
+            applications: [],
+            documents: [],
+            gradeLevels: [],
+            schools: [],
+            branches: [],
+            departments: [],
+            specializations: [],
+            workflowSteps: [],
+            workflowProgress: $this->workflow->progress([], [], null),
+            pagination: ['page' => 1, 'per_page' => $query->perPage, 'total' => 0, 'total_pages' => 1],
+            statusTransitions: AdmissionWorkflowView::statusTransitions(),
             acceptedStudentsIncluded: $query->includeAcceptedStudents,
             schoolOptions: $schoolOptions,
         );

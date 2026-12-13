@@ -39,6 +39,7 @@ final class DeleteRecordHandler implements CommandHandler
         return match (true) {
             $table === 'other_school' => 'مدرسة أخرى ما زال يعمل فيها',
             $table === 'current_school' => 'المدرسة التي تعمل عليها الآن — بدّل إلى مدرسة أخرى أولاً',
+            $table === 'current_year' => 'السنة الدراسية الحالية — عيّن سنة أخرى حالية أولاً',
             $table === 'schools' => 'المدارس',
             $table === 'user_roles' => 'صلاحيات المستخدمين',
             in_array($table, ['applications', 'application_periods', 'application_transfers'], true) => 'القبول',

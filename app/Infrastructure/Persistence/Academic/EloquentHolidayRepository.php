@@ -77,6 +77,42 @@ final class EloquentHolidayRepository implements HolidayRepositoryInterface
         ]);
     }
 
+    public function listGlobal(int $academicYearId): array
+    {
+        return DB::table($this->table())
+            ->whereNull('school_id')
+            ->where('academic_year_id', $academicYearId)
+            ->orderBy('start_date')
+            ->orderBy('id')
+            ->get(self::COLUMNS)
+            ->map(fn (object $row): HolidaySnapshot => $this->snapshot($row))
+            ->all();
+    }
+
+    public function createGlobal(int $academicYearId, string $name, string $startDate, string $endDate, int $holidayType, string $at): int
+    {
+        return (int) DB::table($this->table())->insertGetId([
+            'academic_year_id' => $academicYearId,
+            'school_id' => null,
+            'name' => $name,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'holiday_type' => $holidayType,
+            'status' => self::ACTIVE,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]);
+    }
+
+    public function deleteGlobal(int $academicYearId, int $holidayId): void
+    {
+        DB::table($this->table())
+            ->whereNull('school_id')
+            ->where('academic_year_id', $academicYearId)
+            ->where('id', $holidayId)
+            ->delete();
+    }
+
     public function update(int $holidayId, string $name, string $startDate, string $endDate, int $holidayType, string $at): void
     {
         DB::table($this->table())->where('id', $holidayId)->update([

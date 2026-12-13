@@ -22,8 +22,22 @@ final class AcademicTermsWriter
      */
     public function apply(SaveAcademicTermsCommand $command, array $rows): array
     {
+        $payload = $this->sync($command->academicYearId, $rows);
+        $this->idempotency->store($command->idempotencyKey, SaveAcademicTermsHandler::COMMAND_NAME, $payload);
+
+        return $payload;
+    }
+
+    /**
+     * The year's term list as given (also used by «السنوات الدراسية»): changes, additions, stops of unused terms.
+     *
+     * @param  list<array{id: ?int, code: string, name: string, order: int, start: string, end: string}>  $rows
+     * @return array{added: int, changed: int, stopped: int}
+     */
+    public function sync(int $academicYearId, array $rows): array
+    {
         $current = [];
-        foreach ($this->terms->listAll($command->academicYearId) as $t) {
+        foreach ($this->terms->listAll($academicYearId) as $t) {
             $current[$t->id] = $t;
         }
         $listed = array_filter(array_map(static fn (array $r): ?int => $r['id'], $rows));
@@ -51,16 +65,14 @@ final class AcademicTermsWriter
         $changed = 0;
         foreach ($rows as $r) {
             if ($r['id'] === null) {
-                $this->terms->insert($command->academicYearId, $r['code'], $r['name'], $r['order'], $r['start'], $r['end']);
+                $this->terms->insert($academicYearId, $r['code'], $r['name'], $r['order'], $r['start'], $r['end']);
                 $added++;
             } else {
                 $this->terms->update($r['id'], $r['code'], $r['name'], $r['order'], $r['start'], $r['end']);
                 $changed++;
             }
         }
-        $payload = ['added' => $added, 'changed' => $changed, 'stopped' => $stopped];
-        $this->idempotency->store($command->idempotencyKey, SaveAcademicTermsHandler::COMMAND_NAME, $payload);
 
-        return $payload;
+        return ['added' => $added, 'changed' => $changed, 'stopped' => $stopped];
     }
 }

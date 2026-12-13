@@ -138,6 +138,7 @@ const ADD_ROUTES: Partial<Record<RibbonActionId, string>> = {
     addExam: '/exams',
     addTimetable: '/timetable',
     directoratesSchools: '/organization/directorates-schools',
+    academicYears: '/organization/academic-years',
     branchesDepartments: '/organization/branches',
     classesSections: '/organization/classes-sections',
     roomsCatalogue: '/organization/rooms',

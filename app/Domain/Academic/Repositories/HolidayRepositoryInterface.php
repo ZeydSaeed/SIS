@@ -29,4 +29,16 @@ interface HolidayRepositoryInterface
     public function update(int $holidayId, string $name, string $startDate, string $endDate, int $holidayType, string $at): void;
 
     public function setStatus(int $holidayId, int $status, string $at): void;
+
+    /**
+     * The year's breaks shared by every school (school_id NULL) — set on «السنوات الدراسية».
+     *
+     * @return list<HolidaySnapshot>
+     */
+    public function listGlobal(int $academicYearId): array;
+
+    public function createGlobal(int $academicYearId, string $name, string $startDate, string $endDate, int $holidayType, string $at): int;
+
+    /** Removes a shared break taken off the year's page (only a school_id NULL row of that year). */
+    public function deleteGlobal(int $academicYearId, int $holidayId): void;
 }

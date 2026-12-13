@@ -74,6 +74,19 @@ return Application::configure(basePath: dirname(__DIR__))
                 : $e;
         });
 
+        // A write into a closed / archived academic year, refused by the database trigger `academic_year_lock`
+        // (owner's request, 2026-12-13): the page's message instead of a 500, in every module.
+        $exceptions->render(function (\Illuminate\Database\QueryException $exception, Request $request) {
+            if (! str_contains($exception->getMessage(), 'academic.year_locked')) {
+                return null;
+            }
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => 'The academic year is closed or archived.', 'error_code' => 'academic.year_locked'], 409);
+            }
+
+            return redirect()->back()->withInput()->with('error', 'academic.year_locked');
+        });
+
         $exceptions->render(function (SisDomainException $exception, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
                 $status = match (true) {

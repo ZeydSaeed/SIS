@@ -1388,6 +1388,14 @@ body:has(.sis-chrome--word-tabs:not(.sis-chrome--sheets-above))
     max-width: none;
 }
 
+/* «السنوات الدراسية» (owner's request, 2026-12-13): each group's commands on one line, in order (a group that does
+   not fit the window folds into its button — the accordion). */
+.sis-ribbon--one-line.sis-ribbon--fit .sis-ribbon__group--commands .sis-ribbon__items {
+    flex-wrap: nowrap;
+    max-width: none;
+    justify-content: flex-start;
+}
+
 /* Status/distribution keep normal icon+label size like Add/Home tabs */
 .sis-ribbon--fit .sis-ribbon__group--commands .sis-ribbon__item {
     min-width: 3.4rem;
@@ -23711,3 +23719,154 @@ body.sis-student-result-print .sis-student-result__table tr {
     pointer-events: none;
 }
 .sis-grading-panel__head .sis-grading-icon-btn + .sis-grading-icon-btn::before { background: rgb(255 255 255 / 0.7); }
+
+/* ── «السنوات الدراسية» › the year's page (owner's request, 2026-12-13): fields sized to their content ─────────
+   Basic data on one row of the sheet grid (120 tracks): name 40, code 14, dates 22 + 22, state 22. Narrow: the name
+   takes the row, the other four share the next one. The calendar tables keep fixed column widths (code / type,
+   dates, days narrow; the name takes the rest). */
+.sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--name { grid-column: span 40; }
+.sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--code { grid-column: span 14; }
+.sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--date,
+.sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--state { grid-column: span 22; }
+
+@container sis-sheet (max-width: 52rem) {
+    .sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--name { grid-column: span 120; }
+    .sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--code,
+    .sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--date,
+    .sis-academic-year-sheet.sis-admission-sheet .sis-admission-sheet__row.sis-academic-year-basic > .sis-academic-year-field--state { grid-column: span 30; }
+}
+
+/* The page scrolls up and down with its scrollbar hidden (owner's request, 2026-12-13); the sheet rules would
+   otherwise clip it (overflow: hidden). The «نظام الدرجات» glide moves it. */
+.sis-admission-sheet.sis-academic-year-sheet.sis-scroll-hidden {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+.sis-admission-sheet.sis-academic-year-sheet.sis-scroll-hidden::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+.sis-academic-year-sheet .sis-academic-year-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    width: fit-content;
+}
+
+.sis-academic-year-sheet .sis-admission-sheet__banner {
+    padding: 0.4rem 0.75rem;
+    font-size: 0.85rem;
+}
+
+/* A grid item never grows past its section (the tables' inputs would otherwise widen the whole page). */
+.sis-academic-year-sheet .sis-admission-sheet__body > * {
+    min-width: 0;
+}
+
+.sis-academic-year-sheet .sis-admission-sheet__body {
+    padding: 0.6rem 0.75rem 0.75rem;
+    row-gap: 0.6rem;
+    /* column-gap stays the sheet's: it repeats across the grid's 120 tracks. */
+}
+
+/* Taller fields, as the other pages' forms (owner's request, 2026-12-13). */
+.sis-academic-year-sheet .sis-admission-sheet__label {
+    font-size: 0.78rem;
+}
+
+.sis-academic-year-sheet .sis-admission-sheet__control,
+.sis-academic-year-sheet .sis-admission-draft-select {
+    min-height: 2.35rem;
+    font-size: 0.875rem;
+}
+
+.sis-academic-year-sheet .sis-academic-year-add {
+    display: flex;
+    justify-content: flex-start;
+}
+
+/* ── «السنوات الدراسية» (owner's request, 2026-12-13): hidden scrollbars (the «نظام الدرجات» glide scrolls them very
+   smoothly), white tables, and each field type in its own light tint of the approved palette (Mist / Steel / Pearl
+   mixed into white, as the table theme's own tints). ─────────────────────────────────────────────────────────── */
+.sis-academic-years-page {
+    --sis-year-field-name: color-mix(in srgb, var(--sis-mist) 9%, #ffffff);
+    --sis-year-field-code: color-mix(in srgb, var(--sis-pearl) 55%, #ffffff);
+    --sis-year-field-kind: color-mix(in srgb, var(--sis-steel) 8%, #ffffff);
+    --sis-year-field-date: color-mix(in srgb, var(--sis-mist) 15%, #ffffff);
+    --sis-year-field-border: color-mix(in srgb, var(--sis-steel) 38%, #ffffff);
+    --sis-year-surface: #ffffff;
+}
+
+/* The list's card fills the page height and its rows scroll inside it (the page itself never scrolls). */
+.sis-academic-years-list section > .sis-admission-drafts-table.sis-admission-periods-table {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    max-height: 100%;
+    flex-direction: column;
+}
+
+.sis-academic-years-list .sis-admission-drafts-table.sis-admission-periods-table > .sis-admission-drafts-table__scroller {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+.sis-academic-years-page .sis-admission-drafts-table__scroller::-webkit-scrollbar {
+    width: 0;
+    display: none;
+}
+
+/* White tables and section bodies. */
+.sis-academic-years-page .sis-admission-drafts-table table tbody td,
+.sis-academic-years-page .sis-academic-year-sheet .sis-admission-sheet__body {
+    background-color: var(--sis-year-surface);
+}
+
+.sis-academic-years-page .sis-admission-drafts-table.sis-admission-periods-table {
+    background: var(--sis-year-surface);
+    border-radius: 0.45rem;
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--sis-oxford) 14%, transparent);
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-admission-sheet__section {
+    border-radius: 0.45rem;
+    overflow: hidden;
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--sis-oxford) 14%, transparent);
+}
+
+/* Field tints by meaning: name, code, type, dates. */
+.sis-academic-years-page .sis-academic-year-sheet .sis-admission-sheet__control {
+    border-color: var(--sis-year-field-border);
+    border-radius: 0.35rem;
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-academic-year-field--name .sis-admission-sheet__control {
+    background-color: var(--sis-year-field-name);
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-academic-year-field--code .sis-admission-sheet__control {
+    background-color: var(--sis-year-field-code);
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-academic-year-field--state .sis-admission-sheet__control {
+    background-color: var(--sis-year-field-kind);
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-academic-year-field--date .sis-admission-sheet__control {
+    background-color: var(--sis-year-field-date);
+}
+
+.sis-academic-years-page .sis-academic-year-sheet .sis-admission-sheet__control:focus {
+    border-color: var(--sis-steel);
+    outline: 2px solid color-mix(in srgb, var(--sis-steel) 35%, transparent);
+    outline-offset: 0;
+    background-color: var(--sis-year-surface);
+}
