@@ -103,7 +103,8 @@ final class EloquentEnrollmentPlacementRepository implements EnrollmentPlacement
     public function placementIsFull(int $classId, int $sectionId, int $academicYearId): bool
     {
         $classCapacity = EnrollmentClassRecord::query()->whereKey($classId)->lockForUpdate()->value('capacity');
-        $sectionCapacity = EnrollmentSectionRecord::query()->whereKey($sectionId)->lockForUpdate()->value('capacity');
+        $section = EnrollmentSectionRecord::query()->whereKey($sectionId)->lockForUpdate()->first(['capacity', 'max_capacity']);
+        $sectionCapacity = $section?->max_capacity ?? $section?->capacity;
 
         $active = static fn () => EnrollmentRecord::query()
             ->where('academic_year_id', $academicYearId)
@@ -115,5 +116,20 @@ final class EloquentEnrollmentPlacementRepository implements EnrollmentPlacement
         }
 
         return $classCapacity !== null && $active()->where('class_id', $classId)->count() >= (int) $classCapacity;
+    }
+
+    public function sectionOverAllowedCapacity(int $sectionId, int $academicYearId): bool
+    {
+        $section = EnrollmentSectionRecord::query()->whereKey($sectionId)->first(['capacity', 'max_capacity']);
+        if ($section === null || $section->capacity === null || $section->max_capacity === null) {
+            return false;
+        }
+
+        return EnrollmentRecord::query()
+            ->where('academic_year_id', $academicYearId)
+            ->where('section_id', $sectionId)
+            ->where('status', EnrollmentStatus::ACTIVE)
+            ->whereNull('effective_to')
+            ->count() >= (int) $section->capacity;
     }
 }

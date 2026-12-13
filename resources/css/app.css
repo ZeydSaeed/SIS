@@ -23870,3 +23870,17 @@ body.sis-student-result-print .sis-student-result__table tr {
     outline-offset: 0;
     background-color: var(--sis-year-surface);
 }
+
+/* «إضافة صف جديد» (owner's request, 2026-12-13): the rooms windows' grid, in two columns; the wide fields (the
+   description, the picked sections) take the whole line. */
+.sis-admission-sheet-dialog.sis-branches-sheet.sis-rooms-three.sis-rooms-three.sis-rooms-three.sis-class-form-two {
+    --sis-sheet-w: min(96vw, 36rem);
+}
+
+.sis-rooms-three.sis-class-form-two.sis-class-form-two .sis-admission-sheet__body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sis-rooms-three.sis-class-form-two .sis-admission-sheet__field.sis-branches-field--wide {
+    grid-column: 1 / -1 !important;
+}

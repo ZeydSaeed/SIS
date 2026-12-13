@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Enrollment\Results\UpdateSectionResult;
 use App\Application\Enrollment\Services\ApplyStructureStatusChange;
+use App\Application\Enrollment\Services\StructureDetails;
 use App\Domain\Enrollment\Contracts\HomeroomTeacherPort;
 use App\Domain\Enrollment\Repositories\EnrollmentStructureRepositoryInterface;
 use App\Domain\Enrollment\Services\EnrollmentStructureGuard;
@@ -25,6 +26,7 @@ final class UpdateSectionHandler implements CommandHandler
         private readonly HomeroomTeacherPort $homeroomTeachers,
         private readonly IdempotencyStore $idempotency,
         private readonly ApplyStructureStatusChange $statusChange,
+        private readonly StructureDetails $details,
     ) {}
 
     public function handle(Command $command): UpdateSectionResult
@@ -42,12 +44,11 @@ final class UpdateSectionHandler implements CommandHandler
             return UpdateSectionResult::failure('enrollment.section_not_found');
         }
 
-        $letter = SectionLetter::normalize($command->name) ?? trim($command->name);
-        $error = $this->guard->sectionNameError($command->name, $this->structure->sectionNameTaken($section->classId, $letter, $command->sectionId)) ?? $this->guard->capacityError(
-            $command->capacity,
-            $this->structure->countActiveEnrollmentsInSection($command->schoolId, $command->sectionId),
-            'enrollment.section',
-        );
+        $letter = SectionLetter::name($command->name) ?? trim($command->name);
+        $enrolled = $this->structure->countActiveEnrollmentsInSection($command->schoolId, $command->sectionId);
+        $error = $this->guard->sectionNameError($command->name, $this->structure->sectionNameTaken($section->classId, $letter, $command->sectionId))
+            ?? $this->guard->capacityError($command->capacity, $enrolled, 'enrollment.section')
+            ?? $this->details->sectionError($section->classId, $command->sectionId, $command->withDetails, $command->capacity, $command->maxCapacity, $enrolled, $command->description, $command->code);
         // An unchanged homeroom stays valid even if that teacher later left the school.
         if ($error === null
             && $command->homeroomTeacherId !== null
@@ -69,6 +70,7 @@ final class UpdateSectionHandler implements CommandHandler
                 $command->homeroomTeacherId,
                 $at,
             );
+            $this->details->writeSection($command->schoolId, $command->sectionId, $command->withDetails, $command->maxCapacity, $command->description, $command->code, $at);
             $this->statusChange->forSection($command->schoolId, $command->sectionId, $section->classId, $section->status, $command->status, $at);
             $this->idempotency->store($key, self::COMMAND_NAME, ['section_id' => $command->sectionId]);
         });

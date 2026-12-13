@@ -351,6 +351,148 @@ final class EloquentEnrollmentStructureRepository implements EnrollmentStructure
             ->update($appearance->toArray() + ['updated_at' => $at]);
     }
 
+    public function classNameTakenInDepartment(int $schoolId, int $academicYearId, ?int $departmentId, string $name, ?int $exceptClassId = null): bool
+    {
+        $this->setSchoolGuc($schoolId);
+
+        return DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->where('name', trim($name))
+            ->when($departmentId === null, fn ($query) => $query->whereNull('department_id'), fn ($query) => $query->where('department_id', $departmentId))
+            ->when($exceptClassId !== null, fn ($query) => $query->where('id', '!=', $exceptClassId))
+            ->exists();
+    }
+
+    private const STANDARD_GRADES = ['الأول' => 1, 'الثاني' => 2, 'الثالث' => 3];
+
+    public function gradeLevelIdForName(string $name): int
+    {
+        $name = trim($name);
+        $table = SchemaHelper::qualified('academic', 'grade_levels');
+        $find = static fn (): ?int => ($id = DB::table($table)->where('name', $name)->orderBy('level_order')->value('id')) !== null ? (int) $id : null;
+        $found = $find();
+        if ($found !== null) {
+            return $found;
+        }
+        DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['academic.grade_levels']);
+        $found = $find();
+        if ($found !== null) {
+            return $found;
+        }
+        $order = self::STANDARD_GRADES[$name] ?? ((int) DB::table($table)->max('level_order')) + 1;
+        $code = 'G'.$order;
+        if (DB::table($table)->where('code', $code)->exists()) {
+            $code = 'G'.(((int) DB::table($table)->max('id')) + 1);
+        }
+
+        return (int) DB::table($table)->insertGetId([
+            'code' => $code,
+            'name' => mb_substr($name, 0, 100),
+            'level_order' => $order,
+            'education_stage' => 3,
+            'status' => 1,
+        ]);
+    }
+
+    public function classDepartmentId(int $schoolId, int $classId): ?int
+    {
+        $this->setSchoolGuc($schoolId);
+        $id = DB::table(SchemaHelper::qualified('enrollment', 'classes'))->where('id', $classId)->where('school_id', $schoolId)->value('department_id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
+    public function branchDepartmentError(int $schoolId, ?int $branchId, ?int $departmentId): ?string
+    {
+        if ($branchId === null) {
+            return $departmentId === null ? null : 'enrollment.class_branch_required';
+        }
+        $branchOk = DB::table(SchemaHelper::qualified('organization', 'branches'))
+            ->where('id', $branchId)->where('school_id', $schoolId)->where('status', 1)->exists();
+        if (! $branchOk) {
+            return 'enrollment.class_branch_invalid';
+        }
+
+        return $departmentId === null || DB::table(SchemaHelper::qualified('organization', 'departments'))
+            ->where('id', $departmentId)->where('school_id', $schoolId)->where('status', 1)
+            ->where(fn ($q) => $q->where('branch_id', $branchId)->orWhereNull('branch_id'))
+            ->exists() ? null : 'enrollment.class_department_invalid';
+    }
+
+    public function classCodeTaken(int $schoolId, int $academicYearId, string $code, ?int $exceptClassId = null): bool
+    {
+        $this->setSchoolGuc($schoolId);
+
+        return DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->where('code', $code)
+            ->when($exceptClassId !== null, fn ($query) => $query->where('id', '!=', $exceptClassId))
+            ->exists();
+    }
+
+    public function sectionCodeTaken(int $classId, string $code, ?int $exceptSectionId = null): bool
+    {
+        return DB::table(SchemaHelper::qualified('enrollment', 'sections'))
+            ->where('class_id', $classId)
+            ->where('code', $code)
+            ->when($exceptSectionId !== null, fn ($query) => $query->where('id', '!=', $exceptSectionId))
+            ->exists();
+    }
+
+    public function writeClassDetails(int $schoolId, int $classId, ?int $branchId, ?int $departmentId, ?string $description, ?string $code, string $at): void
+    {
+        $this->setSchoolGuc($schoolId);
+        DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('id', $classId)
+            ->where('school_id', $schoolId)
+            ->update(($code !== null ? ['code' => $code] : []) + [
+                'branch_id' => $branchId,
+                'department_id' => $departmentId,
+                'description' => $description,
+                'updated_at' => $at,
+            ]);
+    }
+
+    public function writeSectionDetails(int $schoolId, int $sectionId, ?int $maxCapacity, ?string $description, ?string $code, string $at): void
+    {
+        $this->requireSectionInSchool($schoolId, $sectionId, activeOnly: false);
+        DB::table(SchemaHelper::qualified('enrollment', 'sections'))
+            ->where('id', $sectionId)
+            ->update(($code !== null ? ['code' => $code] : []) + [
+                'max_capacity' => $maxCapacity,
+                'description' => $description,
+                'updated_at' => $at,
+            ]);
+    }
+
+    public function detailsForYear(int $schoolId, int $academicYearId): array
+    {
+        $this->setSchoolGuc($schoolId);
+        $classes = DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $academicYearId)
+            ->get(['id', 'branch_id', 'department_id', 'description']);
+        $sections = DB::table(SchemaHelper::qualified('enrollment', 'sections').' as s')
+            ->join(SchemaHelper::qualified('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('c.school_id', $schoolId)
+            ->where('c.academic_year_id', $academicYearId)
+            ->get(['s.id', 's.max_capacity', 's.description']);
+
+        return [
+            'classes' => $classes->mapWithKeys(static fn (object $r): array => [(int) $r->id => [
+                'branch_id' => $r->branch_id !== null ? (int) $r->branch_id : null,
+                'department_id' => $r->department_id !== null ? (int) $r->department_id : null,
+                'description' => $r->description !== null ? (string) $r->description : null,
+            ]])->all(),
+            'sections' => $sections->mapWithKeys(static fn (object $r): array => [(int) $r->id => [
+                'max_capacity' => $r->max_capacity !== null ? (int) $r->max_capacity : null,
+                'description' => $r->description !== null ? (string) $r->description : null,
+            ]])->all(),
+        ];
+    }
+
     public function activeSectionCapacitySum(int $schoolId, int $classId): int
     {
         $this->setSchoolGuc($schoolId);

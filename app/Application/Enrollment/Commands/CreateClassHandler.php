@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Enrollment\Results\CreateClassResult;
 use App\Application\Enrollment\Services\ApplyStructureStatusChange;
+use App\Application\Enrollment\Services\StructureDetails;
 use App\Domain\Enrollment\Repositories\EnrollmentStructureRepositoryInterface;
 use App\Domain\Enrollment\Services\EnrollmentStructureGuard;
 use App\Domain\Enrollment\Support\EnrollmentIdempotencyGuard;
@@ -23,6 +24,7 @@ final class CreateClassHandler implements CommandHandler
         private readonly EnrollmentStructureGuard $guard,
         private readonly IdempotencyStore $idempotency,
         private readonly ApplyStructureStatusChange $statusChange,
+        private readonly StructureDetails $details,
     ) {}
 
     public function handle(Command $command): CreateClassResult
@@ -34,29 +36,32 @@ final class CreateClassHandler implements CommandHandler
             return CreateClassResult::fromIdempotency((int) $cached['class_id']);
         }
 
-        if (! $this->structure->gradeLevelExists($command->gradeLevelId)) {
+        $gradeLevelId = $this->details->gradeLevelFor($command->gradeLevelId, $command->name);
+        if (! $this->structure->gradeLevelExists($gradeLevelId)) {
             return CreateClassResult::failure('enrollment.class_grade_level_invalid');
         }
 
         $error = $this->guard->nameError(
             $command->name,
-            $this->structure->classNameTaken($command->schoolId, $command->academicYearId, $command->name),
+            $this->details->classNameTaken($command->schoolId, $command->academicYearId, $command->name, null, $command->withDetails, $command->departmentId),
             'enrollment.class',
-        ) ?? $this->guard->capacityError($command->capacity, 0, 'enrollment.class');
+        ) ?? $this->guard->capacityError($command->capacity, 0, 'enrollment.class')
+            ?? $this->details->classError($command->schoolId, $command->academicYearId, null, $command->withDetails, $command->branchId, $command->departmentId, $command->description, $command->code);
         if ($error !== null) {
             return CreateClassResult::failure($error);
         }
 
         $at = now()->toIso8601String();
-        $classId = $this->unitOfWork->transaction(function () use ($command, $key, $at): int {
+        $classId = $this->unitOfWork->transaction(function () use ($command, $key, $at, $gradeLevelId): int {
             $id = $this->structure->createClass(
                 $command->schoolId,
                 $command->academicYearId,
-                $command->gradeLevelId,
+                $gradeLevelId,
                 $command->name,
                 $command->capacity,
                 $at,
             );
+            $this->details->writeClass($command->schoolId, $id, $command->withDetails, $command->branchId, $command->departmentId, $command->description, $command->code, $at);
             $this->statusChange->forClass($command->schoolId, $id, EnrollmentStructureStatus::Active->value, $command->status, $at);
             $this->idempotency->store($key, self::COMMAND_NAME, ['class_id' => $id]);
 

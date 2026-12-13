@@ -35,8 +35,12 @@ class SaveSectionRequest extends FormRequest
             'capacity' => ['nullable', 'integer', 'min:1', 'max:'.EnrollmentStructureGuard::MAX_CAPACITY],
             'homeroom_teacher_id' => ['nullable', 'integer', 'min:1'],
             'school_id' => ['prohibited'],
-            'code' => ['prohibited'],
             'status' => ['sometimes', 'integer', 'in:1,2'],
+            // «الصفوف والشعب» details (2026-12-13): sent together (`with_details`), else left as they are.
+            'with_details' => ['sometimes', 'boolean'],
+            'max_capacity' => ['nullable', 'integer', 'min:1', 'max:'.EnrollmentStructureGuard::MAX_CAPACITY],
+            'description' => ['nullable', 'string', 'max:'.EnrollmentStructureGuard::MAX_DESCRIPTION_LENGTH],
+            'code' => ['nullable', 'string', 'max:'.EnrollmentStructureGuard::MAX_CODE_LENGTH],
         ],
             // «الحالة» (نشط / غير نشط) is part of this form (in:1,2 above) — every other sensitive field stays prohibited.
             Arr::except(SecuritySensitiveFieldGuard::prohibitedRules(), ['status']),

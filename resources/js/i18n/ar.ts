@@ -1121,6 +1121,25 @@ export const ar = {
         cancel: 'إلغاء',
         expand: 'عرض البيانات',
         collapse: 'إخفاء البيانات',
+        // «الفرع والاختصاص» and the class / section details (owner's request, 2026-12-13).
+        branch: 'الفرع',
+        department: 'الاختصاص',
+        allDepartments: 'كل الاختصاصات',
+        noDepartment: 'بلا اختصاص',
+        pickDepartment: 'اختر الفرع والاختصاص أولاً من العمود الجانبي لإضافة صفوفه.',
+        noBranches: 'لا توجد فروع واختصاصات فعالة — أضفها من «الفروع والاختصاصات» أولاً.',
+        description: 'الوصف',
+        code: 'الرمز',
+        codeHint: 'اتركه فارغاً ليُولَّد تلقائياً',
+        other: 'أخرى',
+        otherName: 'الاسم (أخرى)',
+        allowedCapacity: 'السعة المسموح بها',
+        maxCapacity: 'الحد الأقصى',
+        maxCapacityHint: 'لا يُقبل تسجيل بعده؛ بعد السعة المسموح بها يُقبل مع تنبيه',
+        singleSection: 'شعبة واحدة',
+        singleSectionHint: 'لم تختر شعبة — سيُضاف الصف بشعبة واحدة لا يظهر حرفها.',
+        removeSection: 'إزالة الشعبة',
+        status: 'الحالة',
     },
     orgRibbon: {
         status: 'الحالة',
@@ -2050,7 +2069,20 @@ export const ar = {
             'enrollment.class_name_invalid':
                 'اسم الصف مطلوب (100 حرف كحد أقصى).',
             'enrollment.class_name_taken':
-                'يوجد صف بهذا الاسم في السنة الدراسية.',
+                'يوجد صف بهذا الاسم في الاختصاص نفسه في السنة الدراسية.',
+            'enrollment.class_branch_required': 'اختر الفرع قبل الاختصاص.',
+            'enrollment.class_branch_invalid': 'الفرع غير موجود أو غير فعال في هذه المدرسة.',
+            'enrollment.class_department_invalid': 'الاختصاص غير فعال أو لا يتبع الفرع المختار.',
+            'enrollment.class_code_invalid': 'رمز الصف: حتى 20 حرفاً أو رقماً أو شرطة، بلا مسافات.',
+            'enrollment.class_code_taken': 'يوجد صف بهذا الرمز في السنة الدراسية.',
+            'enrollment.class_description_invalid': 'الوصف لا يزيد عن 1000 حرف.',
+            'enrollment.section_code_invalid': 'رمز الشعبة: حتى 20 حرفاً أو رقماً أو شرطة، بلا مسافات.',
+            'enrollment.section_code_taken': 'توجد شعبة بهذا الرمز في الصف.',
+            'enrollment.section_description_invalid': 'الوصف لا يزيد عن 1000 حرف.',
+            'enrollment.section_max_capacity_invalid': 'الحد الأقصى يجب أن يكون بين 1 و500.',
+            'enrollment.section_max_below_capacity': 'الحد الأقصى لا يقل عن السعة المسموح بها.',
+            'enrollment.section_max_below_enrolled': 'الحد الأقصى لا يقل عن عدد الطلاب المسجلين في الشعبة.',
+            'enrollment.section_over_allowed_capacity': 'سُجّل الطالب، لكن الشعبة تجاوزت سعتها المسموح بها (ضمن الحد الأقصى).',
             'enrollment.class_capacity_invalid':
                 'سعة الصف يجب أن تكون بين 1 و500.',
             'enrollment.class_capacity_below_enrolled':
@@ -2062,7 +2094,7 @@ export const ar = {
             'enrollment.section_name_invalid':
                 'اسم الشعبة مطلوب (100 حرف كحد أقصى).',
             'enrollment.section_letter_invalid':
-                'الشعبة يجب أن تكون أحد الحروف A أو B أو C.',
+                'اسم الشعبة: A أو B أو C، أو اسم آخر حتى 50 حرفاً.',
             'enrollment.section_name_taken': 'هذه الشعبة موجودة في الصف.',
             'enrollment.section_capacity_invalid':
                 'سعة الشعبة يجب أن تكون بين 1 و500.',

@@ -26,8 +26,15 @@ interface EnrollmentPlacementRepositoryInterface
     public function departmentBelongsToSchool(int $departmentId, int $schoolId, ?int $branchId): bool;
 
     /**
-     * True when the class or section capacity (if set) is already taken by active enrollments.
+     * True when the class capacity or the section's limit (if set) is already taken by active enrollments. The
+     * section's limit is its «الحد الأقصى» (`max_capacity`) when set, otherwise its capacity (2026-12-13).
      * Locks both rows — call inside the enrollment transaction.
      */
     public function placementIsFull(int $classId, int $sectionId, int $academicYearId): bool;
+
+    /**
+     * True when the section's «السعة المسموح بها» (`capacity`) is already reached while a higher «الحد الأقصى» still
+     * lets the enrollment through — the enrollment is made, with a warning. Call inside the enrollment transaction.
+     */
+    public function sectionOverAllowedCapacity(int $sectionId, int $academicYearId): bool;
 }

@@ -56,6 +56,39 @@ interface EnrollmentStructureRepositoryInterface
     /** «الاختصار واللون» of a class ('class') or section ('section') of the school. */
     public function setAppearance(string $target, int $schoolId, int $id, DisplayAppearance $appearance, string $at): void;
 
+    /**
+     * «الصفوف والشعب» details (2026-12-13): a class's branch / department («الاختصاص»), description and typed code;
+     * a section's «الحد الأقصى», description and typed code. Written in the caller's transaction after the row.
+     */
+    public function classNameTakenInDepartment(int $schoolId, int $academicYearId, ?int $departmentId, string $name, ?int $exceptClassId = null): bool;
+
+    public function classDepartmentId(int $schoolId, int $classId): ?int;
+
+    /**
+     * The grade level a class takes from its name (owner's request, 2026-12-13 — «المرحلة» is no longer asked):
+     * the level of that name, made when missing — الأول / الثاني / الثالث as G1 / G2 / G3 (the reference seed),
+     * any other name after the last level.
+     */
+    public function gradeLevelIdForName(string $name): int;
+
+    /** Null when the branch / department may hold a class of the school (both active; the department in the branch). */
+    public function branchDepartmentError(int $schoolId, ?int $branchId, ?int $departmentId): ?string;
+
+    public function classCodeTaken(int $schoolId, int $academicYearId, string $code, ?int $exceptClassId = null): bool;
+
+    public function sectionCodeTaken(int $classId, string $code, ?int $exceptSectionId = null): bool;
+
+    /** `code` null keeps the code it has. */
+    public function writeClassDetails(int $schoolId, int $classId, ?int $branchId, ?int $departmentId, ?string $description, ?string $code, string $at): void;
+
+    /** `code` null keeps the code it has. */
+    public function writeSectionDetails(int $schoolId, int $sectionId, ?int $maxCapacity, ?string $description, ?string $code, string $at): void;
+
+    /**
+     * @return array{classes: array<int, array{branch_id: ?int, department_id: ?int, description: ?string}>, sections: array<int, array{max_capacity: ?int, description: ?string}>}
+     */
+    public function detailsForYear(int $schoolId, int $academicYearId): array;
+
     /** Sum of the capacities of the class's active sections (a section without a capacity counts 0). */
     public function activeSectionCapacitySum(int $schoolId, int $classId): int;
 

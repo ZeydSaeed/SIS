@@ -35,6 +35,19 @@ export type SisSectionRef = {
     name: string;
 };
 
+/** The «أخرى» choice of the class / section pick-lists: the name is typed instead (owner's request, 2026-12-13). */
+export const SIS_OTHER_OPTION = 'other';
+
+/**
+ * One rule for showing a class with its section everywhere (owner's request, 2026-12-13): a class with a single
+ * section shows as the class alone — no «A». `sectionsInClass` = the class's active sections.
+ */
+export function classSectionLabel(className: string, sectionName: string | null | undefined, sectionsInClass: number): string {
+    const section = (sectionName ?? '').trim();
+
+    return sectionsInClass <= 1 || section === '' ? className : `${className} ${section}`;
+}
+
 export function sisClassLabel(value: string): string {
     return SIS_CLASS_OPTIONS.find((item) => item.value === value)?.label ?? '';
 }

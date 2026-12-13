@@ -69,6 +69,8 @@ final class EnrollStudentHandler implements CommandHandler
             if ($this->placement->placementIsFull($command->classId, $command->sectionId, $command->academicYearId)) {
                 throw PlacementCapacityReachedException::forPlacement($command->classId, $command->sectionId);
             }
+            // Past «السعة المسموح بها» but within «الحد الأقصى»: enrolled, with a warning (2026-12-13).
+            $overAllowed = $this->placement->sectionOverAllowedCapacity($command->sectionId, $command->academicYearId);
 
             $enrollmentNumber = $this->enrollments->generateEnrollmentNumber(
                 $command->schoolId,
@@ -101,7 +103,7 @@ final class EnrollStudentHandler implements CommandHandler
                 occurredAt: new \DateTimeImmutable,
             ));
 
-            return ['id' => $enrollmentId, 'enrollment_number' => $enrollmentNumber];
+            return ['id' => $enrollmentId, 'enrollment_number' => $enrollmentNumber, 'over_allowed' => $overAllowed];
         });
 
         if ($command->idempotencyKey !== null) {
@@ -115,6 +117,9 @@ final class EnrollStudentHandler implements CommandHandler
             && ! $this->placement->hasActiveCurriculum($command->departmentId, $command->classId, $command->academicYearId)
             ? ['enrollment.no_curriculum_for_placement']
             : [];
+        if ($result['over_allowed']) {
+            $warnings[] = 'enrollment.section_over_allowed_capacity';
+        }
 
         return EnrollStudentResult::success($result['id'], $result['enrollment_number'], $warnings);
     }

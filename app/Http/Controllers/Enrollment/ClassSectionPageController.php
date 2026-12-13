@@ -30,6 +30,10 @@ use App\Application\Enrollment\Queries\GetClassStructureHandler;
 use App\Application\Enrollment\Queries\GetClassStructureQuery;
 use App\Application\Enrollment\Queries\GetStructureAppearanceHandler;
 use App\Application\Enrollment\Queries\GetStructureAppearanceQuery;
+use App\Application\Enrollment\Queries\GetStructureDetailsHandler;
+use App\Application\Enrollment\Queries\GetStructureDetailsQuery;
+use App\Application\Organization\Queries\GetBranchStructureHandler;
+use App\Application\Organization\Queries\GetBranchStructureQuery;
 use App\Application\Shared\Results\ApplicationResult;
 use App\Application\Teachers\Queries\GetTeacherRosterHandler;
 use App\Application\Teachers\Queries\GetTeacherRosterQuery;
@@ -76,6 +80,8 @@ final class ClassSectionPageController extends Controller
         ListGradeLevelsHandler $gradeLevels,
         GetTeacherRosterHandler $roster,
         GetStructureAppearanceHandler $appearance,
+        GetStructureDetailsHandler $detailsQuery,
+        GetBranchStructureHandler $branchStructure,
     ): Response {
         $user = $request->user();
         assert($user !== null);
@@ -94,14 +100,15 @@ final class ClassSectionPageController extends Controller
         if ($academicYearId !== null) {
             $result = $structure->handle(new GetClassStructureQuery($schoolId, $academicYearId));
             $look = $appearance->handle(new GetStructureAppearanceQuery($schoolId, $academicYearId));
-            $classes = array_map(static fn (ClassDTO $c): array => ($look['classes'][$c->id] ?? ['abbreviation' => null, 'color_hue' => null]) + [
+            $details = $detailsQuery->handle(new GetStructureDetailsQuery($schoolId, $academicYearId));
+            $classes = array_map(static fn (ClassDTO $c): array => ($look['classes'][$c->id] ?? ['abbreviation' => null, 'color_hue' => null]) + ($details['classes'][$c->id] ?? ['branch_id' => null, 'department_id' => null, 'description' => null]) + [
                 'id' => $c->id,
                 'code' => $c->code,
                 'name' => $c->name,
                 'grade_level_id' => $c->gradeLevelId,
                 'capacity' => $c->capacity,
                 'status' => $c->status,
-                'sections' => array_map(static fn (SectionDTO $s): array => ($look['sections'][$s->id] ?? ['abbreviation' => null, 'color_hue' => null]) + [
+                'sections' => array_map(static fn (SectionDTO $s): array => ($look['sections'][$s->id] ?? ['abbreviation' => null, 'color_hue' => null]) + ($details['sections'][$s->id] ?? ['max_capacity' => null, 'description' => null]) + [
                     'id' => $s->id,
                     'code' => $s->code,
                     'name' => $s->name,
@@ -138,6 +145,21 @@ final class ClassSectionPageController extends Controller
                 $gradeLevels->handle(new ListGradeLevelsQuery),
             ),
             'teachers' => $teachers,
+            // «الفرع والاختصاص» (2026-12-13): as on «الفروع والاختصاصات» — the active branches and their departments.
+            'branches' => array_map(static fn (array $b): array => [
+                'id' => $b['id'],
+                'code' => $b['code'],
+                'name' => $b['name'],
+                'abbreviation' => $b['abbreviation'],
+                'color_hue' => $b['color_hue'],
+                'departments' => array_map(static fn (array $d): array => [
+                    'id' => $d['id'],
+                    'code' => $d['code'],
+                    'name' => $d['name'],
+                    'abbreviation' => $d['abbreviation'] ?? null,
+                    'color_hue' => $d['color_hue'] ?? null,
+                ], $b['departments']),
+            ], $branchStructure->handle(new GetBranchStructureQuery($schoolId))),
             'filters' => ['academic_year_id' => $academicYearId],
             'authorization' => [
                 'can_manage' => $this->authorization->userHasPermission($user, Permission::ENROLLMENT_UPDATE),
@@ -152,11 +174,16 @@ final class ClassSectionPageController extends Controller
         $result = $handler->handle(new CreateClassCommand(
             schoolId: $schoolId,
             academicYearId: (int) $request->validated('academic_year_id'),
-            gradeLevelId: (int) $request->validated('grade_level_id'),
+            gradeLevelId: (int) ($request->validated('grade_level_id') ?? 0),
             name: (string) $request->validated('name'),
             capacity: $this->nullableInt($request->validated('capacity')),
             idempotencyKey: $key,
             status: $this->nullableInt($request->validated('status')),
+            withDetails: $request->boolean('with_details'),
+            branchId: $this->nullableInt($request->validated('branch_id')),
+            departmentId: $this->nullableInt($request->validated('department_id')),
+            description: $this->nullableText($request->validated('description')),
+            code: $this->nullableText($request->validated('code')),
         ));
 
         // Sections picked with the new class (A / B / C); none = a class without sections.
@@ -184,11 +211,16 @@ final class ClassSectionPageController extends Controller
         $result = $handler->handle(new UpdateClassCommand(
             schoolId: $this->schoolContext->requireId(),
             classId: $class,
-            gradeLevelId: (int) $request->validated('grade_level_id'),
+            gradeLevelId: (int) ($request->validated('grade_level_id') ?? 0),
             name: (string) $request->validated('name'),
             capacity: $this->nullableInt($request->validated('capacity')),
             idempotencyKey: $request->header('X-Idempotency-Key'),
             status: $this->nullableInt($request->validated('status')),
+            withDetails: $request->boolean('with_details'),
+            branchId: $this->nullableInt($request->validated('branch_id')),
+            departmentId: $this->nullableInt($request->validated('department_id')),
+            description: $this->nullableText($request->validated('description')),
+            code: $this->nullableText($request->validated('code')),
         ));
 
         return $this->respond($request, $result, 'enrollment.web.class.update', 'class', 'flash.structure.classUpdated');
@@ -238,6 +270,10 @@ final class ClassSectionPageController extends Controller
             homeroomTeacherId: $this->nullableInt($request->validated('homeroom_teacher_id')),
             idempotencyKey: $request->header('X-Idempotency-Key'),
             status: $this->nullableInt($request->validated('status')),
+            withDetails: $request->boolean('with_details'),
+            maxCapacity: $this->nullableInt($request->validated('max_capacity')),
+            description: $this->nullableText($request->validated('description')),
+            code: $this->nullableText($request->validated('code')),
         ));
 
         return $this->respond($request, $result, 'enrollment.web.section.store', 'section', 'flash.structure.sectionCreated');
@@ -253,6 +289,10 @@ final class ClassSectionPageController extends Controller
             homeroomTeacherId: $this->nullableInt($request->validated('homeroom_teacher_id')),
             idempotencyKey: $request->header('X-Idempotency-Key'),
             status: $this->nullableInt($request->validated('status')),
+            withDetails: $request->boolean('with_details'),
+            maxCapacity: $this->nullableInt($request->validated('max_capacity')),
+            description: $this->nullableText($request->validated('description')),
+            code: $this->nullableText($request->validated('code')),
         ));
 
         return $this->respond($request, $result, 'enrollment.web.section.update', 'section', 'flash.structure.sectionUpdated');
@@ -321,6 +361,13 @@ final class ClassSectionPageController extends Controller
         $redirect = redirect()->back()->with('success', $flash);
 
         return $result->warnings === [] ? $redirect : $redirect->with('toast', ['type' => 'warning', 'message' => $result->warnings[0]]);
+    }
+
+    private function nullableText(mixed $value): ?string
+    {
+        $text = is_string($value) ? trim($value) : '';
+
+        return $text === '' ? null : $text;
     }
 
     private function nullableInt(mixed $value): ?int

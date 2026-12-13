@@ -8,6 +8,7 @@ use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\UnitOfWork;
 use App\Application\Enrollment\Results\CreateSectionResult;
 use App\Application\Enrollment\Services\ApplyStructureStatusChange;
+use App\Application\Enrollment\Services\StructureDetails;
 use App\Domain\Enrollment\Contracts\HomeroomTeacherPort;
 use App\Domain\Enrollment\Repositories\EnrollmentStructureRepositoryInterface;
 use App\Domain\Enrollment\Services\EnrollmentStructureGuard;
@@ -26,6 +27,7 @@ final class CreateSectionHandler implements CommandHandler
         private readonly HomeroomTeacherPort $homeroomTeachers,
         private readonly IdempotencyStore $idempotency,
         private readonly ApplyStructureStatusChange $statusChange,
+        private readonly StructureDetails $details,
     ) {}
 
     public function handle(Command $command): CreateSectionResult
@@ -46,8 +48,9 @@ final class CreateSectionHandler implements CommandHandler
             return CreateSectionResult::failure('enrollment.class_inactive');
         }
 
-        $letter = SectionLetter::normalize($command->name) ?? trim($command->name);
-        $error = $this->guard->sectionNameError($command->name, $this->structure->sectionNameTaken($command->classId, $letter)) ?? $this->guard->capacityError($command->capacity, 0, 'enrollment.section');
+        $letter = SectionLetter::name($command->name) ?? trim($command->name);
+        $error = $this->guard->sectionNameError($command->name, $this->structure->sectionNameTaken($command->classId, $letter)) ?? $this->guard->capacityError($command->capacity, 0, 'enrollment.section')
+            ?? $this->details->sectionError($command->classId, null, $command->withDetails, $command->capacity, $command->maxCapacity, 0, $command->description, $command->code);
         if ($error === null
             && $command->homeroomTeacherId !== null
             && ! $this->homeroomTeachers->isActiveTeacherOfSchoolYear($command->homeroomTeacherId, $command->schoolId, $class->academicYearId)) {
@@ -67,6 +70,7 @@ final class CreateSectionHandler implements CommandHandler
                 $command->homeroomTeacherId,
                 $at,
             );
+            $this->details->writeSection($command->schoolId, $id, $command->withDetails, $command->maxCapacity, $command->description, $command->code, $at);
             $this->statusChange->forSection($command->schoolId, $id, $command->classId, EnrollmentStructureStatus::Active->value, $command->status, $at);
             $this->idempotency->store($key, self::COMMAND_NAME, ['section_id' => $id]);
 

@@ -64,8 +64,12 @@ final class ClassSectionPagePostgreSqlTest extends PostgreSqlIntegrationTestCase
         $other = (int) DB::table('enrollment.classes')->where('school_id', $schoolId)->where('name', 'الثاني')->value('id');
         $this->assertSame(0, DB::table('enrollment.sections')->where('class_id', $other)->count());
 
-        // Only A / B / C, no repeats, and not on edit.
+        // A / B / C or another name («أخرى», owner's request 2026-12-13) up to 50 characters; no repeats; not on edit.
         $go('post', '/organization/classes', ['academic_year_id' => $yearId, 'grade_level_id' => $gradeId, 'name' => 'الثالث', 'sections' => ['D']], 'cs-sec-3')
+            ->assertSessionHas('success', 'flash.structure.classCreated');
+        $third = (int) DB::table('enrollment.classes')->where('school_id', $schoolId)->where('name', 'الثالث')->value('id');
+        $this->assertSame(['D'], DB::table('enrollment.sections')->where('class_id', $third)->pluck('name')->all());
+        $go('post', '/organization/classes', ['academic_year_id' => $yearId, 'grade_level_id' => $gradeId, 'name' => 'الرابع', 'sections' => [str_repeat('x', 51)]], 'cs-sec-3b')
             ->assertSessionHasErrors('sections.0');
         $go('post', '/organization/classes', ['academic_year_id' => $yearId, 'grade_level_id' => $gradeId, 'name' => 'الثالث', 'sections' => ['A', 'A']], 'cs-sec-4')
             ->assertSessionHasErrors('sections.0');

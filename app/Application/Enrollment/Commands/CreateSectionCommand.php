@@ -16,5 +16,12 @@ final readonly class CreateSectionCommand implements Command
         public ?string $idempotencyKey,
         /** «الحالة» from the form: 1 نشط · 2 غير نشط; null keeps it (new rows start active). */
         public ?int $status = null,
+        /** «الصفوف والشعب» details (2026-12-13); written only when `withDetails` (older callers leave them as they are). */
+        public bool $withDetails = false,
+        /** «الحد الأقصى»; `capacity` is «السعة المسموح بها». */
+        public ?int $maxCapacity = null,
+        public ?string $description = null,
+        /** A typed code; null = generated (new) / unchanged (edit). */
+        public ?string $code = null,
     ) {}
 }

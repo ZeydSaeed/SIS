@@ -1,5 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import {
+    BookOpen,
     CalendarRange,
     CheckCircle2,
     ChevronUp,
@@ -43,8 +44,10 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import { initialSearchParam } from '@/lib/initial-search';
 import {
+    classSectionLabel,
+    SIS_CLASS_OPTIONS,
+    SIS_OTHER_OPTION,
     SIS_SECTION_OPTIONS,
-    sisSectionSelectOptions,
 } from '@/lib/sis-class-section-options';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -59,6 +62,8 @@ type Section = {
     enrolled: number;
     abbreviation?: string | null;
     color_hue?: number | null;
+    max_capacity: number | null;
+    description: string | null;
 };
 
 type SchoolClass = {
@@ -71,10 +76,17 @@ type SchoolClass = {
     sections: Section[];
     abbreviation?: string | null;
     color_hue?: number | null;
+    branch_id: number | null;
+    department_id: number | null;
+    description: string | null;
 };
+
+type Department = { id: number; code: string; name: string };
+type Branch = { id: number; code: string; name: string; departments: Department[] };
 
 type Props = {
     classes: SchoolClass[];
+    branches: Branch[];
     gradeLevels: Array<{ id: number; name: string; level_order: number }>;
     teachers: Array<{ id: number; full_name: string; active: boolean }>;
     filters: { academic_year_id: number | null };
@@ -82,26 +94,51 @@ type Props = {
 };
 
 type ClassForm = {
+    /** «الصف»: الأول / الثاني / الثالث (SIS_CLASS_OPTIONS) or «أخرى» (`other`, the name typed in `name`). */
+    choice: string;
     name: string;
     grade_level_id: string;
     capacity: string;
     status: string;
+    branch_id: string;
+    department_id: string;
+    description: string;
+    code: string;
 };
 type SectionDraft = {
     id: number | null;
+    /** «الشعبة»: A / B / C or «أخرى» (`other`, the name typed in `name`). */
+    choice: string;
     name: string;
     capacity: string;
+    max_capacity: string;
     homeroom_teacher_id: string;
     status: string;
+    description: string;
+    code: string;
     viewOnly?: boolean;
 };
+
+/** The pick-list value of a typed name: one of the options, or «أخرى». */
+function choiceOf(name: string, options: ReadonlyArray<{ value: string; label: string }>): string {
+    if (name.trim() === '') {
+        return '';
+    }
+
+    return options.find((option) => option.label === name.trim())?.value ?? SIS_OTHER_OPTION;
+}
+
+function textOf(value: number | string | null | undefined): string {
+    return value === null || value === undefined ? '' : String(value);
+}
 
 /** EnrollmentStructureStatus: 1 نشط · 2 معطّل. */
 const ACTIVE = 1;
 const RELOAD_PROPS = ['classes', 'teachers', 'flash'];
 
-function classFormOf(item: SchoolClass | null): ClassForm {
+function classFormOf(item: SchoolClass | null, place: { branch_id: string; department_id: string } = { branch_id: '', department_id: '' }): ClassForm {
     return {
+        choice: choiceOf(item?.name ?? '', SIS_CLASS_OPTIONS),
         name: item?.name ?? '',
         grade_level_id: item === null ? '' : String(item.grade_level_id),
         capacity:
@@ -109,6 +146,24 @@ function classFormOf(item: SchoolClass | null): ClassForm {
                 ? ''
                 : String(item.capacity),
         status: String(item?.status ?? ACTIVE),
+        branch_id: item === null ? place.branch_id : textOf(item.branch_id),
+        department_id: item === null ? place.department_id : textOf(item.department_id),
+        description: item?.description ?? '',
+        code: item?.code ?? '',
+    };
+}
+
+/** The class fields the details save sends (branch, department, description, typed code). */
+function classDetailsPayload(form: ClassForm, originalCode: string | null) {
+    const code = form.code.trim();
+
+    return {
+        with_details: true,
+        branch_id: form.branch_id === '' ? null : Number(form.branch_id),
+        department_id: form.department_id === '' ? null : Number(form.department_id),
+        description: form.description.trim() === '' ? null : form.description.trim(),
+        // Blank = generated (new) / unchanged (edit).
+        code: code === '' || code === originalCode ? null : code,
     };
 }
 
@@ -165,7 +220,7 @@ export default function OrganizationClassesSections(props: Props) {
 
 function ClassesSectionsPage({
     classes,
-    gradeLevels,
+    branches,
     teachers,
     filters,
     authorization,
@@ -188,19 +243,11 @@ function ClassesSectionsPage({
             (school) => school.id === page.schoolContext?.schoolId,
         )?.name ?? null;
     const years = page.academicYears ?? [];
-    const gradeName = useMemo(
-        () => new Map(gradeLevels.map((grade) => [grade.id, grade.name])),
-        [gradeLevels],
-    );
     const teacherName = useMemo(
         () =>
             new Map(teachers.map((teacher) => [teacher.id, teacher.full_name])),
         [teachers],
     );
-    const gradeOptions = gradeLevels.map((grade) => ({
-        value: String(grade.id),
-        label: grade.name,
-    }));
     const homeroomOptions = [
         { value: '', label: c.noHomeroom },
         ...teachers
@@ -223,8 +270,11 @@ function ClassesSectionsPage({
     const [saving, setSaving] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
     const [newClass, setNewClass] = useState<ClassForm>(classFormOf(null));
-    /** Sections created with the new class (A / B / C); none = a class without sections. */
+    /** Sections created with the new class (A / B / C or other names); none = one section, shown without its letter. */
     const [newSections, setNewSections] = useState<string[]>([]);
+    const [otherSection, setOtherSection] = useState('');
+    /** The sections list of the add window: a letter adds at once; «أخرى» opens the name field. */
+    const [sectionChoice, setSectionChoice] = useState('');
     const [sectionDraft, setSectionDraft] = useState<SectionDraft | null>(null);
     const [confirmDeactivate, setConfirmDeactivate] = useState<
         'class' | 'section' | null
@@ -233,6 +283,23 @@ function ClassesSectionsPage({
         'all',
     );
     const [query, setQuery] = useState(() => initialSearchParam('search'));
+    /** «الفرع والاختصاص» the page works on: '' = all; department '0' = classes without one («بلا اختصاص»). */
+    const [branchKey, setBranchKey] = useState('');
+    const [departmentKey, setDepartmentKey] = useState('');
+    const departmentsById = useMemo(
+        () => new Map(branches.flatMap((branch) => branch.departments.map((department) => [department.id, { ...department, branch }] as const))),
+        [branches],
+    );
+    const placeName = (item: SchoolClass): string => {
+        const department = item.department_id === null ? undefined : departmentsById.get(item.department_id);
+
+        return department === undefined ? c.noDepartment : `${department.branch.name} · ${department.name}`;
+    };
+    const pickedPlace = {
+        branch_id: departmentKey !== '' && departmentKey !== '0' ? String(departmentsById.get(Number(departmentKey))?.branch.id ?? branchKey) : branchKey,
+        department_id: departmentKey !== '0' ? departmentKey : '',
+    };
+
     const [appearanceOpen, setAppearanceOpen] = useState(false);
     const nameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -265,6 +332,10 @@ function ClassesSectionsPage({
         selected?.grade_level_id,
         selected?.capacity,
         selected?.status,
+        selected?.branch_id,
+        selected?.department_id,
+        selected?.description,
+        selected?.code,
     ]);
 
     const activeCount = classes.filter((item) => item.status === ACTIVE).length;
@@ -279,6 +350,9 @@ function ClassesSectionsPage({
             if (filterKey === 'active' && item.status !== ACTIVE) return false;
             if (filterKey === 'inactive' && item.status === ACTIVE)
                 return false;
+            if (branchKey !== '' && String(item.branch_id ?? '') !== branchKey) return false;
+            if (departmentKey === '0' && item.department_id !== null) return false;
+            if (departmentKey !== '' && departmentKey !== '0' && String(item.department_id ?? '') !== departmentKey) return false;
 
             return (
                 q === '' ||
@@ -287,7 +361,7 @@ function ClassesSectionsPage({
                 item.sections.some((section) => section.name.includes(q))
             );
         });
-    }, [classes, filterKey, query]);
+    }, [classes, filterKey, query, branchKey, departmentKey]);
 
     const selectedForm = classFormOf(selected);
     const dirty =
@@ -295,7 +369,7 @@ function ClassesSectionsPage({
         (Object.keys(form) as Array<keyof ClassForm>).some(
             (key) => form[key].trim() !== selectedForm[key].trim(),
         );
-    const formValid = form.name.trim() !== '' && form.grade_level_id !== '';
+    const formValid = form.name.trim() !== '' && (form.department_id === '' || form.branch_id !== '');
     const sectionEditable =
         sectionDraft !== null &&
         sectionDraft.viewOnly !== true &&
@@ -323,9 +397,11 @@ function ClassesSectionsPage({
         run(() =>
             request('patch', `/organization/classes/${selected.id}`, {
                 name: form.name.trim(),
-                grade_level_id: Number(form.grade_level_id),
+                // «المرحلة» is not asked (2026-12-13): a renamed class takes the grade level named like it.
+                grade_level_id: form.name.trim() === selected.name ? selected.grade_level_id : null,
                 capacity: capacityValue(form.capacity),
                 status: Number(form.status),
+                ...classDetailsPayload(form, selected.code),
             }),
         );
 
@@ -335,17 +411,18 @@ function ClassesSectionsPage({
                 request('post', '/organization/classes', {
                     academic_year_id: yearId,
                     name: newClass.name.trim(),
-                    grade_level_id: Number(newClass.grade_level_id),
                     capacity: capacityValue(newClass.capacity),
                     status: Number(newClass.status),
-                    sections: SIS_SECTION_OPTIONS.map(
-                        (option) => option.value as string,
-                    ).filter((letter) => newSections.includes(letter)),
+                    ...classDetailsPayload(newClass, null),
+                    // No section picked = one section (A), never shown as such (owner's request, 2026-12-13).
+                    sections: newSections.length === 0 ? ['A'] : newSections,
                 }),
             () => {
                 setAddOpen(false);
-                setNewClass(classFormOf(null));
+                setNewClass(classFormOf(null, pickedPlace));
                 setNewSections([]);
+                setOtherSection('');
+                setSectionChoice('');
             },
         );
 
@@ -353,9 +430,15 @@ function ClassesSectionsPage({
         if (sectionDraft === null || selected === null) {
             return;
         }
+        const code = sectionDraft.code.trim();
+        const original = selected.sections.find((section) => section.id === sectionDraft.id)?.code ?? null;
         const payload = {
             name: sectionDraft.name.trim(),
             capacity: capacityValue(sectionDraft.capacity),
+            with_details: true,
+            max_capacity: capacityValue(sectionDraft.max_capacity),
+            description: sectionDraft.description.trim() === '' ? null : sectionDraft.description.trim(),
+            code: code === '' || code === original ? null : code,
             homeroom_teacher_id:
                 sectionDraft.homeroom_teacher_id === ''
                     ? null
@@ -382,16 +465,24 @@ function ClassesSectionsPage({
     const openAddSection = () =>
         setSectionDraft({
             id: null,
+            choice: '',
             name: '',
             capacity: '',
+            max_capacity: '',
             homeroom_teacher_id: '',
             status: String(ACTIVE),
+            description: '',
+            code: '',
         });
     const openSection = (section: Section, viewOnly = false) =>
         setSectionDraft({
             id: section.id,
+            choice: choiceOf(section.name, SIS_SECTION_OPTIONS),
             name: section.name,
             capacity: section.capacity === null ? '' : String(section.capacity),
+            max_capacity: textOf(section.max_capacity),
+            description: section.description ?? '',
+            code: section.code,
             homeroom_teacher_id:
                 section.homeroom_teacher_id === null
                     ? ''
@@ -422,6 +513,14 @@ function ClassesSectionsPage({
         },
     ];
 
+    const openAddClass = () => {
+        setNewClass(classFormOf(null, pickedPlace));
+        setNewSections([]);
+        setOtherSection('');
+        setSectionChoice('');
+        setAddOpen(true);
+    };
+
     const changeYear = (next: string) => {
         if (next === '' || Number(next) === yearId) {
             return;
@@ -435,6 +534,15 @@ function ClassesSectionsPage({
 
     // The side column: the year (the ribbon's own year field and handler), then the class the page works on — picked as
     // a row of the list is (the same handler).
+    const pickDepartment = (next: string) => {
+        setDepartmentKey(next);
+        if (next !== '' && next !== '0') {
+            setBranchKey(String(departmentsById.get(Number(next))?.branch.id ?? ''));
+        }
+    };
+    const branchDepartments = branches.filter((branch) => branchKey === '' || String(branch.id) === branchKey);
+    const departmentCount = (key: string): number =>
+        classes.filter((item) => (key === '0' ? item.department_id === null : String(item.department_id ?? '') === key)).length;
     const classPanelSpecs: FilterSpec[] = [
         {
             key: 'year',
@@ -445,13 +553,63 @@ function ClassesSectionsPage({
             onChange: changeYear,
         },
         {
+            key: 'branch',
+            type: 'single',
+            label: c.branch,
+            value: branchKey,
+            options: [{ value: '', label: c.branch }, ...branches.map((branch) => ({ value: String(branch.id), label: branch.name }))],
+            onChange: (next) => {
+                setBranchKey(next);
+                setDepartmentKey('');
+            },
+        },
+        {
+            key: 'department',
+            type: 'single',
+            label: c.department,
+            value: departmentKey,
+            options: [
+                { value: '', label: c.department },
+                ...branchDepartments.flatMap((branch) =>
+                    branch.departments.map((department) => ({ value: String(department.id), label: branches.length > 1 ? `${branch.name} · ${department.name}` : department.name })),
+                ),
+                { value: '0', label: c.noDepartment },
+            ],
+            onChange: pickDepartment,
+        },
+        {
+            key: 'status',
+            type: 'single',
+            label: c.status,
+            value: filterKey === 'all' ? '' : filterKey,
+            options: filterTabs.map((tab) => ({ value: tab.key === 'all' ? '' : tab.key, label: `${tab.label} (${tab.count})` })),
+            onChange: (next) => setFilterKey(next === '' ? 'all' : (next as 'active' | 'inactive')),
+        },
+        {
             key: 'class',
             type: 'single',
             label: c.title,
             value: selectedId === null ? '' : String(selectedId),
-            options: classes.map((item) => ({ value: String(item.id), label: item.name })),
+            options: visibleClasses.map((item) => ({ value: String(item.id), label: item.name })),
             onChange: (next) => next !== '' && selectClass(Number(next)),
         },
+    ];
+    // The rail: «كل الاختصاصات», then each department of each branch (as on «الفروع والاختصاصات»), then the classes
+    // without one when there are any.
+    const railItems = [
+        { key: '', label: c.allDepartments, icon: Layers, count: classes.length, onSelect: () => { setBranchKey(''); setDepartmentKey(''); } },
+        ...branches.flatMap((branch) =>
+            branch.departments.map((department) => ({
+                key: String(department.id),
+                label: branches.length > 1 ? `${branch.name} · ${department.name}` : department.name,
+                icon: BookOpen,
+                count: departmentCount(String(department.id)),
+                onSelect: () => pickDepartment(String(department.id)),
+            })),
+        ),
+        ...(departmentCount('0') > 0
+            ? [{ key: '0', label: c.noDepartment, icon: CircleSlash, count: departmentCount('0'), onSelect: () => { setBranchKey(''); setDepartmentKey('0'); } }]
+            : []),
     ];
 
     const homeroomPercent =
@@ -618,8 +776,9 @@ function ClassesSectionsPage({
                         id: 'classes-add',
                         label: c.addClass,
                         icon: PlusCircle,
+                        // The branch and department picked in the side columns fill the form; without one, it is chosen there.
                         disabled: yearId === null,
-                        onSelect: () => setAddOpen(true),
+                        onSelect: openAddClass,
                     },
                     {
                         id: 'sections-add',
@@ -687,6 +846,8 @@ function ClassesSectionsPage({
         selectedSectionId,
         years,
         yearId,
+        departmentKey,
+        branchKey,
     ]);
     useRegisterPageRibbon('edit', editRibbonGroups);
 
@@ -706,33 +867,64 @@ function ClassesSectionsPage({
         { value: String(ACTIVE), label: r.statusActive },
         { value: '2', label: r.statusInactive },
     ];
+    const classChoiceOptions = [
+        ...SIS_CLASS_OPTIONS.map((option) => ({ value: option.value as string, label: option.label as string })),
+        { value: SIS_OTHER_OPTION, label: c.other },
+    ];
+    const branchOptions = branches.map((branch) => ({ value: String(branch.id), label: branch.name }));
+    const departmentOptions = (branchId: string) =>
+        (branches.find((branch) => String(branch.id) === branchId)?.departments ?? []).map((department) => ({ value: String(department.id), label: department.name }));
     const classFields = (
         value: ClassForm,
         onChange: (next: ClassForm) => void,
         editing: boolean,
-        options: Array<{ value: string; label: string }> = gradeOptions,
     ) => (
         <>
-            {/* «الصف» only (الأول / الثاني / الثالث) — no separate «المرحلة»; the class name follows the pick. */}
+            {/* «الفرع والاختصاص» — from «الفروع والاختصاصات». */}
+            <RegistryListField
+                label={c.branch}
+                editing={editing}
+                value={value.branch_id}
+                display={branches.find((branch) => String(branch.id) === value.branch_id)?.name ?? c.noDepartment}
+                options={branchOptions}
+                onChange={(branch_id) => onChange({ ...value, branch_id, department_id: '' })}
+            />
+            <RegistryListField
+                label={c.department}
+                editing={editing}
+                value={value.department_id}
+                display={value.department_id === '' ? c.noDepartment : (departmentsById.get(Number(value.department_id))?.name ?? '—')}
+                options={departmentOptions(value.branch_id)}
+                onChange={(department_id) => onChange({ ...value, department_id })}
+            />
+            {/* «الصف»: الأول / الثاني / الثالث, or «أخرى» with the name typed. */}
             <RegistryListField
                 label={c.class}
                 editing={editing}
                 required
-                value={value.grade_level_id}
-                display={
-                    value.name !== ''
-                        ? value.name
-                        : (gradeName.get(Number(value.grade_level_id)) ?? '—')
-                }
-                options={options}
-                onChange={(grade_level_id) =>
-                    onChange({
-                        ...value,
-                        grade_level_id,
-                        name: gradeName.get(Number(grade_level_id)) ?? '',
-                    })
-                }
-                fieldClassName="sis-branches-field--wide"
+                value={value.choice}
+                display={value.name === '' ? '—' : value.name}
+                options={classChoiceOptions}
+                onChange={(choice) => {
+                    const label = SIS_CLASS_OPTIONS.find((option) => option.value === choice)?.label as string | undefined;
+                    onChange({ ...value, choice, name: label ?? '' });
+                }}
+            />
+            {value.choice === SIS_OTHER_OPTION ? (
+                <RegistryTextField
+                    label={c.otherName}
+                    editing={editing}
+                    required
+                    value={value.name}
+                    onChange={(name) => onChange({ ...value, name })}
+                />
+            ) : null}
+            <RegistryTextField
+                label={`${c.code} (${c.codeHint})`}
+                editing={editing}
+                dir="ltr"
+                value={value.code}
+                onChange={(code) => onChange({ ...value, code })}
             />
             <RegistryTextField
                 label={`${c.capacity} (${c.capacityHint})`}
@@ -741,7 +933,6 @@ function ClassesSectionsPage({
                 dir="ltr"
                 value={value.capacity}
                 onChange={(capacity) => onChange({ ...value, capacity })}
-                fieldClassName="sis-branches-field--wide"
             />
             <RegistryListField
                 label={r.statusLabel}
@@ -755,6 +946,12 @@ function ClassesSectionsPage({
                 }
                 options={statusOptions}
                 onChange={(status) => onChange({ ...value, status })}
+            />
+            <RegistryTextField
+                label={c.description}
+                editing={editing}
+                value={value.description}
+                onChange={(description) => onChange({ ...value, description })}
                 fieldClassName="sis-branches-field--wide"
             />
         </>
@@ -773,14 +970,8 @@ function ClassesSectionsPage({
             >
                 <PageSystemShell
                     railLabel={c.title}
-                    rail={filterTabs.map((tab) => ({
-                        key: tab.key,
-                        label: tab.label,
-                        icon: tab.icon,
-                        count: tab.count,
-                        onSelect: () => setFilterKey(tab.key),
-                    }))}
-                    current={filterKey}
+                    rail={railItems}
+                    current={departmentKey}
                     filters={classPanelSpecs}
                     years={years}
                 >
@@ -809,6 +1000,9 @@ function ClassesSectionsPage({
                 )}
                 {yearId === null ? (
                     <p className="sis-branches-page__notice">{c.noYear}</p>
+                ) : null}
+                {branches.length === 0 ? (
+                    <p className="sis-branches-page__notice">{c.noBranches}</p>
                 ) : null}
 
                 <div className="sis-branches-page__grid">
@@ -893,7 +1087,10 @@ function ClassesSectionsPage({
                                                 <span className="sis-branches-item__meta">
                                                     {item.sections.length === 0
                                                         ? c.classOnly
-                                                        : `${item.sections.length} ${c.sectionsCount}`}
+                                                        : item.sections.length === 1
+                                                          ? c.singleSection
+                                                          : `${item.sections.length} ${c.sectionsCount}`}
+                                                    {departmentKey === '' ? ` · ${placeName(item)}` : ''}
                                                 </span>
                                             </span>
                                         </span>
@@ -905,7 +1102,7 @@ function ClassesSectionsPage({
                             <button
                                 type="button"
                                 className="sis-branches-add-row"
-                                onClick={() => setAddOpen(true)}
+                                onClick={openAddClass}
                             >
                                 <Plus aria-hidden />
                                 {c.addClass}
@@ -1080,7 +1277,8 @@ function ClassesSectionsPage({
                                                     />
                                                     <span className="sis-branches-item__text">
                                                         <span className="sis-branches-item__name">
-                                                            {section.name}
+                                                            {/* A class with one section: no letter (owner's rule, 2026-12-13). */}
+                                                            {selected.sections.length === 1 ? c.singleSection : section.name}
                                                             {section.status ===
                                                             ACTIVE ? null : (
                                                                 <StatusPill
@@ -1099,6 +1297,7 @@ function ClassesSectionsPage({
                                                                 /{' '}
                                                                 {section.capacity ??
                                                                     c.unlimited}
+                                                                {section.max_capacity !== null ? ` (${c.maxCapacity} ${section.max_capacity})` : ''}
                                                             </span>
                                                             {' · '}
                                                             <UserRound
@@ -1141,7 +1340,7 @@ function ClassesSectionsPage({
             {addOpen ? (
                 <RegistrySheetDialog
                     title={c.addClass}
-                    className="sis-branches-sheet"
+                    className="sis-branches-sheet sis-rooms-form sis-rooms-three sis-class-form-two"
                     onClose={() => {
                         setAddOpen(false);
                         setNewSections([]);
@@ -1151,55 +1350,69 @@ function ClassesSectionsPage({
                         <div className="sis-admission-sheet__row sis-admission-sheet__row--full sis-branches-sheet__row">
                             {/* «الصف»: الأول / الثاني / الثالث. */}
                             {classFields(newClass, setNewClass, true)}
-                            {/* Sections of the new class: any of A / B / C, or none (a class without sections). */}
-                            <div className="sis-admission-sheet__field sis-branches-field--wide">
-                                <span className="sis-admission-sheet__label">
-                                    {c.sectionsPick}
-                                </span>
-                                <div
-                                    className="flex flex-wrap items-center gap-2"
-                                    role="group"
-                                    aria-label={c.sectionsPick}
-                                    dir="ltr"
-                                >
-                                    {SIS_SECTION_OPTIONS.map((option) => {
-                                        const on = newSections.includes(
-                                            option.value,
-                                        );
+                            {/* Sections of the new class: picked from A / B / C, or typed («أخرى»); none = one section. */}
+                            <RegistryListField
+                                label={c.sectionsPick}
+                                editing
+                                value={sectionChoice}
+                                display={sectionChoice === '' ? '—' : sectionChoice}
+                                options={[
+                                    ...SIS_SECTION_OPTIONS.filter((option) => !newSections.includes(option.value)).map((option) => ({ value: option.value as string, label: option.label as string })),
+                                    { value: SIS_OTHER_OPTION, label: c.other },
+                                ]}
+                                onChange={(choice) => {
+                                    if (choice === SIS_OTHER_OPTION) {
+                                        setSectionChoice(choice);
 
-                                        return (
-                                            <Button
-                                                key={option.value}
-                                                type="button"
-                                                size="sm"
-                                                variant={
-                                                    on ? 'default' : 'outline'
-                                                }
-                                                aria-pressed={on}
-                                                onClick={() =>
-                                                    setNewSections((current) =>
-                                                        on
-                                                            ? current.filter(
-                                                                  (letter) =>
-                                                                      letter !==
-                                                                      option.value,
-                                                              )
-                                                            : [
-                                                                  ...current,
-                                                                  option.value,
-                                                              ],
-                                                    )
-                                                }
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        );
-                                    })}
+                                        return;
+                                    }
+                                    setNewSections((current) => (current.includes(choice) ? current : [...current, choice]));
+                                    setSectionChoice('');
+                                }}
+                            />
+                            {sectionChoice === SIS_OTHER_OPTION ? (
+                                <div className="sis-admission-sheet__field">
+                                    <RegistryTextField label={c.otherName} editing value={otherSection} onChange={setOtherSection} />
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={otherSection.trim() === '' || newSections.includes(otherSection.trim())}
+                                        onClick={() => {
+                                            setNewSections((current) => [...current, otherSection.trim()]);
+                                            setOtherSection('');
+                                            setSectionChoice('');
+                                        }}
+                                    >
+                                        <Plus aria-hidden />
+                                        {c.add}
+                                    </Button>
+                                </div>
+                            ) : null}
+                            {/* The sections picked: press one to take it off. */}
+                            <div className="sis-admission-sheet__field sis-branches-field--wide">
+                                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={c.sectionsPick} dir="ltr">
+                                    {newSections.map((name) => (
+                                        <Button
+                                            key={name}
+                                            type="button"
+                                            size="sm"
+                                            variant="default"
+                                            aria-label={`${c.removeSection}: ${name}`}
+                                            title={c.removeSection}
+                                            onClick={() => setNewSections((current) => current.filter((item) => item !== name))}
+                                        >
+                                            {name}
+                                            <XCircle aria-hidden />
+                                        </Button>
+                                    ))}
                                 </div>
                                 <span className="sis-branches-item__meta">
                                     {newSections.length === 0
-                                        ? c.classOnlyHint
-                                        : `${newSections.length} ${c.sectionsCount}`}
+                                        ? c.singleSectionHint
+                                        : newSections.length === 1
+                                          ? c.singleSection
+                                          : `${newSections.length} ${c.sectionsCount}`}
                                 </span>
                             </div>
                         </div>
@@ -1218,7 +1431,8 @@ function ClassesSectionsPage({
                             disabled={
                                 saving ||
                                 newClass.name.trim() === '' ||
-                                newClass.grade_level_id === ''
+                                newClass.branch_id === '' ||
+                                newClass.department_id === ''
                             }
                             onClick={() => void createClass()}
                         >
@@ -1246,29 +1460,74 @@ function ClassesSectionsPage({
                         title={`${c.class} ${selected.name}`}
                     >
                         <div className="sis-admission-sheet__row sis-admission-sheet__row--full sis-branches-sheet__row">
-                            {/* «الشعبة» = one of the letters A / B / C (single source of truth with the enrollment pick-lists). */}
+                            {/* «الشعبة»: A / B / C, or «أخرى» with the name typed. */}
                             <RegistryListField
                                 label={c.sectionName}
                                 editing={sectionDraft.viewOnly !== true}
                                 required
-                                value={sectionDraft.name}
+                                value={sectionDraft.choice}
                                 display={
                                     sectionDraft.name === ''
                                         ? '—'
                                         : sectionDraft.name
                                 }
-                                options={sisSectionSelectOptions()}
-                                onChange={(name) =>
+                                options={[
+                                    ...SIS_SECTION_OPTIONS.map((option) => ({ value: option.value as string, label: option.label as string })),
+                                    { value: SIS_OTHER_OPTION, label: c.other },
+                                ]}
+                                onChange={(choice) =>
                                     setSectionDraft((current) =>
                                         current === null
                                             ? current
-                                            : { ...current, name },
+                                            : { ...current, choice, name: choice === SIS_OTHER_OPTION ? '' : choice },
                                     )
                                 }
                                 fieldClassName="sis-branches-field--wide"
                             />
+                            {sectionDraft.choice === SIS_OTHER_OPTION ? (
+                                <RegistryTextField
+                                    label={c.otherName}
+                                    editing={sectionDraft.viewOnly !== true}
+                                    required
+                                    value={sectionDraft.name}
+                                    onChange={(name) =>
+                                        setSectionDraft((current) => (current === null ? current : { ...current, name }))
+                                    }
+                                    fieldClassName="sis-branches-field--wide"
+                                />
+                            ) : null}
                             <RegistryTextField
-                                label={`${c.capacity} (${c.capacityHint})`}
+                                label={`${c.code} (${c.codeHint})`}
+                                editing={sectionDraft.viewOnly !== true}
+                                dir="ltr"
+                                value={sectionDraft.code}
+                                onChange={(code) =>
+                                    setSectionDraft((current) => (current === null ? current : { ...current, code }))
+                                }
+                                fieldClassName="sis-branches-field--wide"
+                            />
+                            <RegistryTextField
+                                label={`${c.maxCapacity} (${c.maxCapacityHint})`}
+                                editing={sectionDraft.viewOnly !== true}
+                                type="number"
+                                dir="ltr"
+                                value={sectionDraft.max_capacity}
+                                onChange={(max_capacity) =>
+                                    setSectionDraft((current) => (current === null ? current : { ...current, max_capacity }))
+                                }
+                                fieldClassName="sis-branches-field--wide"
+                            />
+                            <RegistryTextField
+                                label={c.description}
+                                editing={sectionDraft.viewOnly !== true}
+                                value={sectionDraft.description}
+                                onChange={(description) =>
+                                    setSectionDraft((current) => (current === null ? current : { ...current, description }))
+                                }
+                                fieldClassName="sis-branches-field--wide"
+                            />
+                            <RegistryTextField
+                                label={`${c.allowedCapacity} (${c.capacityHint})`}
                                 editing={sectionDraft.viewOnly !== true}
                                 type="number"
                                 dir="ltr"
@@ -1382,8 +1641,8 @@ function ClassesSectionsPage({
                 <AppearanceDialog
                     title={i18n.appearance.edit}
                     entityName={
-                        selectedSection !== null
-                            ? `${selected?.name ?? ''} — ${selectedSection.name}`
+                        selectedSection !== null && selected !== null
+                            ? classSectionLabel(selected.name, selectedSection.name, selected.sections.length)
                             : (selected?.name ?? '')
                     }
                     initial={{

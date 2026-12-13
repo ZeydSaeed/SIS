@@ -1,8 +1,16 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ أحدث نقطة توقف — 2026-12-14 ~00:20، جلسة `22f33e90` («الصفوف والشعب»، PD-029)
+
+**الفرع:** `V2` · **HEAD:** `a0560a21` · **Git:** عمل «الصفوف والشعب» بلا commit (انظر `git status`)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+
+- **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «2026-12-14». migration `2026_12_14_100000` مطبّقة على `sis` بعد نسخة، build منفّذ.
+- **ينتظر المالك:** تجربة `/organization/classes-sections` على `sis.test`؛ قرار PP-008 (تطبيق «الشعبة الواحدة بلا حرف» في بقية الصفحات، منها صفحات EXAMIS)؛ طلب commit.
+- **لا تفعل:** لا `migrate` بلا `--path` على `sis` (بنك الأسئلة معلّق عمدًا).
+
 ## ▶ أحدث نقطة توقف — 2026-12-13 ~23:25، جلسة `22f33e90` («الأرقام التعريفية»، PD-028)
 
-**الفرع:** `V2` · **HEAD:** `fdb60f4b` · **Git:** عمل الوحدة كله بلا commit (13 ملفًا معدّلًا + الملفات الجديدة في `app/*/IdCodes/`، `app/Infrastructure/Jobs/{Issue,Expire}IdCodesJob.php`، الـmigration، `resources/js/pages/id-codes/`، `resources/js/components/id-codes/`، `resources/js/i18n/ar-id-codes.ts`، الاختبار)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+**الفرع:** `V2` · **HEAD:** `a0560a21` (مرفوع إلى `origin/V2` بطلب المالك 2026-12-13) · **Git:** عمل الوحدة كله في `a0560a21`؛ بعده تحديث هذا الملف فقط. (قبل الـcommit كان (13 ملفًا معدّلًا + الملفات الجديدة في `app/*/IdCodes/`، `app/Infrastructure/Jobs/{Issue,Expire}IdCodesJob.php`، الـmigration، `resources/js/pages/id-codes/`، `resources/js/components/id-codes/`، `resources/js/i18n/ar-id-codes.ts`، الاختبار)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
 
 - **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «2026-12-13 (مساءً، جلسة `22f33e90`)». `IdCodesPostgreSqlTest` 8/8؛ `architecture:validate --fitness` PASS؛ `feature-check IdCodes` PASS؛ `types:check` 0.
 - **`sis`:** migration `2026_12_13_200000` مطبّقة (وحدها؛ بنك الأسئلة باقٍ Pending عمدًا)، الصلاحيات `idcodes.*` مبذورة، build منفّذ. النسخة قبلها `D:\Projects\sis-db-backups\sis-before-id-codes-2026-12-13.dump`.

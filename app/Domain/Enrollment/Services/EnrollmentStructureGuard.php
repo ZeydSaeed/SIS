@@ -29,10 +29,10 @@ final class EnrollmentStructureGuard
         return $taken ? $prefix.'_name_taken' : null;
     }
 
-    /** A section name is one of the letters A / B / C (see SectionLetter), unique within its class. */
+    /** A section name is a letter A / B / C or another name («أخرى», see SectionLetter::name), unique within its class. */
     public function sectionNameError(string $name, bool $taken): ?string
     {
-        if (SectionLetter::normalize($name) === null) {
+        if (SectionLetter::name($name) === null) {
             return 'enrollment.section_letter_invalid';
         }
 
@@ -63,6 +63,43 @@ final class EnrollmentStructureGuard
         return $classCapacity !== null && $sectionsCapacitySum > $classCapacity
             ? ['enrollment.class_capacity_below_sections?class='.$classCapacity.'&sections='.$sectionsCapacitySum]
             : [];
+    }
+
+    public const MAX_CODE_LENGTH = 20;
+
+    public const MAX_DESCRIPTION_LENGTH = 1000;
+
+    /** A typed code (optional — blank = generated): up to 20 letters, digits, dashes or underscores, unique. */
+    public function codeError(?string $code, bool $taken, string $prefix): ?string
+    {
+        if ($code === null) {
+            return null;
+        }
+        if (preg_match('/^[\p{L}\p{N}_-]{1,'.self::MAX_CODE_LENGTH.'}$/u', $code) !== 1) {
+            return $prefix.'_code_invalid';
+        }
+
+        return $taken ? $prefix.'_code_taken' : null;
+    }
+
+    public function descriptionError(?string $description, string $prefix): ?string
+    {
+        return $description !== null && mb_strlen($description) > self::MAX_DESCRIPTION_LENGTH ? $prefix.'_description_invalid' : null;
+    }
+
+    /**
+     * «الحد الأقصى» of a section (optional): 1…500, not below its «السعة المسموح بها» nor below the students it
+     * already holds.
+     */
+    public function maxCapacityError(?int $capacity, ?int $maxCapacity, int $activeEnrollments): ?string
+    {
+        return match (true) {
+            $maxCapacity === null => null,
+            $maxCapacity < 1 || $maxCapacity > self::MAX_CAPACITY => 'enrollment.section_max_capacity_invalid',
+            $capacity !== null && $maxCapacity < $capacity => 'enrollment.section_max_below_capacity',
+            $maxCapacity < $activeEnrollments => 'enrollment.section_max_below_enrolled',
+            default => null,
+        };
     }
 
     public function gradeLevelChangeError(int $currentGradeLevelId, int $newGradeLevelId, int $activeEnrollments): ?string
