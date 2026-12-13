@@ -15,6 +15,7 @@ use App\Http\Controllers\Enrollment\ClassSectionPageController;
 use App\Http\Controllers\Enrollment\EnrollmentPageController;
 use App\Http\Controllers\Bank\QuestionBankController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\IdCodes\IdCodesPageController;
 use App\Http\Controllers\Imports\ImportPageController;
 use App\Http\Controllers\Intelligence\RecommendationController;
 use App\Http\Controllers\Leave\LeaveDelegationController;
@@ -262,6 +263,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/{session}/mark', [AttendancePageController::class, 'markForm'])->name('mark');
         Route::post('/{session}/mark', [AttendancePageController::class, 'markStore'])->name('mark.store');
         Route::post('/{session}/close', [AttendancePageController::class, 'close'])->name('close');
+    });
+
+    // «الأرقام التعريفية» (2026-12-13): codes for students, teachers and staff duties; per category the first letter and validity.
+    Route::prefix('id-codes')->name('id-codes.')->middleware('require.school.context')->group(function (): void {
+        Route::get('/', [IdCodesPageController::class, 'index'])->name('index');
+        Route::post('/issue', [IdCodesPageController::class, 'issue'])->name('issue');
+        Route::post('/revoke', [IdCodesPageController::class, 'revoke'])->name('revoke');
+        Route::post('/categories', [IdCodesPageController::class, 'storeCategory'])->name('categories.store');
+        Route::patch('/categories/{category}', [IdCodesPageController::class, 'updateCategory'])->whereNumber('category')->name('categories.update');
+        Route::post('/duties', [IdCodesPageController::class, 'storeDuty'])->name('duties.store');
+        Route::post('/duties/{duty}/end', [IdCodesPageController::class, 'endDuty'])->whereNumber('duty')->name('duties.end');
     });
 
     Route::prefix('teachers')->name('teachers.')->middleware('require.school.context')->group(function (): void {

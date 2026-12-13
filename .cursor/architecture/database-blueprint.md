@@ -5,7 +5,7 @@
 > **Not counted here:** `intelligence.*` platform tables (see section at end).  
 > **PK convention:** `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` (ADR-003, ADR-020 D1)  
 > **Timestamps:** All transactional tables include `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`  
-> **SSOT note:** Prior 87 reconciled 2026-09-10; +1 `gpa_results` (7.5-U01); +2 ranking snapshot tables (7.5-U05) → **90**; +1 `vocational.workshops` (TV-U12) → **91**; +3 `hr.*` (HR-U01) → **94**; +1 `vocational.workshop_equipment` (TV-U13) → **95**; +1 `admission.application_transfers` (2026-10-06) → **96**; +1 `teachers.teaching_assignments` (2026-10-06) → **97**; timetable workbench (2026-10-08/09): +1 `teachers.academic_titles`, +1 `organization.room_types`, +1 `timetable.test_marks`, +2 `documents.import_batches` / `documents.import_rows` → **102**; attendance & absence management (2026-10-11, migration `2026_10_11_100000`): +6 `attendance.policies`, `attendance.sheet_events`, `attendance.excuses`, `attendance.staff_records`, `attendance.checkin_codes`, `attendance.alerts` → **108**; attendance evidence & exports (2026-10-12, migration `2026_10_12_100000`): +1 `attendance.report_exports`; `attendance.policies` + `qr_enabled` / `nfc_enabled`; `attendance.checkin_codes` + `kind` / `label` → **109**. `results.transcripts` physicalized in 7.5-U07 (was sketch; count unchanged).
+> **SSOT note:** Prior 87 reconciled 2026-09-10; +1 `gpa_results` (7.5-U01); +2 ranking snapshot tables (7.5-U05) → **90**; +1 `vocational.workshops` (TV-U12) → **91**; +3 `hr.*` (HR-U01) → **94**; +1 `vocational.workshop_equipment` (TV-U13) → **95**; +1 `admission.application_transfers` (2026-10-06) → **96**; +1 `teachers.teaching_assignments` (2026-10-06) → **97**; timetable workbench (2026-10-08/09): +1 `teachers.academic_titles`, +1 `organization.room_types`, +1 `timetable.test_marks`, +2 `documents.import_batches` / `documents.import_rows` → **102**; attendance & absence management (2026-10-11, migration `2026_10_11_100000`): +6 `attendance.policies`, `attendance.sheet_events`, `attendance.excuses`, `attendance.staff_records`, `attendance.checkin_codes`, `attendance.alerts` → **108**; attendance evidence & exports (2026-10-12, migration `2026_10_12_100000`): +1 `attendance.report_exports`; `attendance.policies` + `qr_enabled` / `nfc_enabled`; `attendance.checkin_codes` + `kind` / `label` → **109**. `results.transcripts` physicalized in 7.5-U07 (was sketch; count unchanged). · «الأرقام التعريفية» (2026-12-13, migration `2026_12_13_200000`): +3 `security.id_code_categories`, `security.staff_duties`, `security.id_codes` (see the `security` schema).
 
 ---
 
@@ -2434,7 +2434,7 @@ An approver lets another user decide leave in the school between two dates. The 
 **Indexes:** UNIQUE partial one open version per question (`draft`, `in_review`); UNIQUE partial one approved version per question; `(school_id, status)`
 **Guard:** no DELETE; rejected/superseded final; identity immutable; content immutable unless draft; transitions only draft→in_review, in_review→approved|rejected, approved→superseded.
 
-## Schema: `security` (8 tables)
+## Schema: `security` (8 tables + 3 «الأرقام التعريفية», 2026-12-13)
 
 ### `security.users`
 
@@ -2566,6 +2566,75 @@ An approver lets another user decide leave in the school between two dates. The 
 | created_at | TIMESTAMPTZ | NOT NULL |
 
 **Indexes:** `BTREE(event_id)`, `BTREE(occurred_at)`, `BTREE(actor_id)`, `BTREE(school_id)`, `BTREE(correlation_id)`
+
+### «الأرقام التعريفية» (2026-12-13, migration `2026_12_13_200000_create_security_id_codes_tables`)
+
+> Owner's request: identification codes for students, teachers and staff duties, the cyber_security mechanism
+> (XXXX-XXXX, alphabet without look-alikes `ABCDEFGHJKMNPQRSTUVWXYZ23456789`), the first character being the category's
+> letter (any of A–Z, chosen per category). **All three tables:** `school_id NOT NULL`, ENABLE + **FORCE RLS** on
+> `app.current_school_id` (one policy for USING / WITH CHECK), `BEFORE DELETE` reject trigger (history). PostgreSQL only.
+> The active student / teacher code is also written to `students.students.student_code` / `teachers.teachers.employee_code`
+> (and to `public.users.staff_code` of the teacher's account when it held the old code; `username` is never changed).
+> Codes made before this registry are **not** backfilled: they stay on the record as they are until a new code is issued.
+
+#### `security.id_code_categories`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| school_id | BIGINT | FK → organization.schools NOT NULL |
+| kind | SMALLINT | NOT NULL — 1 students, 2 teachers, 3 duty (رئيس القسم، عضو اللجنة…) |
+| name | VARCHAR(100) | NOT NULL, not blank |
+| prefix | CHAR(1) | NOT NULL, CHECK `^[A-Z]$` — the first letter of new codes |
+| role_code | VARCHAR(50) | nullable — informational link to a `security.roles.code` |
+| validity_mode | SMALLINT | NOT NULL DEFAULT 1 — 1 until revoked, 2 N months, 3 N academic years (1 = the year of issue), 4 until the holder leaves |
+| validity_value | SMALLINT | 1–120 for modes 2/3, NULL otherwise (CHECK) |
+| renew_on_promotion | BOOLEAN | NOT NULL DEFAULT false — students only (CHECK): the code ends when the student is enrolled in a later year |
+| status | SMALLINT | NOT NULL DEFAULT 1 — 1 active, 2 stopped |
+| created_by / updated_by | BIGINT | FK → users (SET NULL) |
+| created_at / updated_at | TIMESTAMPTZ | NOT NULL |
+
+**Indexes:** `UNIQUE(id, school_id)` (composite FK target), partial `UNIQUE(school_id, prefix) WHERE status = 1`, partial `UNIQUE(school_id, kind) WHERE status = 1 AND kind IN (1, 2)`.
+**Seed:** every school existing at migration time gets «الطلاب» (S) and «المدرسون» (T), both «until revoked».
+
+#### `security.staff_duties`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| school_id | BIGINT | NOT NULL |
+| category_id | BIGINT | FK (category_id, school_id) → id_code_categories(id, school_id) |
+| assigned_year_id | BIGINT | FK → academic.academic_years NOT NULL — the year the duty was given (renamed from `academic_year_id`, migration `2026_12_13_210000`, PP-007: not data of that year, so not under the closed-year lock) |
+| teacher_id / user_id / employee_id | BIGINT | FK → teachers.teachers / users / hr.employees — exactly one (CHECK `num_nonnulls = 1`) |
+| title | VARCHAR(150) | nullable — e.g. «رئيس قسم الحاسوب» |
+| effective_from | DATE | NOT NULL DEFAULT CURRENT_DATE |
+| effective_to | DATE | nullable — ending a duty sets it (CHECK ≥ effective_from) |
+| created_by / ended_by | BIGINT | FK → users (SET NULL) |
+| created_at / updated_at | TIMESTAMPTZ | NOT NULL |
+
+**Indexes:** `BTREE(school_id, effective_to)`, partial `UNIQUE(category_id, COALESCE(teacher_id,0), COALESCE(user_id,0), COALESCE(employee_id,0)) WHERE effective_to IS NULL`.
+
+#### `security.id_codes`
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| school_id | BIGINT | NOT NULL |
+| category_id | BIGINT | FK (category_id, school_id) → id_code_categories |
+| holder_type | SMALLINT | NOT NULL — 1 student (`students.students.id`), 2 teacher (`teachers.teachers.id`), 3 duty (`staff_duties.id`); polymorphic, checked by the application |
+| holder_id | BIGINT | NOT NULL |
+| code | VARCHAR(30) | NOT NULL, CHECK `^[A-Z][A-Z0-9]{3}-[A-Z0-9]{4}$` |
+| previous_code | VARCHAR(50) | nullable — the code it replaced (an older record code included) |
+| issued_year_id | BIGINT | FK → academic.academic_years, nullable — the year of issue (renamed from `academic_year_id`, migration `2026_12_13_210000`, PP-007) |
+| status | SMALLINT | NOT NULL DEFAULT 1 — 1 active, 2 replaced, 3 revoked, 4 expired |
+| valid_from / valid_until | DATE | valid_until nullable (no end) |
+| issued_by / ended_by | BIGINT | FK → users (SET NULL) |
+| issued_at / ended_at | TIMESTAMPTZ | ended_at NULL ⇔ status 1 (CHECK) |
+| end_reason | SMALLINT | 1 replaced, 2 revoked, 3 expired, 4 promotion, 5 holder left |
+
+**Indexes:** `UNIQUE(code)` (a code is never given twice, even after it ended), partial `UNIQUE(holder_type, holder_id) WHERE status = 1`, `BTREE(school_id, holder_type, status)`.
+**Integrity:** trigger `id_codes_reject_rewrite` refuses changing `code` / holder, or the status of an ended code.
+**Expiry:** `ExpireIdCodesJob` daily 00:30 (scheduler) ends codes past `valid_until`, holders who left (mode 4), ended duties, and promoted students (`renew_on_promotion`).
 
 ---
 

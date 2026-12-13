@@ -104,6 +104,19 @@ class SecurityServiceProvider extends ServiceProvider
             return app(PortalScopesPolicy::class)->manage($user);
         });
 
+        // «الأرقام التعريفية»: the fine actions (issue / duties / settings) are narrowed by EnforceRoutePermission.
+        Gate::define('viewIdCodes', function (User $user): bool {
+            $authorization = app(AuthorizationServiceInterface::class);
+
+            return $authorization->userHasPermission($user, Permission::IDCODES_VIEW)
+                || $authorization->userHasPermission($user, Permission::IDCODES_MANAGE);
+        });
+
+        Gate::define('manageIdCodes', function (User $user): bool {
+            return app(AuthorizationServiceInterface::class)
+                ->userHasPermission($user, Permission::IDCODES_MANAGE);
+        });
+
         Gate::define('viewTeachers', function (User $user): bool {
             return app(TeacherPolicy::class)->view($user);
         });

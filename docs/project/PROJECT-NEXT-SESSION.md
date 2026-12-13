@@ -1,5 +1,16 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ أحدث نقطة توقف — 2026-12-13 ~23:25، جلسة `22f33e90` («الأرقام التعريفية»، PD-028)
+
+**الفرع:** `V2` · **HEAD:** `fdb60f4b` · **Git:** عمل الوحدة كله بلا commit (13 ملفًا معدّلًا + الملفات الجديدة في `app/*/IdCodes/`، `app/Infrastructure/Jobs/{Issue,Expire}IdCodesJob.php`، الـmigration، `resources/js/pages/id-codes/`، `resources/js/components/id-codes/`، `resources/js/i18n/ar-id-codes.ts`، الاختبار)؛ `.cursor/image.png` صورة المالك — لا تلمسها.
+
+- **اكتمل (مُختبَر):** `PROJECT-CHANGELOG.md` «2026-12-13 (مساءً، جلسة `22f33e90`)». `IdCodesPostgreSqlTest` 8/8؛ `architecture:validate --fitness` PASS؛ `feature-check IdCodes` PASS؛ `types:check` 0.
+- **`sis`:** migration `2026_12_13_200000` مطبّقة (وحدها؛ بنك الأسئلة باقٍ Pending عمدًا)، الصلاحيات `idcodes.*` مبذورة، build منفّذ. النسخة قبلها `D:\Projects\sis-db-backups\sis-before-id-codes-2026-12-13.dump`.
+- **بعدها (نفس الجلسة):** المعاون الإداري مُنح `idcodes.*` (الكتالوج + `sis`)؛ عمودا السنة أُعيدت تسميتهما (`issued_year_id`/`assigned_year_id`، migration `2026_12_13_210000` على `sis`) — PP-007. الحزمة الكاملة: 849/908، الفشل كله سابق عدا اختبار قفل السنة الذي أُصلح بإعادة التسمية.
+- **ينتظر المالك:** (1) تجربة `/id-codes` على `sis.test` (المتصفح لم يُفحص)؛ (2) PP-005: تأكيد اختيارات التنفيذ (الرقم معرّف ظاهر لا رمز دخول، اسم مستخدم المدرس لا يتغير، الحرفان S/T، زر المعلمين القديم، منح الصلاحيات للأدوار)؛ (3) طلب commit.
+- **التالي المقترح:** بعد تأكيد PP-005: توجيه «تعيين رقم جديد» في صفحة المعلمين عبر السجل الجديد؛ وإن أراد المالك الدخول بالرقم (كما cyber_security) فهي وحدة مستقلة.
+- **لا تفعل:** لا تشغّل `php artisan migrate` بلا `--path` على `sis` (سيطبّق بنك الأسئلة المعلّق)؛ لا تحذف من `security.id_codes` (trigger يمنع — السجل تاريخي)؛ لا تمنح `idcodes.*` لدور وظيفي دون قرار المالك.
+
 ## ▶ أحدث نقطة توقف — 2026-12-12، جلسة `9e7b67cb` (QA شامل — الجولات 1–4)
 
 **الفرع:** `V2` · **HEAD:** `52e687b` · **Git:** عمل QA بلا commit (انظر `docs/quality/EXECUTION_STATE.md` — قائمة الملفات)؛ ترقية الحزم من جلسة `881db771` ما زالت بلا commit؛ `.cursor/image.png` صورة المالك — لا تلمسها.

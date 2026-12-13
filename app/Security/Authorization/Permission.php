@@ -183,6 +183,10 @@ final class Permission
 
     public const HR_PAYROLL_MANAGE = 'hr.payroll.manage';
 
+    public const IDCODES_VIEW = 'idcodes.view';
+
+    public const IDCODES_MANAGE = 'idcodes.manage';
+
     public const VOCATIONAL_MANAGE = 'vocational.manage';
 
     public const ORGANIZATION_SCHOOLS_MANAGE = 'organization.schools.manage';
@@ -312,6 +316,8 @@ final class Permission
             self::HR_MANAGE,
             self::HR_PAYROLL_VIEW,
             self::HR_PAYROLL_MANAGE,
+            self::IDCODES_VIEW,
+            self::IDCODES_MANAGE,
             self::VOCATIONAL_MANAGE,
             self::VOCATIONAL_VIEW,
             self::CURRICULUM_VIEW,

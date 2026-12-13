@@ -27,6 +27,8 @@ export const TITLEBAR_OPS_ACCENT_PREFIXES = [
     // «المستخدمون والصلاحيات» و«اللجنة الامتحانية» (2026-12-09): laid out as «نظام الدرجات».
     '/users',
     '/committee',
+    // «الأرقام التعريفية» (2026-12-13): the same ribbon icons as «السنوات الدراسية».
+    '/id-codes',
 ] as const;
 
 /**

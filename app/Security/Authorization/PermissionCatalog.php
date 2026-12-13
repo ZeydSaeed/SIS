@@ -46,6 +46,7 @@ final class PermissionCatalog
         'communication' => ['التواصل والتبليغات', 'Communication', 'messages-square', ['communication.'], 'communication.view'],
         'workflow' => ['سير العمل والموافقات', 'Workflow', 'workflow', ['workflow.'], 'workflow.view'],
         'hr' => ['الموارد البشرية', 'HR', 'briefcase', ['hr.'], 'hr.view'],
+        'idcodes' => ['الأرقام التعريفية', 'Identification codes', 'id-card', ['idcodes.'], 'idcodes.manage'],
         'vocational' => ['التعليم المهني', 'Vocational', 'wrench', ['vocational.'], 'vocational.view'],
         'imports' => ['الاستيراد', 'Imports', 'file-up', ['students.', 'enrollment.', 'admission.'], null],
         'reports' => ['التقارير', 'Reports', 'file-bar-chart', ['students.', 'enrollment.', 'attendance.'], null],
@@ -423,6 +424,15 @@ final class PermissionCatalog
                 'hr.payroll.manage' => 'إدارة الرواتب',
             ],
         ],
+        'idcodes' => [
+            'الأرقام التعريفية' => [
+                'idcodes.view' => 'عرض الأرقام التعريفية',
+                'idcodes.issue' => 'توليد الأرقام التعريفية وإعادة تعيينها وإلغاؤها',
+                'idcodes.duties' => 'المناصب والواجبات وأرقامها',
+                'idcodes.settings' => 'إعدادات الأرقام التعريفية (الحرف ومدة الصلاحية)',
+                'idcodes.manage' => 'إدارة الأرقام التعريفية (صلاحية الوحدة)',
+            ],
+        ],
         'vocational' => [
             'التعليم المهني' => [
                 'vocational.view' => 'عرض الاختصاصات والورش',
@@ -482,7 +492,7 @@ final class PermissionCatalog
         'timetable.publish', 'attendance.correct', 'attendance.staff.codes', 'leave.sensitive.view', 'leave.balance.adjust',
         'grading.schemes.delete', 'grades.enter.any', 'grades.finalize', 'grades.correct', 'grades.void', 'grades.review.decide',
         'committee.manage', 'committee.approve', 'committee.extensions', 'results.finalize', 'results.rebuild', 'results.publish',
-        'transfers.decide', 'finance.payments.void', 'hr.payroll.manage', 'audit.manage',
+        'transfers.decide', 'finance.payments.void', 'hr.payroll.manage', 'audit.manage', 'idcodes.issue', 'idcodes.settings',
     ];
 
     /**
@@ -599,6 +609,11 @@ final class PermissionCatalog
         'api.curriculum.subjects.reactivate' => 'curriculum.subjects.status',
         'api.curriculum.subjects.store' => 'curriculum.subjects.manage',
         'api.curriculum.subjects.update' => 'curriculum.subjects.manage',
+        // الأرقام التعريفية
+        'id-codes.issue' => 'idcodes.issue',
+        'id-codes.revoke' => 'idcodes.issue',
+        'id-codes.duties.*' => 'idcodes.duties',
+        'id-codes.categories.*' => 'idcodes.settings',
         // المعلمون
         'teachers.store' => 'teachers.create',
         'api.teachers.store' => 'teachers.create',
@@ -757,6 +772,8 @@ final class PermissionCatalog
             'teachers.*', 'hr.view', 'hr.manage', 'leave.*', 'attendance.view', 'attendance.staff.*', 'attendance.reports.*',
             'organization.*.view', 'organization.rooms.manage', 'academic.years.view', 'timetable.view', 'documents.*',
             'communication.view', 'communication.send', 'workflow.view', 'workflow.decide', 'reports.view',
+            // «الأرقام التعريفية» (owner's request, 2026-12-13).
+            'idcodes.*',
         ]],
         'student_affairs_assistant' => ['معاون شؤون الطلبة', 'القبول والطلاب والتسجيل والحضور والنقل', [
             'admission.*', 'students.*', 'enrollment.*', 'attendance.view', 'attendance.dashboard', 'attendance.excuse.*', 'attendance.alerts.manage',
@@ -810,6 +827,7 @@ final class PermissionCatalog
         'communication_manager' => 'إدارة التواصل', 'audit_viewer' => 'عرض التدقيق', 'audit_manager' => 'إدارة التدقيق',
         'workflow_viewer' => 'عرض سير العمل', 'workflow_manager' => 'إدارة سير العمل', 'hr_viewer' => 'عرض الموارد البشرية',
         'hr_manager' => 'إدارة الموارد البشرية', 'hr_payroll_viewer' => 'عرض الرواتب', 'hr_payroll_manager' => 'إدارة الرواتب',
+        'idcodes_viewer' => 'عرض الأرقام التعريفية', 'idcodes_manager' => 'إدارة الأرقام التعريفية',
         'vocational_manager' => 'إدارة التعليم المهني', 'curriculum_viewer' => 'عرض المناهج', 'curriculum_manager' => 'إدارة المناهج',
         'leave_requester' => 'طلب الإجازة', 'leave_viewer' => 'عرض الإجازات', 'leave_approver' => 'معتمد الإجازات',
         'leave_manager' => 'إدارة الإجازات', 'school_manager' => 'إدارة المدارس والمديريات',

@@ -15,6 +15,7 @@ import {
     FileBadge,
     FolderOpen,
     GraduationCap,
+    IdCard,
     HeartPulse,
     LayoutGrid,
     Library,
@@ -89,6 +90,7 @@ type ModuleKey =
     | 'workflow'
     | 'reports'
     | 'users'
+    | 'idCodes'
     | 'committee'
     | 'committeeInbox';
 
@@ -128,6 +130,8 @@ const MODULE_DEFS: Record<
     workflow: { href: '/workflow', icon: Workflow, disabled: true },
     reports: { href: '/reports', icon: FileBarChart, disabled: true },
     users: { href: '/users', icon: UserCog },
+    // «الأرقام التعريفية» (owner's request, 2026-12-13): a sidebar button; the dashboard tiles stay as they are.
+    idCodes: { href: '/id-codes', icon: IdCard, noDashboardTile: true },
     committee: { href: '/committee', icon: Gavel },
     committeeInbox: { href: '/committee/inbox', icon: Inbox },
 };
@@ -220,6 +224,7 @@ export function getSisSidebarSections(): SisNavSection[] {
                 moduleItem('reports'),
                 moduleItem('workflow'),
                 moduleItem('users'),
+                moduleItem('idCodes'),
             ],
         },
     ];

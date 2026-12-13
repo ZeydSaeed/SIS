@@ -4,6 +4,7 @@ import { arGrading } from '@/i18n/ar-grading';
 import { arStudentResult } from '@/i18n/ar-student-result';
 import { arCommittee } from '@/i18n/ar-committee';
 import { arUsers } from '@/i18n/ar-users';
+import { arIdCodes } from '@/i18n/ar-id-codes';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -15,6 +16,7 @@ export const ar = {
     grading: arGrading,
     users: arUsers,
     committee: arCommittee,
+    idCodes: arIdCodes,
     studentResult: arStudentResult,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',
@@ -334,6 +336,14 @@ export const ar = {
             typeReactivated: 'تم تفعيل نوع الغرفة.',
             roomDeleted: 'تم حذف الغرفة نهائياً.',
             typeDeleted: 'تم حذف نوع الغرفة نهائياً.',
+        },
+        idCodes: {
+            issued: 'تم توليد الأرقام التعريفية.',
+            queued: 'بدأ توليد الأرقام التعريفية في الخلفية — حدّث الصفحة بعد قليل.',
+            revoked: 'تم إلغاء الأرقام التعريفية المحددة.',
+            categorySaved: 'تم حفظ فئة الأرقام التعريفية.',
+            dutyAdded: 'تمت إضافة الواجب.',
+            dutyEnded: 'تم إنهاء الواجب وإيقاف رقمه.',
         },
         academicYears: {
             created: 'تمت إضافة السنة الدراسية وفصليها.',
@@ -1245,6 +1255,7 @@ export const ar = {
         exams: 'نظام الدرجات',
         examsDesc: 'نظام الدرجات',
         users: 'المستخدمون والصلاحيات',
+        idCodes: 'الأرقام التعريفية',
         usersDesc: 'الحسابات والأدوار والصلاحيات',
         committee: 'اللجنة الامتحانية',
         committeeDesc: 'المواعيد والتدقيق والاعتماد',
@@ -1782,6 +1793,25 @@ export const ar = {
             'academic.year_event_outside_year': 'تواريخ الإضافة يجب أن تقع داخل السنة الدراسية.',
             'academic.year_not_found': 'السنة الدراسية غير موجودة.',
             'academic.year_failed': 'تعذّر حفظ السنة الدراسية.',
+            'idcodes.target_invalid': 'نوع التوليد غير صالح.',
+            'idcodes.nothing_selected': 'حدّد صفاً أو أكثر (200 على الأكثر).',
+            'idcodes.category_missing': 'لا توجد فئة فعالة لهذه القائمة — أضفها من «الإعدادات» أولاً.',
+            'idcodes.category_unknown': 'الفئة غير موجودة. حدّث الصفحة.',
+            'idcodes.category_kind_invalid': 'نوع الفئة غير صالح.',
+            'idcodes.category_name_invalid': 'اسم الفئة مطلوب ولا يزيد عن 100 حرف.',
+            'idcodes.prefix_invalid': 'الحرف الأول يجب أن يكون حرفاً إنكليزياً واحداً (A–Z).',
+            'idcodes.prefix_taken': 'هذا الحرف مستخدم في فئة فعالة أخرى — اختر حرفاً آخر.',
+            'idcodes.kind_taken': 'توجد فئة فعالة أخرى لهذه القائمة — عدّلها أو أوقفها أولاً.',
+            'idcodes.validity_invalid': 'مدة الصلاحية غير صالحة.',
+            'idcodes.validity_value_invalid': 'اكتب المدة من 1 إلى 120.',
+            'idcodes.promotion_students_only': 'تجديد الرقم عند الانتقال للصف التالي خاص بالطلاب.',
+            'idcodes.duty_category_invalid': 'اختر منصباً أو واجباً فعالاً.',
+            'idcodes.person_invalid': 'الشخص المختار ليس من هذه المدرسة.',
+            'idcodes.date_invalid': 'التاريخ غير صالح.',
+            'idcodes.duty_exists': 'لهذا الشخص الواجب نفسه قائماً.',
+            'idcodes.duty_unknown': 'الواجب غير موجود أو منتهٍ. حدّث الصفحة.',
+            'idcodes.year_required': 'لا توجد سنة دراسية حالية — حدّد السنة أولاً.',
+            'idcodes.failed': 'تعذّر تنفيذ الإجراء.',
             'appearance.abbreviation_too_long': 'الاختصار لا يزيد عن 20 حرفاً.',
             'appearance.color_invalid': 'اللون غير صالح — اختر لوناً من اللوحة.',
             'appearance.target_invalid': 'العنصر غير معروف.',

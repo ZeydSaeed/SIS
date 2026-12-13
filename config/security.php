@@ -93,6 +93,8 @@ return [
         'hr.manage' => 'Manage HR job positions and register employees for the current school (no payroll)',
         'hr.payroll.view' => 'View payroll AuthZ-gated surfaces for the current school (no pay runs until schema ballot)',
         'hr.payroll.manage' => 'Manage payroll AuthZ-gated surfaces for the current school (no pay runs until schema ballot)',
+        'idcodes.view' => 'View the identification codes of the current school',
+        'idcodes.manage' => 'Issue, revoke and configure identification codes and staff duties for the current school',
         'vocational.manage' => 'Manage vocational specializations, tracks, and subject links',
         'vocational.view' => 'View vocational specializations, tracks, and subject links',
         'curriculum.view' => 'View curriculum subject prerequisites',
@@ -322,6 +324,13 @@ return [
         'hr_manager' => [
             'hr.view',
             'hr.manage',
+        ],
+        'idcodes_viewer' => [
+            'idcodes.view',
+        ],
+        'idcodes_manager' => [
+            'idcodes.view',
+            'idcodes.manage',
         ],
         'hr_payroll_viewer' => [
             'hr.payroll.view',

@@ -270,6 +270,11 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(\App\Application\Users\Contracts\AccountSecurityPort::class, \App\Infrastructure\Users\LaravelAccountSecurity::class);
         $this->app->bind(\App\Application\Users\Contracts\PermissionCatalogPort::class, \App\Infrastructure\Users\LaravelAccountSecurity::class);
         // «اللجنة الامتحانية» (2026-12-09).
+        // «الأرقام التعريفية» (2026-12-13).
+        $this->app->bind(\App\Domain\IdCodes\Repositories\IdCodeRepositoryInterface::class, \App\Infrastructure\Persistence\IdCodes\PostgresIdCodeRepository::class);
+        $this->app->bind(\App\Application\IdCodes\Contracts\IdCodeReadRepositoryInterface::class, \App\Infrastructure\Persistence\IdCodes\PostgresIdCodeReadRepository::class);
+        $this->app->bind(\App\Application\IdCodes\Contracts\IdCodeIssueQueue::class, \App\Infrastructure\IdCodes\QueuedIdCodeIssue::class);
+        $this->app->bind(\App\Application\IdCodes\Contracts\SchoolScopeRunner::class, \App\Infrastructure\IdCodes\SchoolContextScopeRunner::class);
         $this->app->bind(\App\Domain\Committee\Repositories\CommitteeRepositoryInterface::class, \App\Infrastructure\Committee\DbCommitteeRepository::class);
         $this->app->bind(\App\Application\Committee\Contracts\CommitteeReadPort::class, \App\Infrastructure\Committee\DbCommitteeReadAdapter::class);
         $this->app->bind(\App\Application\Grading\Contracts\EntryDeadlinePort::class, \App\Infrastructure\Committee\DbEntryDeadlineGate::class);
