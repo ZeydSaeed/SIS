@@ -20,7 +20,7 @@ for mem in "$@"; do
     grep -o "Allowed memory size of [0-9]* bytes exhausted" "$log" | head -1
     # Every process on the port: php -S on Windows can leave a child listening after its parent is stopped.
     for pid in $(netstat -ano | awk '$2 ~ /:8126$/ && $4 == "LISTENING" {print $5}' | sort -u); do
-        taskkill //F //PID "$pid" > /dev/null 2>&1
+        taskkill /F /PID "$pid" > /dev/null 2>&1  # MSYS_NO_PATHCONV=1 above: plain /F
     done
     rm -f "$log"
     sleep 1

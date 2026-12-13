@@ -17,6 +17,9 @@ class SchoolContextRequiredTest extends TestCase
     #[Test]
     public function authenticated_user_without_school_context_is_denied(): void
     {
+        // A user with exactly one school gets it implicitly (security.allow_implicit_single_school, on by default —
+        // still scoped to the only school they may see); without that, no chosen school means a refusal.
+        config(['security.allow_implicit_single_school' => false]);
         $user = $this->actingAsAuthenticatedWithoutPermissions();
         app(SecurityPermissionSeeder::class)->grantStudentManager($user, $this->createSchool('SCHOOL-A', 'School A'));
 

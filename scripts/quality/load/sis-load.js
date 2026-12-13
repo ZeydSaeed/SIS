@@ -33,11 +33,32 @@ for (const [path] of MIX) {
     pageTime[path] = new Trend(`page_${path.replace(/[^a-z]/g, '_')}`, true);
 }
 const pageErrors = new Rate('page_errors');
+// The spike's recovery window (the last 55s, base load again): its own time and error rate.
+const recovery = new Trend('recovery_time', true);
+const recoveryErrors = new Rate('recovery_errors');
+// The run's start, shared by every VU (the init context of VU 0 is not shared, so each VU reads the env set below).
+const START = Number(__ENV.START_MS || Date.now());
 
 export const options = {
-    scenarios: {
-        steady: { executor: 'constant-vus', vus: Number(__ENV.VUS || 5), duration: __ENV.DURATION || '60s' },
-    },
+    // SCENARIO=spike: a sudden jump from the base load to VUS (default 100) in 10s, held 60s, back to the base and
+    // 60s to recover — the recovery window shows whether the system comes back, not only whether it survives.
+    scenarios:
+        __ENV.SCENARIO === 'spike'
+            ? {
+                  spike: {
+                      executor: 'ramping-vus',
+                      startVUs: Number(__ENV.BASE_VUS || 5),
+                      stages: [
+                          { duration: '30s', target: Number(__ENV.BASE_VUS || 5) },
+                          { duration: '10s', target: Number(__ENV.VUS || 100) },
+                          { duration: '60s', target: Number(__ENV.VUS || 100) },
+                          { duration: '10s', target: Number(__ENV.BASE_VUS || 5) },
+                          { duration: '60s', target: Number(__ENV.BASE_VUS || 5) },
+                      ],
+                      gracefulRampDown: '30s',
+                  },
+              }
+            : { steady: { executor: 'constant-vus', vus: Number(__ENV.VUS || 5), duration: __ENV.DURATION || '60s' } },
     thresholds: { page_errors: ['rate<0.01'] },
     // k6 clears each VU's cookies at every iteration by default; a browser keeps the cookie the app re-issues.
     noCookiesReset: true,
@@ -107,4 +128,9 @@ export default function () {
     }
     pageErrors.add(!ok);
     pageTime[path].add(res.timings.duration);
+    // Spike: the base load after the peak is measured apart (recovery) — tagged by the time since the start.
+    if (__ENV.SCENARIO === 'spike' && Date.now() - START >= 115_000) {
+        recovery.add(res.timings.duration);
+        recoveryErrors.add(!ok);
+    }
 }
