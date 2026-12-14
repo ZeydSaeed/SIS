@@ -71,6 +71,14 @@ class HandleInertiaRequests extends Middleware
                     (int) app(\App\Security\Context\SchoolContext::class)->id(), (int) $year, (string) $request->segment(2),
                 ))
                 : null,
+            // PD-029 (2026-12-14): the school's single-section classes — every page prints such a class without its
+            // section letter (`useClassSectionText`). Lazy: a partial reload that does not ask for it skips the query.
+            'soleSections' => fn () => $request->user() !== null && app(\App\Security\Context\SchoolContext::class)->id() !== null
+                ? app(\App\Application\Enrollment\Queries\ListSoleSectionsHandler::class)->handle(new \App\Application\Enrollment\Queries\ListSoleSectionsQuery(
+                    (int) app(\App\Security\Context\SchoolContext::class)->id(),
+                    $this->currentAcademicYearId($request),
+                ))
+                : [],
             // EXAMIS U-02: the «نتائجي» sidebar entry (name only since its page was removed, 2026-12-13) only for viewers the portal results gate admits.
             // R-09: a portal-only account (student / guardian) sees no staff modules in the sidebar.
             'portalNav' => fn () => [

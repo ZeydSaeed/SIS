@@ -48,6 +48,7 @@ import type { ContextMenuItem } from '@/components/sis/context-menu';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { Button } from '@/components/ui/button';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -172,6 +173,7 @@ function StaffPage({
     prefill,
     abilities,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const a = t().attendanceSystem;
     const st = a.staff;
     const c = a.chrome;
@@ -506,7 +508,7 @@ function StaffPage({
             id: 'section',
             header: a.myDay.classSection,
             kind: 'text',
-            cell: (l) => `${l.class_name} / ${l.section_name}`,
+            cell: (l) => classSectionText(l.class_name, l.section_name, { separator: ' / ' }),
         },
         {
             id: 'teacher',

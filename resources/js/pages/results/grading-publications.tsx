@@ -1,4 +1,5 @@
 import { router } from "@inertiajs/react";
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { ClipboardCheck, Megaphone, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -93,6 +94,7 @@ function Content({
     can_publish: canPublish,
     filters,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const g = t().results.gradingPublications;
     const { showSuccess, showInfo, showInertiaErrors } = usePageError();
     // «ما يُنشر»: "" = the final result, else an entry period of the scheme.
@@ -161,7 +163,7 @@ function Content({
     ];
     const sectionViewer = useRowViewer(
         sectionColumns,
-        (row) => `${row.class_name} ${row.section_name}`,
+        (row) => classSectionText(row.class_name, row.section_name, { sectionId: row.section_id }),
     );
 
     const publicationRows = useMemo(() => publications, [publications]);
@@ -171,7 +173,7 @@ function Content({
         "results-grading-publications",
     );
     const what = (row: Publication) =>
-        `${row.period ?? g.final} — ${row.class_name} ${row.section_name}`;
+        `${row.period ?? g.final} — ${classSectionText(row.class_name, row.section_name, { sectionId: row.section_id })}`;
     const publicationColumns: AttendanceColumn<Publication>[] = [
         {
             id: "what",
@@ -237,7 +239,7 @@ function Content({
                 g.notReady.replace(
                     ":sections",
                     notReady
-                        .map((row) => `${row.class_name} ${row.section_name}`)
+                        .map((row) => classSectionText(row.class_name, row.section_name, { sectionId: row.section_id }))
                         .join("، "),
                 ),
             );

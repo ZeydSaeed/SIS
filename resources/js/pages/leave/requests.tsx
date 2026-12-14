@@ -56,6 +56,7 @@ import type {
 } from '@/components/sis/page-ribbon-context';
 import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { Button } from '@/components/ui/button';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -196,6 +197,7 @@ function RequestsPage({
     coverage,
     substitutes,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const l = t().leave;
     const write = useLeaveWrite();
     const selection = useAttendanceSelection(requests.items, (r) => r.id);
@@ -1717,7 +1719,7 @@ function RequestsPage({
                                                         header: l.coverageSection,
                                                         kind: 'text',
                                                         cell: (x) =>
-                                                            `${x.class_name} / ${x.section_name}`,
+                                                            classSectionText(x.class_name, x.section_name, { separator: ' / ' }),
                                                     },
                                                     {
                                                         id: 'subject',

@@ -42,6 +42,7 @@ import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { Button } from '@/components/ui/button';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 
 export type BoardRow = {
@@ -129,6 +130,7 @@ export function SheetsBoard({
     abilities,
     mode,
 }: BoardProps) {
+    const classSectionText = useClassSectionText();
     const a = t().attendanceSystem;
     const r = a.review;
     const c = a.chrome;
@@ -225,7 +227,7 @@ export function SheetsBoard({
             header: r.section,
             kind: 'text',
             cell: (row) =>
-                `${row.class_name ?? '—'} / ${row.section_name ?? '—'}`,
+                classSectionText(row.class_name, row.section_name, { separator: ' / ', empty: '—' }),
         },
         {
             id: 'teacher',
@@ -558,7 +560,7 @@ export function SheetsBoard({
             id: 'class',
             header: r.section,
             kind: 'text',
-            cell: (m) => `${m.class_name} / ${m.section_name}`,
+            cell: (m) => classSectionText(m.class_name, m.section_name, { separator: ' / ' }),
         },
         {
             id: 'teacher',
@@ -675,7 +677,7 @@ export function SheetsBoard({
                                                     className="sis-branches-table__icon"
                                                 />
                                                 <span className="sis-branches-checklist__text">
-                                                    <span className="sis-branches-checklist__name">{`#${row.id} · ${row.subject_name ?? ''} · ${row.class_name ?? ''} / ${row.section_name ?? ''}`}</span>
+                                                    <span className="sis-branches-checklist__name">{`#${row.id} · ${row.subject_name ?? ''} · ${classSectionText(row.class_name, row.section_name, { separator: ' / ' })}`}</span>
                                                     <span className="sis-branches-checklist__desc">{`${row.session_date} · ${row.teacher_name ?? ''} · ${countsText(row.counts)}`}</span>
                                                 </span>
                                             </span>

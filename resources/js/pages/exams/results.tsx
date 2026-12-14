@@ -18,6 +18,7 @@ import { GradingPage, GradingWindow, gradingPost, markText, periodTree, RESULT_T
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import { resolveUiMessage } from '@/lib/resolve-ui-message';
 import type { BreadcrumbItem } from '@/types';
@@ -206,6 +207,7 @@ const subjectMarkText = (row: Result | undefined): string => {
 };
 
 function ResultsContent({ yearId, sheet, filters, final, results, preview, previewError, detail, decisions, lookups, students, decisionSettings, decisionPreview, yearCalculation, student, placeMissing }: Props) {
+    const classSectionText = useClassSectionText();
     // Opens on its last settings (owner's request, 2026-12-08): the sheet, the places, the verdicts, the periods; not
     // an opened student, a preview, a trace or a window.
     useRememberedSettings('results', '/exams/results', ['student', 'preview', 'result', 'new', 'dp_section', 'dp_budget', 'dp_priorities']);
@@ -254,7 +256,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     const finalColumns: AttendanceColumn<FinalStudent>[] = [
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'code', header: f.code, kind: 'text', cell: (row) => <span dir="ltr">{row.student_code ?? '—'}</span>, text: (row) => row.student_code ?? '' },
-        { id: 'place', header: f.place, kind: 'text', cell: (row) => `${row.class_name} — ${row.section_name}` },
+        { id: 'place', header: f.place, kind: 'text', cell: (row) => classSectionText(row.class_name, row.section_name, { sectionId: row.section_id, separator: ' — ' }) },
         // Each subject: with periods chosen, its periods' marks then «النهائية» under the subject's name (as «سجل
         // الدرجات» groups its columns); none chosen, one column — the final mark.
         ...subjectColumns.flatMap(([id, name]): AttendanceColumn<FinalStudent>[] => [
@@ -349,7 +351,7 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
     const columns: AttendanceColumn<Result>[] = [
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
-        { id: 'class', header: g.common.className, kind: 'text', cell: (row) => `${row.class_name} — ${row.section_name}` },
+        { id: 'class', header: g.common.className, kind: 'text', cell: (row) => classSectionText(row.class_name, row.section_name, { separator: ' — ' }) },
         { id: 'raw', header: r.raw, kind: 'num', cell: (row) => <FormattedMark value={row.raw_score} max={row.max_score} />, sort: (row) => Number(row.raw_score ?? -1) },
         { id: 'adj', header: r.adjustments, kind: 'num', cell: (row) => num(row.adjustment_total), sort: (row) => Number(row.adjustment_total ?? 0) },
         { id: 'final', header: r.final, kind: 'num', cell: (row) => <FormattedMark value={row.final_score} max={row.max_score} />, sort: (row) => Number(row.final_score ?? -1) },

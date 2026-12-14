@@ -1,5 +1,13 @@
 # EXAMIS — نقطة الاستئناف
 
+## ▶ أحدث نقطة توقف — 2026-12-14، جلسة `22f33e90`: «الشعبة الواحدة بلا حرف» (110، DEC-082)
+
+- **Git:** `V2`، HEAD `eccdbac4` (مرفوع)؛ عمل هذه الوحدة بلا commit (انظر `git status`).
+- **لمس ملفات EXAMIS:** `exams/decisions.tsx`، `exams/results.tsx`، `results/grading-publications.tsx`، `results/sheet.tsx`، `components/grading/adjustments-sheet.tsx`، `Http/Support/ResultsStudentPicker.php` — عرض فقط عبر `useClassSectionText` / `ClassSectionLabel`.
+- **الاختبارات:** T-0246 PASS (الفاشل الوحيد من الخط الأساسي). المتصفح وbuild: NOT RUN.
+- **build:** نُفّذ بطلب المالك 2026-12-14 00:47.
+- **التالي الآمن:** يجرب المالك صفحة فيها صف بشعبة واحدة على `sis.test`.
+
 ## ▶ أحدث نقطة توقف — 2026-12-11 مساءً، جلسة `881db771`: تبسيط المعالجات (106)
 
 - **Git:** `V2`، HEAD `56841ad` (مرفوع)؛ التبسيط بلا commit (انظر `docs/project/PROJECT-NEXT-SESSION.md`).

@@ -26,6 +26,7 @@ use App\Application\Timetable\Commands\CreateScheduleHandler;
 use App\Application\Timetable\Commands\ReshapeSchoolDayCommand;
 use App\Application\Timetable\Commands\ReshapeSchoolDayHandler;
 use App\Application\Timetable\Commands\ShiftScheduleCommand;
+use App\Domain\Enrollment\Services\ClassSectionLabel;
 use App\Domain\Timetable\ValueObjects\PeriodPresentation;
 use App\Http\Requests\Timetable\ReshapeSchoolDayRequest;
 use App\Application\Timetable\Commands\ShiftScheduleHandler;
@@ -315,8 +316,11 @@ final class TimetablePageController extends Controller
         $sectionNames = [];
         $structure = $classes->handle(new GetClassStructureQuery($schoolId, $academicYearId));
         foreach ($structure->classes as $class) {
-            foreach ($structure->sectionsByClass[$class->id] ?? [] as $section) {
-                $sectionNames[$section->id] = $class->name.' — '.$section->name;
+            $sections = $structure->sectionsByClass[$class->id] ?? [];
+            // PD-029: a class with a single active section prints without its letter.
+            $sole = count(array_filter($sections, static fn ($section): bool => $section->status === 1)) === 1;
+            foreach ($sections as $section) {
+                $sectionNames[$section->id] = ClassSectionLabel::of($class->name, $section->name, $sole, ' — ');
             }
         }
         $subjectNames = [];

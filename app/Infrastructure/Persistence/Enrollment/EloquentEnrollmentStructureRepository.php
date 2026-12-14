@@ -395,6 +395,31 @@ final class EloquentEnrollmentStructureRepository implements EnrollmentStructure
         ]);
     }
 
+    public function soleSections(int $schoolId, ?int $academicYearId): array
+    {
+        $this->setSchoolGuc($schoolId);
+        $rows = DB::select('
+            WITH cl AS (
+                SELECT c.id, c.name, COUNT(s.id) AS sections, MIN(s.id) AS section_id, MIN(s.name) AS section_name
+                FROM enrollment.classes c
+                JOIN enrollment.sections s ON s.class_id = c.id AND s.status = ?
+                WHERE c.school_id = ? AND c.academic_year_id = COALESCE(CAST(? AS BIGINT), c.academic_year_id)
+                GROUP BY c.id, c.name
+            )
+            SELECT cl.section_id AS id, cl.id AS class_id, cl.name AS class_name, cl.section_name AS name,
+                   (SELECT COUNT(*) FROM cl c2 WHERE c2.name = cl.name) = 1 AS name_unique
+            FROM cl WHERE cl.sections = 1
+        ', [EnrollmentStructureStatus::Active->value, $schoolId, $academicYearId]);
+
+        return array_map(static fn (object $r): array => [
+            'id' => (int) $r->id,
+            'class_id' => (int) $r->class_id,
+            'class_name' => (string) $r->class_name,
+            'name' => (string) $r->name,
+            'name_unique' => (bool) $r->name_unique,
+        ], $rows);
+    }
+
     public function classDepartmentId(int $schoolId, int $classId): ?int
     {
         $this->setSchoolGuc($schoolId);

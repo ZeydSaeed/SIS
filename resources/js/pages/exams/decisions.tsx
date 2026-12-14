@@ -15,6 +15,7 @@ import { RegistryListField, RegistryTextField } from '@/components/organization/
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { useRememberedSettings } from '@/components/grading/remembered-settings';
 import AppLayout from '@/layouts/app-layout';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import type { BreadcrumbItem } from '@/types';
 
@@ -73,6 +74,7 @@ export default function GradingDecisions(props: Props) {
 }
 
 function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Props) {
+    const classSectionText = useClassSectionText();
     // «الإعفاءات» opens on its last settings (owner's request, 2026-12-08); a new-proposal window is not kept.
     useRememberedSettings(kind, `/exams/${kind}`, ['new']);
     const statuses = chosenIds(filters.status);
@@ -90,7 +92,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     const selection = useAttendanceSelection(rows, (row) => row.id, `grading-${kind}`);
 
     const columns: AttendanceColumn<Decision>[] = [
-        { id: 'student', header: exemptions ? d.scope : g.common.student, kind: 'name', cell: (row) => row.student_name ?? ([row.department_name, row.class_name, row.section_name].filter(Boolean).join(' · ') || d.general) },
+        { id: 'student', header: exemptions ? d.scope : g.common.student, kind: 'name', cell: (row) => row.student_name ?? ([row.department_name, classSectionText(row.class_name, row.section_name)].filter(Boolean).join(' · ') || d.general) },
         { id: 'subject', header: g.common.subject, kind: 'text', cell: (row) => row.subject_name },
         exemptions
             ? { id: 'method', header: d.method, kind: 'text', cell: (row) => `${g.exemptionMethod[row.method ?? 1]}${row.score ? ` (${row.score})` : ''}` }
@@ -187,7 +189,7 @@ function DecisionsContent({ yearId, kind, filters, rows, lookups, students }: Pr
     useGradingMessages([{ key: `grading-${kind}-hold`, text: d.holdNote, tone: 'info' }], title);
 
     const set = (patch: Partial<typeof blank>) => setForm((now) => (now === null ? now : { ...now, ...patch }));
-    const studentOptions = students.map((s) => ({ value: String(s.enrollment_id), label: `${s.name} — ${s.class_name} ${s.section_name}` }));
+    const studentOptions = students.map((s) => ({ value: String(s.enrollment_id), label: `${s.name} — ${classSectionText(s.class_name, s.section_name)}` }));
     const subjectOptions = lookups.subjects.map((s) => ({ value: String(s.id), label: s.name }));
     const opt = (list: Array<{ id: number; name: string }>) => [{ value: '', label: g.common.all }, ...list.map((x) => ({ value: String(x.id), label: x.name }))];
     const submit = () => {

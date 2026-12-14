@@ -1,4 +1,6 @@
 /** Shared class / section pick-lists for enrollment + academic→vocational transfer. */
+import { usePage } from '@inertiajs/react';
+import { useMemo } from 'react';
 export const SIS_CLASS_OPTIONS = [
     { value: '1', label: 'الأول' },
     { value: '2', label: 'الثاني' },
@@ -46,6 +48,47 @@ export function classSectionLabel(className: string, sectionName: string | null 
     const section = (sectionName ?? '').trim();
 
     return sectionsInClass <= 1 || section === '' ? className : `${className} ${section}`;
+}
+
+/** The shared `soleSections` prop: the school's single-section classes of the year (PD-029). */
+export type SoleSection = { id: number; class_id: number; class_name: string; name: string; name_unique: boolean };
+
+export type ClassSectionText = (
+    className: string | null | undefined,
+    sectionName: string | null | undefined,
+    options?: { sectionId?: number | null; separator?: string; empty?: string },
+) => string;
+
+/**
+ * Prints a class with its section, every page alike (PD-029): a class with a single section shows alone. Known by the
+ * section's id when the row has it; otherwise by the class and section names, only when no other class of the year
+ * has that name (in doubt the letter stays).
+ */
+export function classSectionTextFor(sole: SoleSection[]): ClassSectionText {
+    const ids = new Set(sole.map((item) => item.id));
+    const names = new Set(sole.filter((item) => item.name_unique).map((item) => `${item.class_name}|${item.name}`));
+
+    return (className, sectionName, options = {}) => {
+        const empty = options.empty ?? '';
+        const cls = (className ?? '').trim();
+        const section = (sectionName ?? '').trim();
+        if (section === '') {
+            return cls === '' ? empty : cls;
+        }
+        if (cls === '') {
+            return section;
+        }
+        const sole = options.sectionId !== undefined && options.sectionId !== null ? ids.has(options.sectionId) : names.has(`${cls}|${section}`);
+
+        return sole ? cls : `${cls}${options.separator ?? ' '}${section}`;
+    };
+}
+
+/** `classSectionTextFor` over the page's shared `soleSections`. */
+export function useClassSectionText(): ClassSectionText {
+    const sole = (usePage().props as { soleSections?: SoleSection[] }).soleSections;
+
+    return useMemo(() => classSectionTextFor(sole ?? []), [sole]);
 }
 
 export function sisClassLabel(value: string): string {

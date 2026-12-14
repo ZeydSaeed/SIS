@@ -42,6 +42,7 @@ import type { ContextMenuItem } from '@/components/sis/context-menu';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import { dayOfWeekLabel } from '@/components/sis/status-chip';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -174,6 +175,7 @@ function MyDayPage({
     linked,
     account_email,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const a = t().attendanceSystem;
     const m = a.myDay;
     const c = a.chrome;
@@ -356,7 +358,7 @@ function MyDayPage({
             header: m.classSection,
             kind: 'text',
             cell: (l) =>
-                `${l.class_name} / ${l.section_name}${l.group_name ? ` · ${l.group_name}` : ''}`,
+                `${classSectionText(l.class_name, l.section_name, { separator: ' / ' })}${l.group_name ? ` · ${l.group_name}` : ''}`,
         },
         {
             id: 'room',
@@ -395,7 +397,7 @@ function MyDayPage({
     ];
     const viewer = useRowViewer(
         columns,
-        (l) => `${l.subject_name} — ${l.class_name} / ${l.section_name}`,
+        (l) => `${l.subject_name} — ${classSectionText(l.class_name, l.section_name, { separator: ' / ' })}`,
         (l) =>
             l.session?.review_note ? (
                 <WindowFact

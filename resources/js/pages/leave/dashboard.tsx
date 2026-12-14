@@ -22,6 +22,7 @@ import {
 } from '@/components/leave/leave-chrome';
 import { type LeaveCounts } from '@/components/leave/leave-cards';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -68,6 +69,7 @@ function DashboardPage({
     filters,
     abilities,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const l = t().leave;
     const groups = useMemo(
         (): PageRibbonGroup[] =>
@@ -123,7 +125,7 @@ function DashboardPage({
             id: 'section',
             header: l.coverageSection,
             kind: 'text',
-            cell: (x) => `${x.class_name} / ${x.section_name}`,
+            cell: (x) => classSectionText(x.class_name, x.section_name, { separator: ' / ' }),
         },
         {
             id: 'subject',

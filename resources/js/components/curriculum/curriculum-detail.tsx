@@ -41,6 +41,7 @@ import {
 import { SisListSelect } from '@/components/sis/sis-list-select';
 import { Button } from '@/components/ui/button';
 import { useDragScroll } from '@/hooks/use-drag-scroll';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import {
     collectInertiaErrorMessages,
@@ -152,6 +153,7 @@ function formatPaginationSummary(
 }
 
 export function CurriculumDetail(props: CurriculumShowProps) {
+    const classSectionText = useClassSectionText();
     const {
         curriculum,
         linkedSubjects,
@@ -568,7 +570,7 @@ export function CurriculumDetail(props: CurriculumShowProps) {
             id: 'class',
             header: c.classSection,
             cell: (row) =>
-                [row.class_name, row.section_name].filter(Boolean).join(' · ') || '—',
+                classSectionText(row.class_name, row.section_name, { separator: ' · ', empty: '—' }),
             hideOnMobile: true,
         },
         {

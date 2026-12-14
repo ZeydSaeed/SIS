@@ -65,6 +65,15 @@ interface EnrollmentStructureRepositoryInterface
     public function classDepartmentId(int $schoolId, int $classId): ?int;
 
     /**
+     * The school's sections that are the only active section of their class (PD-029: such a class shows without its
+     * letter everywhere), in the year (null = every year). With the class and section names for pages whose rows carry
+     * no section id — `name_unique` = no other class of the year has that name, so the names alone are safe to match.
+     *
+     * @return list<array{id: int, class_id: int, class_name: string, name: string, name_unique: bool}>
+     */
+    public function soleSections(int $schoolId, ?int $academicYearId): array;
+
+    /**
      * The grade level a class takes from its name (owner's request, 2026-12-13 — «المرحلة» is no longer asked):
      * the level of that name, made when missing — الأول / الثاني / الثالث as G1 / G2 / G3 (the reference seed),
      * any other name after the last level.

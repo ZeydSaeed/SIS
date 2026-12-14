@@ -104,6 +104,28 @@ final class ClassStructureDetailsPostgreSqlTest extends PostgreSqlIntegrationTes
     }
 
     #[Test]
+    public function every_page_learns_which_classes_have_a_single_section(): void
+    {
+        $this->seedSchool('CSD-D');
+        $branch = $this->branch('BR-1');
+        $computing = $this->department($branch, 'DEP-1');
+        $electric = $this->department($branch, 'DEP-2');
+        // «الأول» in two departments (a name not unique in the year): one with one section, one with two.
+        $this->addClass('الأول', $branch, $computing, ['sections' => ['A']])->assertSessionHas('success');
+        $this->addClass('الأول', $branch, $electric, ['sections' => ['A', 'B']])->assertSessionHas('success');
+        // «الثاني» once, with one section.
+        $this->addClass('الثاني', $branch, $computing, ['sections' => ['A']])->assertSessionHas('success');
+
+        $sole = DB::table('enrollment.sections as s')->join('enrollment.classes as c', 'c.id', '=', 's.class_id')
+            ->where('c.school_id', $this->schoolId)->whereIn('c.department_id', [$computing])->orderBy('c.name')->pluck('s.id', 'c.name');
+
+        $this->get('/organization/classes-sections?academic_year_id='.$this->yearId)->assertOk()->assertInertia(fn ($page) => $page
+            ->has('soleSections', 2)
+            ->where('soleSections', fn ($rows): bool => collect($rows)->sortBy('class_name')->values()->map(fn ($r): array => [$r['class_name'], $r['id'], $r['name_unique']])->all()
+                === [['الأول', (int) $sole['الأول'], false], ['الثاني', (int) $sole['الثاني'], true]]));
+    }
+
+    #[Test]
     public function without_a_grade_level_the_class_takes_the_one_named_like_it(): void
     {
         $this->seedSchool('CSD-C');

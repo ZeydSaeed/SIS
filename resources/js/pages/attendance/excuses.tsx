@@ -36,6 +36,7 @@ import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
 import type { FilterSpec } from '@/components/sis/ribbon-filter';
 import { Button } from '@/components/ui/button';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -139,6 +140,7 @@ export default function AttendanceExcuses(props: Props) {
 }
 
 function ExcusesPage({ excuses, filters, lookups, abilities }: Props) {
+    const classSectionText = useClassSectionText();
     const a = t().attendanceSystem;
     const x = a.excuses;
     const c = a.chrome;
@@ -225,7 +227,7 @@ function ExcusesPage({ excuses, filters, lookups, abilities }: Props) {
             id: 'class',
             header: c.section,
             kind: 'text',
-            cell: (e) => `${e.class_name ?? ''} / ${e.section_name ?? ''}`,
+            cell: (e) => classSectionText(e.class_name, e.section_name, { separator: ' / ' }),
         },
         {
             id: 'dates',
@@ -499,7 +501,7 @@ function ExcusesPage({ excuses, filters, lookups, abilities }: Props) {
 
     const studentOptions = excuses.students.map((s) => ({
         value: String(s.enrollment_id),
-        label: `${s.full_name} — ${s.class_name ?? ''} / ${s.section_name ?? ''}`,
+        label: `${s.full_name} — ${classSectionText(s.class_name, s.section_name, { separator: ' / ' })}`,
     }));
 
     return (

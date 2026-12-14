@@ -30,6 +30,7 @@ import { RegistryListField } from '@/components/organization/registry-sheet';
 import type { ContextMenuItem } from '@/components/sis/context-menu';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
@@ -100,6 +101,7 @@ export default function AttendanceAlerts(props: Props) {
 }
 
 function AlertsPage({ alerts, filters, abilities }: Props) {
+    const classSectionText = useClassSectionText();
     const a = t().attendanceSystem;
     const al = a.alerts;
     const c = a.chrome;
@@ -130,7 +132,7 @@ function AlertsPage({ alerts, filters, abilities }: Props) {
         if (x.subject_type === 'teacher')
             return x.teacher_name ?? String(x.subject_id);
         if (x.subject_type === 'section')
-            return `${x.class_name ?? ''} / ${x.section_name ?? x.subject_id}`;
+            return x.section_name ? classSectionText(x.class_name, x.section_name, { separator: ' / ' }) : `${x.class_name ?? ''} / ${x.subject_id}`;
 
         return `${x.subject_type} #${x.subject_id}`;
     };

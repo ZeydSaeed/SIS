@@ -160,8 +160,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import {
     resolveSisSectionCode,
-    sisSectionSelectOptions,
-} from '@/lib/sis-class-section-options';
+    sisSectionSelectOptions, useClassSectionText } from '@/lib/sis-class-section-options';
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
 
@@ -573,6 +572,7 @@ function TimetablePage({
     testReport = null,
     authorization,
 }: Props) {
+    const classSectionText = useClassSectionText();
     const i18n = t();
     const tt = i18n.timetable;
     const et = tt.engine;
@@ -2809,8 +2809,8 @@ function TimetablePage({
             resolveSisSectionCode(section.id, sections);
         const label = (section: Section) =>
             codeOf(section) !== ''
-                ? `${section.class_name} ${codeOf(section)}`
-                : `${section.class_name} — ${section.name}`;
+                ? classSectionText(section.class_name, codeOf(section), { sectionId: section.id })
+                : classSectionText(section.class_name, section.name, { sectionId: section.id, separator: ' — ' });
         const perSection = stageTeachers ? 2 : 1;
         const sectionCount = stage.columns.reduce(
             (n, c) => n + c.members.length,
@@ -3621,8 +3621,8 @@ function TimetablePage({
                                         section.id,
                                         sections,
                                     ) !== ''
-                                        ? `${section.class_name} ${resolveSisSectionCode(section.id, sections)}`
-                                        : `${section.class_name} — ${section.name}`,
+                                        ? classSectionText(section.class_name, resolveSisSectionCode(section.id, sections), { sectionId: section.id })
+                                        : classSectionText(section.class_name, section.name, { sectionId: section.id, separator: ' — ' }),
                             })),
                         }))}
                         days={DAYS}

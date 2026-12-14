@@ -1,4 +1,5 @@
 import { router } from "@inertiajs/react";
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import {
     ClipboardCheck,
     ClipboardList,
@@ -1302,6 +1303,7 @@ type GroupRow = {
 };
 
 function SummaryContent(p: Props) {
+    const classSectionText = useClassSectionText();
     const s = t().results.resultsSheet;
     const c = t().attendanceSystem.chrome;
     const { showInfo, showSuccess } = usePageError();
@@ -1556,7 +1558,7 @@ function SummaryContent(p: Props) {
     const groupName = (row: GroupRow) =>
         [
             isTeacher ? `${row.teacher} — ${row.subject}` : null,
-            `${classNames.get(row.classId) ?? ""} ${sectionNames.get(row.sectionId) ?? ""}`,
+            classSectionText(classNames.get(row.classId), sectionNames.get(row.sectionId), { sectionId: row.sectionId }),
         ]
             .filter(Boolean)
             .join(" — ");

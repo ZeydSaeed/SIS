@@ -2,6 +2,11 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-14 (110 — جلسة 22f33e90) — «الشعبة الواحدة بلا حرف» في كل الصفحات (DEC-082 / PD-029)
+
+- قاعدة واحدة: الصف الذي له شعبة فعالة واحدة يُطبع باسمه وحده. الخادم يشارك كل الصفحات `soleSections` (شعب المدرسة الوحيدة في صفوفها لسنة السياق، مع `name_unique`) عبر `ListSoleSectionsHandler`؛ الواجهة `useClassSectionText` (بالمعرّف إن وُجد في الصف، وإلا بالاسمين حين لا يتكرر اسم الصف في السنة — عند الشك يبقى الحرف)؛ الخادم `ClassSectionLabel`.
+- صفحات EXAMIS: `exams/decisions.tsx`، `exams/results.tsx`، `results/grading-publications.tsx`، `results/sheet.tsx`، `components/grading/adjustments-sheet.tsx`، `Http/Support/ResultsStudentPicker.php`. وغيرها: الحضور (5)، الإجازات (2)، المناهج، الجدول (العرض والتصدير). عرض فقط: لا migration، لا كتابة على `sis`، لا تغيير في المنطق أو الصلاحيات. T-0246 PASS.
+
 ## 2026-12-12 (109 — جلسة 9e7b67cb، QA) — «تقارير الطلاب» لا تنفد ذاكرتها عند 600 طالب (QA-D-005)
 
 - `/results/reports` كان يعيد 500 على 600 طالب (ذاكرة PHP > 256MB): `finalResults` حمّل شجرة الحساب كاملة لكل نتيجة. الآن بلا فترات مختارة تُختار في SQL عقدة «السعي السنوي» وحدها (مدخل تسمية الإعفاء DEC-080)؛ مع الفترات كما كان. `GradingReadPort::finalResults(…, bool $allNodes = true)`.

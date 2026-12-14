@@ -5,6 +5,7 @@ import { AttendanceTable, selectionGroup, useAttendanceSelection, useRowViewer, 
 import { DECISION_TONE, GradingWindow, markText, gradingPost, toggleId, useGradingAbility } from '@/components/grading/grading-chrome';
 import { RegistryListField, RegistryTextField } from '@/components/organization/registry-sheet';
 import type { PageRibbonCommand, PageRibbonGroup } from '@/components/sis/page-ribbon-context';
+import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 
 /** One decision / addition with the subject mark before and after it (read from the current result). */
@@ -51,6 +52,7 @@ export function useAdjustmentsSheet({
 }): { table: ReactNode; windows: ReactNode; edit: PageRibbonGroup[]; openForm: () => void; add: PageRibbonCommand | null } {
     const g = t().grading;
     const d = g.decisions;
+    const classSectionText = useClassSectionText();
     const canPropose = useGradingAbility('propose');
     const canDecide = useGradingAbility('decide');
     const [form, setForm] = useState<typeof blank | null>(() =>
@@ -152,7 +154,7 @@ export function useAdjustmentsSheet({
     );
 
     const set = (patch: Partial<typeof blank>) => setForm((now) => (now === null ? now : { ...now, ...patch }));
-    const studentOptions = (students ?? []).map((s) => ({ value: String(s.enrollment_id), label: `${s.name} — ${s.class_name} ${s.section_name}` }));
+    const studentOptions = (students ?? []).map((s) => ({ value: String(s.enrollment_id), label: `${s.name} — ${classSectionText(s.class_name, s.section_name)}` }));
     const subjectOptions = subjects.map((s) => ({ value: String(s.id), label: s.name }));
     const display = (options: Array<{ value: string; label: string }>, value: string) => options.find((o) => o.value === value)?.label ?? '—';
     const submit = () => {
