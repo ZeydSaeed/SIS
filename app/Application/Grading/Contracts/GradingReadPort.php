@@ -75,6 +75,16 @@ interface GradingReadPort
      */
     public function finalResults(int $schoolId, int $academicYearId, array $filters, int $limit, bool $allNodes = true): array;
 
+    /**
+     * «نتائج الطلاب» › «الفترة» (owner's request, 2026-12-14): the current approved (finalized) marks of the chosen
+     * entry periods at the place filters — shown before any calculation, ordered by class, section, student, subject.
+     *
+     * @param  array<string, mixed>  $filters
+     * @param  list<int>  $itemIds  the chosen entry periods (exam items)
+     * @return list<array{enrollment_id: int, subject_id: int, item_id: int, score: ?string, max_score: string, absent: bool, excused: bool, section_id: int, student_name: string, student_code: ?string, subject_name: string, section_name: string, class_name: string}>
+     */
+    public function approvedPeriodMarks(int $schoolId, int $academicYearId, array $filters, array $itemIds, int $limit): array;
+
     /** @return array<string, mixed>|null */
     public function result(int $schoolId, int $resultId): ?array;
 

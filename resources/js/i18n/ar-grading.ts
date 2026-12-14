@@ -10,8 +10,8 @@ export const arGrading = {
         gradebook: 'سجل الدرجات',
         review: 'المراجعة والاعتماد',
         // «النتائج والاحتساب» + «القرارات والإضافات» in one page (owner's request, 2026-12-07 — DEC-078).
-        // Renamed «النتائج النهائية للطلاب» (owner's request, 2026-12-08).
-        results: 'النتائج النهائية للطلاب',
+        // Renamed «نتائج الطلاب» (owner's request, 2026-12-14; before: «النتائج النهائية للطلاب»).
+        results: 'نتائج الطلاب',
         adjustments: 'القرارات والإضافات',
         exemptions: 'الإعفاءات',
         transcript: 'نتائج الطلاب',
@@ -301,6 +301,12 @@ export const arGrading = {
         newValue: 'الدرجة الجديدة',
         log: 'سجل الكشف',
         stepNote: 'السبب / الملاحظة',
+        // «إرسال للاعتماد» وبقية الخطوات بعد اختيار الفترة (طلب المالك، 2026-12-15).
+        stepPeriods: 'الفترات',
+        stepPeriodsHelp: 'اختر فترة أو أكثر (مثلاً: الفصل الاول › الشهر الاول)؛ تظهر هنا الفترات التي تقبل هذه الخطوة فقط.',
+        stepNoPeriods: 'لا توجد فترة تقبل هذه الخطوة الآن في هذه الشعبة والمادة.',
+        stepPickPeriod: 'اختر فترة واحدة على الأقل.',
+        stepNeedsPlace: 'اختر شعبة واحدة ومادة واحدة من «التصفية» أولاً.',
         noteRequired: 'هذه الخطوة تحتاج سبباً.',
         validate: 'فحص النواقص',
         allComplete: 'كل الدرجات المطلوبة مُدخلة.',
@@ -336,7 +342,7 @@ export const arGrading = {
         empty: 'لا توجد كشوف بهذه الحالة.',
     },
     results: {
-        title: 'النتائج النهائية للطلاب',
+        title: 'نتائج الطلاب',
         preview: 'معاينة الاحتساب',
         commit: 'اعتماد الاحتساب',
         commitTitle: 'يُسجّل نتائج المواد من الدرجات المعتمدة فقط؛ لا يتغير شيء إن لم تتغير المدخلات.',
@@ -365,7 +371,7 @@ export const arGrading = {
     // «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078).
     final: {
         sheetTabs: 'أوراق الصفحة',
-        sheets: { students: 'النتائج النهائية', subjects: 'نتائج المواد والاحتساب', decisions: 'القرارات والإضافات' } as Record<string, string>,
+        sheets: { students: 'نتائج الطلاب', subjects: 'نتائج المواد والاحتساب', decisions: 'القرارات والإضافات' } as Record<string, string>,
         code: 'الرقم',
         place: 'الصف والشعبة',
         verdict: 'النتيجة النهائية',

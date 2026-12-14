@@ -7,6 +7,7 @@ use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
 use App\Application\Grading\Contracts\GradingReadPort;
 use App\Application\Grading\Contracts\TeachingAssignmentsPort;
+use App\Application\Grading\Support\ApprovedPeriodMarks;
 use App\Application\Grading\Support\DecisionMarksService;
 use App\Application\Grading\Support\GradebookService;
 use App\Application\Grading\Support\GradingPlans;
@@ -455,6 +456,9 @@ final class GradingQueries
     /** The most students on one page of «النتائج النهائية» (narrow the filters for the rest). */
     public const FINAL_RESULTS_LIMIT = 600;
 
+    /** The most approved period marks read for one page (600 students × their subjects × a few periods). */
+    private const APPROVED_MARKS_LIMIT = 60000;
+
     /**
      * «النتائج النهائية ومعالجتها» (owner's request, 2026-12-07 — DEC-078): one row per student with every subject's
      * mark before the decisions (raw) and after them (final), the verdict (ناجح / مكمل / راسب / غير مكتمل), the
@@ -472,6 +476,12 @@ final class GradingQueries
         ));
         // Without chosen periods only the coursework node is read (QA-D-005: a whole school's traces exhausted memory).
         $out = $this->reads->finalResults($schoolId, $academicYearId, $filters, $limit, $periodKeys !== []);
+        // A chosen entry period shows its approved marks before any calculation (owner's request, 2026-12-14).
+        $keyOf = $this->entryPeriodKeys($schoolId, $academicYearId, array_map('intval', (array) ($filters['period_id'] ?? [])));
+        if ($keyOf !== []) {
+            $marks = $this->reads->approvedPeriodMarks($schoolId, $academicYearId, $filters, array_keys($keyOf), self::APPROVED_MARKS_LIMIT);
+            $out['students'] = ApprovedPeriodMarks::merge($out['students'], $marks, $keyOf, $limit);
+        }
         $verdicts = array_map('intval', (array) ($filters['verdict'] ?? []));
         $rows = [];
         foreach ($out['students'] as $student) {
@@ -484,7 +494,9 @@ final class GradingQueries
             foreach ($student['subjects'] as $i => $r) {
                 $nodes = $r['nodes'] ?? [];
                 $marks = ResultTrace::periods($nodes);
-                $student['subjects'][$i]['periods'] = array_combine($periodKeys, array_map(static fn (string $k): ?string => $marks[$k]['score'] ?? null, $periodKeys)) ?: [];
+                $approved = $r['approved'] ?? [];
+                $student['subjects'][$i]['periods'] = array_combine($periodKeys, array_map(static fn (string $k): ?string => $marks[$k]['score'] ?? $approved[$k] ?? null, $periodKeys)) ?: [];
+                unset($student['subjects'][$i]['approved']);
                 // «إعفاء فردي»: the subject's yearly coursework above 89 (DEC-080).
                 $coursework = null;
                 foreach ($nodes as $node) {
@@ -564,6 +576,33 @@ final class GradingQueries
         }
 
         return $views;
+    }
+
+    /**
+     * The chosen periods that are entry periods (exam items, where marks are typed) => their key (title path); a
+     * heading or a calculated item shows only from the calculation.
+     *
+     * @param  list<int>  $periodIds
+     * @return array<int, string>
+     */
+    private function entryPeriodKeys(int $schoolId, int $academicYearId, array $periodIds): array
+    {
+        if ($periodIds === []) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->reads->lookups($schoolId, $academicYearId)['periods'] ?? [] as $p) {
+            $id = (int) $p['id'];
+            if (! in_array($id, $periodIds, true)) {
+                continue;
+            }
+            $items = $this->plans->items((int) $p['plan_id']);
+            if ((GradingPlans::byId($items)[$id] ?? null)?->kind === PlanItemKind::Exam) {
+                $out[$id] = GradingPlans::path($items, $id);
+            }
+        }
+
+        return $out;
     }
 
     /** @return array{budget: ?string, priorities: list<array{kind: string, id: int}>} */

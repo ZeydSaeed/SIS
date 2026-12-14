@@ -202,6 +202,76 @@ final class GradingRulesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function only_the_system_administrator_approves_the_sheet_he_submitted(): void
+    {
+        $p = $this->place();
+        $s = $this->simpleScheme($p);
+        $manager = $this->user('GradesManager', $p['school']);
+        $admin = User::factory()->create();
+        app(SecurityPermissionSeeder::class)->assignRole($admin, 'system_admin', $p['school']);
+        [$a, $b] = $p['students'];
+        $sheets = SchemaHelper::qualified('grading', 'gradebook_sheets');
+        $entry = fn (User $as, string $key) => $this->send($as, $p['school'], '/exams/gradebook/save', [
+            'academic_year_id' => $p['year'], 'section_id' => $p['section'], 'subject_id' => $p['subject'], 'item_id' => $s['item'],
+            'rows' => [['enrollment_id' => $a, 'item_id' => $s['item'], 'value' => '70'], ['enrollment_id' => $b, 'item_id' => $s['item'], 'value' => 'غ']],
+        ], $key);
+        $go = fn (User $as, int $sheet, string $action, string $key) => $this->send($as, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => $action] + (in_array($action, ['return', 'reopen'], true) ? ['note' => 'مراجعة'] : []), $key);
+
+        // A grades manager who submitted is still refused (four eyes).
+        $entry($manager, 'sa-save-m')->assertSessionHas('success');
+        $sheet = (int) DB::table($sheets)->value('id');
+        $go($manager, $sheet, 'submit', 'sa-submit-m')->assertSessionHas('success');
+        $go($manager, $sheet, 'approve', 'sa-own-m')->assertSessionHas('error', 'grading.sheet.own_approval');
+        $go($admin, $sheet, 'approve', 'sa-other')->assertSessionHas('success');
+        $row = DB::table($sheets)->where('id', $sheet)->first();
+        $this->assertSame([4, false], [(int) $row->status, (bool) $row->self_approved]);
+
+        // Back to draft, then «مدير النظام» submits and approves it himself — marked on the sheet.
+        $go($admin, $sheet, 'reopen', 'sa-reopen')->assertSessionHas('success');
+        $this->assertFalse((bool) DB::table($sheets)->where('id', $sheet)->value('self_approved'));
+        $go($admin, $sheet, 'submit', 'sa-submit-a')->assertSessionHas('success');
+        $go($admin, $sheet, 'approve', 'sa-own-a')->assertSessionHas('success');
+        $row = DB::table($sheets)->where('id', $sheet)->first();
+        $this->assertSame([4, true, (int) $admin->id, (int) $admin->id], [(int) $row->status, (bool) $row->self_approved, (int) $row->submitted_by, (int) $row->approved_by]);
+
+        // The database keeps four eyes for anyone not flagged.
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        DB::table($sheets)->where('id', $sheet)->update(['self_approved' => false]);
+    }
+
+    #[Test]
+    public function the_students_results_show_a_chosen_periods_approved_marks_before_any_calculation(): void
+    {
+        $p = $this->place();
+        $s = $this->simpleScheme($p);
+        $entrant = $this->user('GradesManager', $p['school']);
+        $approver = $this->user('GradesManager', $p['school']);
+        [$a, $b] = $p['students'];
+        $this->send($entrant, $p['school'], '/exams/gradebook/save', [
+            'academic_year_id' => $p['year'], 'section_id' => $p['section'], 'subject_id' => $p['subject'], 'item_id' => $s['item'],
+            'rows' => [['enrollment_id' => $a, 'item_id' => $s['item'], 'value' => '70'], ['enrollment_id' => $b, 'item_id' => $s['item'], 'value' => 'غ']],
+        ], 'pm-save')->assertSessionHas('success');
+        $sheet = (int) DB::table(SchemaHelper::qualified('grading', 'gradebook_sheets'))->value('id');
+        $page = fn () => $this->actingAs($approver)->withSession(['current_school_id' => $p['school']])
+            ->get('/exams/results?'.http_build_query(['academic_year_id' => $p['year'], 'class_id' => [$p['class']], 'section_id' => [$p['section']], 'period_id' => [$s['item']]]));
+
+        // Draft marks are not results.
+        $page()->assertOk()->assertInertia(fn ($v) => $v->component('exams/results')->where('final.students', []));
+
+        $this->send($entrant, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'submit'], 'pm-submit')->assertSessionHas('success');
+        $this->send($approver, $p['school'], "/exams/gradebook/sheets/{$sheet}/transition", ['action' => 'approve'], 'pm-approve')->assertSessionHas('success');
+        $this->assertSame(0, DB::table(SchemaHelper::qualified('grading', 'subject_results'))->count());
+
+        // Approved: the period's marks per student, the subject «غير مكتمل» until the calculation.
+        $page()->assertOk()->assertInertia(fn ($v) => $v->has('final.periods', 1)->has('final.students', 2)
+            ->where('final.students', function ($rows) use ($a, $b): bool {
+                $marks = collect($rows)->mapWithKeys(fn ($row): array => [$row['enrollment_id'] => [array_values($row['subjects'][0]['periods'])[0], $row['subjects'][0]['status'], $row['verdict']]]);
+
+                return $marks[$a] === ['70.00', 4, 4] && $marks[$b] === ['غ', 4, 4];
+            }));
+    }
+
+    #[Test]
     public function applying_the_decision_gives_the_nearest_failing_subject_what_it_needs_within_the_cap(): void
     {
         $p = $this->place();

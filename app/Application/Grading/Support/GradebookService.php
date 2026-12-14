@@ -247,6 +247,7 @@ final class GradebookService
         $to = GradebookWorkflow::next($sheet->status, $action, $target);
 
         $affected = 0;
+        $selfApproved = false;
         if ($action === SheetAction::Submitted) {
             // A teacher sends only while their entry is open, for every place on the sheet (DEC-077, phase 2).
             $policy = $this->teacherPolicy($ctx);
@@ -257,7 +258,9 @@ final class GradebookService
             $this->assertComplete($ctx);
         }
         if ($action === SheetAction::Approved) {
-            if ($sheet->submittedBy === $actorUserId) {
+            // Four eyes, except «مدير النظام» (PD-031): his own approval is marked on the sheet (self_approved).
+            $selfApproved = $sheet->submittedBy === $actorUserId;
+            if ($selfApproved && ! $this->authority->allows($actorUserId, $ctx->schoolId, GradingAbility::ApproveOwn)) {
                 throw GradingException::ownApproval();
             }
             $affected = $this->store->finalizeMarks($ctx->schoolId, $ctx->academicYearId, $ctx->subjectId,
@@ -271,7 +274,7 @@ final class GradebookService
             SheetAction::Locked => 'locked',
             default => null,
         };
-        $this->store->updateSheet($sheet->id, $to, $stamp, $actorUserId, $note);
+        $this->store->updateSheet($sheet->id, $to, $stamp, $actorUserId, $note, $selfApproved);
         $this->store->addEvent($sheet->id, $ctx->schoolId, $action, $sheet->status, $to, $note, $affected, $actorUserId);
 
         return ['sheet_id' => $sheet->id, 'status' => $to->value, 'affected' => $affected];

@@ -22801,6 +22801,28 @@ tr.sis-scheme-tint.sis-admission-periods-table__row--selected > td { background:
 }
 .sis-att-cell-input.sis-grading-register-input[data-dirty='true'] { background: #fff8db; border-color: #c89b3c; color: var(--sis-night); }
 .sis-att-cell-input.sis-grading-register-input:focus { outline: 2px solid var(--sis-steel); outline-offset: 0; }
+/* «سجل الدرجات» (owner's request, 2026-12-15): a mark sits in its cell without a field frame; the frame shows only on focus,
+   and an unsaved or refused mark keeps its tint. */
+.sis-att-cell-input.sis-grading-cell-plain,
+.sis-att-cell-input.sis-grading-cell-plain[data-dirty='true'],
+.sis-att-cell-input.sis-grading-cell-plain[aria-invalid='true'] {
+    border-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    text-align: center;
+}
+.sis-att-cell-input.sis-grading-cell-plain:not([data-dirty='true']):not([aria-invalid='true']) { background: transparent; outline: none; }
+.sis-att-cell-input.sis-grading-cell-plain:focus { outline: 2px solid var(--sis-steel); outline-offset: -2px; }
+.sis-att-cell-input.sis-grading-cell-plain[aria-invalid='true'] { outline: 1px solid var(--sis-admission-status-7); outline-offset: -1px; }
+/* The mark reads like any table cell (owner's request, 2026-12-15): the whole cell, the table's own font, no field look. */
+input.sis-att-cell-input.sis-grading-cell-plain {
+    width: 100% !important;
+    padding-inline: 0.15rem;
+    font-weight: inherit;
+    font-size: inherit;
+    -webkit-appearance: none;
+    appearance: none;
+}
 
 /* A group row above a table's columns (the register: each heading of the scheme over its items). */
 /* The group cell («الفصل الاول») in a colour of its own, apart from the column headers (the student, the code …). */

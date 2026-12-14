@@ -140,6 +140,15 @@ function cellProblem(raw: string, max: string): string | null {
     return Number(value) > Number(max) ? t().grading.mark_above_max : null;
 }
 
+/** The sheet states each step starts from (GradebookWorkflow::next): 1 draft, 2 sent, 3 under review, 4 approved, 5 locked. */
+const STEP_FROM: Record<string, number[]> = { submit: [1], take: [2], approve: [2, 3], return: [2, 3], lock: [4], reopen: [4, 5] };
+const STEP_ORDER = ['submit', 'take', 'approve', 'return', 'lock', 'reopen'];
+
+/** A stored mark without its zero decimals (70.00 → 70, 12.50 → 12.5); «غ»/«م» and empty stay as they are. */
+function wholeMark(raw: string): string {
+    return /^\d+\.\d+$/.test(raw) ? raw.replace(/\.?0+$/, '') : raw;
+}
+
 /** «سجل الدرجات» — one entry period of one subject in one section, typed like a spreadsheet (ADR-026). */
 export default function Gradebook(props: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
@@ -172,6 +181,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     const [focusCol, setFocusCol] = useState<number | null>(null);
     const [step, setStep] = useState<string | null>(null);
     const [stepNote, setStepNote] = useState('');
+    const [stepChosen, setStepChosen] = useState<number[]>([]);
     const [showLog, setShowLog] = useState(false);
     const [correcting, setCorrecting] = useState<{ enrollment: string; item: string; value: string; reason: string } | null>(null);
 
@@ -190,12 +200,15 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     const columns = sheet?.columns ?? [];
     const rows = sheet?.rows ?? [];
     const format = useGradeFormat();
-    const valueOf = (row: Row, col: Column): string => draft[key(row.enrollment_id, col.id)] ?? row.cells[String(col.id)]?.value ?? '';
+    // A saved mark shows whole (owner's request, 2026-12-15: 70.00 → 70); what is typed shows as typed.
+    const valueOf = (row: Row, col: Column): string => draft[key(row.enrollment_id, col.id)] ?? wholeMark(row.cells[String(col.id)]?.value ?? '');
+    // Pasting from Excel starts at the row's place in the sheet (the table shows it on one of its pages).
+    const rowAt = (row: Row): number => rows.findIndex((x) => x.enrollment_id === row.enrollment_id);
     const changed = useMemo(
         () =>
             rows.flatMap((row) =>
                 columns
-                    .filter((col) => draft[key(row.enrollment_id, col.id)] !== undefined && draft[key(row.enrollment_id, col.id)] !== (row.cells[String(col.id)]?.value ?? ''))
+                    .filter((col) => draft[key(row.enrollment_id, col.id)] !== undefined && draft[key(row.enrollment_id, col.id)] !== wholeMark(row.cells[String(col.id)]?.value ?? ''))
                     .map((col) => ({ enrollment_id: row.enrollment_id, item_id: col.id, value: draft[key(row.enrollment_id, col.id)] })),
             ),
         [draft, rows, columns],
@@ -265,27 +278,49 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             rows: changed,
         });
     };
+    // A step («إرسال للاعتماد», «اعتماد» …) is sent after choosing its periods (owner's request, 2026-12-15): one or
+    // more entry periods of this section and subject, each on its own sheet, one after the other — a refused one stops
+    // the run with the server's message. Only the periods whose sheet is at a state that takes the step are offered.
+    const stepPeriods = (name: string) => (picker.periods ?? []).filter((p) => p.sheet_id !== null && (STEP_FROM[name] ?? []).includes(p.status));
     const runStep = (name: string, note: string | null) => {
-        if (sheet?.sheet === null || sheet === null) {
-            showInfo(g.sheet.not_editable);
+        const chosen = stepPeriods(name).filter((p) => stepChosen.includes(p.id));
+        if (chosen.length === 0) {
+            showError(gb.stepPickPeriod);
 
             return;
         }
-        gradingPost(`/exams/gradebook/sheets/${sheet.sheet.id}/transition`, { action: name, note, lock_version: sheet.lock_version }, { onSuccess: () => setStep(null) });
+        const next = (i: number) => {
+            if (i >= chosen.length) {
+                setStep(null);
+
+                return;
+            }
+            const p = chosen[i];
+            gradingPost(`/exams/gradebook/sheets/${p.sheet_id}/transition`, { action: name, note, lock_version: sheet !== null && sheet.sheet?.id === p.sheet_id ? sheet.lock_version : null }, { onSuccess: () => next(i + 1) });
+        };
+        next(0);
     };
     const askStep = (name: string) => {
-        if (changed.length > 0) {
+        if (changed.length > 0 || regChanged.length > 0) {
             showError(gb.draftChanges);
 
             return;
         }
-        if (name === 'return' || name === 'reopen') {
-            setStepNote('');
-            setStep(name);
+        if (oneSection === null || filters.subject_id === null) {
+            showInfo(gb.stepNeedsPlace);
 
             return;
         }
-        runStep(name, null);
+        const offered = stepPeriods(name);
+        if (offered.length === 0) {
+            showInfo(gb.stepNoPeriods);
+
+            return;
+        }
+        // The open sheet's period is chosen already; otherwise the choice is the user's.
+        setStepChosen(sheet !== null && offered.some((p) => p.id === sheet.period.id) ? [sheet.period.id] : offered.length === 1 ? [offered[0].id] : []);
+        setStepNote('');
+        setStep(name);
     };
     const fillAbsent = () => {
         if (focusCol === null) {
@@ -378,44 +413,46 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     };
 
     const status = sheet?.status ?? 1;
+    // One mark of the open sheet — typed in the entry table and in the register (owner's request, 2026-12-15).
+    const entryCell = (row: Row, col: Column, r: number, c: number) => {
+        const cell = row.cells[String(col.id)];
+        const value = valueOf(row, col);
+        const k = key(row.enrollment_id, col.id);
+        const problem = serverErrors[k] ?? (draft[k] !== undefined ? cellProblem(value, col.max) : null);
+
+        return cell?.editable ? (
+            <input
+                className={`sis-att-cell-input sis-grading-cell-plain ${format.className(value, col.max)}`}
+                dir="ltr"
+                inputMode="decimal"
+                data-gb-cell={`${r}:${c}`}
+                data-dirty={draft[k] !== undefined && draft[k] !== wholeMark(cell.value ?? '') ? 'true' : undefined}
+                aria-invalid={problem !== null ? true : undefined}
+                aria-label={`${row.name} — ${col.title}`}
+                title={problem ?? `${col.title}: 0 – ${wholeMark(col.max)}`}
+                value={value}
+                onFocus={() => setFocusCol(c)}
+                onChange={(event) => setCell(row, col, event.target.value)}
+                onKeyDown={(event) => onKey(event, r, c)}
+                onPaste={(event) => onPaste(event, rowAt(row), c)}
+                onClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+            />
+        ) : (
+            <span dir="ltr" className={format.className(value, col.max)} title={cell?.finalized ? gb.finalized : undefined}>
+                {value === '' ? '—' : value}
+            </span>
+        );
+    };
     const tableColumns: AttendanceColumn<Row>[] = [
         { id: 'name', header: g.common.student, kind: 'name', cell: (row) => row.name },
         { id: 'code', header: g.common.code, kind: 'text', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
         ...columns.map(
             (col, c): AttendanceColumn<Row> => ({
                 id: `col-${col.id}`,
-                header: `${col.title} (${col.max})${col.component ? ` · ${g.componentType[col.component]}` : ''}${col.required ? '' : ` · ${gb.optional}`}`,
+                header: `${col.title} (${wholeMark(col.max)})${col.component ? ` · ${g.componentType[col.component]}` : ''}${col.required ? '' : ` · ${gb.optional}`}`,
                 kind: 'plain',
-                cell: (row, r) => {
-                    const cell = row.cells[String(col.id)];
-                    const value = valueOf(row, col);
-                    const k = key(row.enrollment_id, col.id);
-                    const problem = serverErrors[k] ?? (draft[k] !== undefined ? cellProblem(value, col.max) : null);
-
-                    return cell?.editable ? (
-                        <input
-                            className={`sis-att-cell-input ${format.className(value, col.max)}`}
-                            dir="ltr"
-                            inputMode="decimal"
-                            data-gb-cell={`${r}:${c}`}
-                            data-dirty={draft[k] !== undefined && draft[k] !== (cell.value ?? '') ? 'true' : undefined}
-                            aria-invalid={problem !== null ? true : undefined}
-                            aria-label={`${row.name} — ${col.title}`}
-                            title={problem ?? `${col.title}: 0 – ${col.max}`}
-                            value={value}
-                            onFocus={() => setFocusCol(c)}
-                            onChange={(event) => setCell(row, col, event.target.value)}
-                            onKeyDown={(event) => onKey(event, r, c)}
-                            onPaste={(event) => onPaste(event, r, c)}
-                            onClick={(event) => event.stopPropagation()}
-                            onDoubleClick={(event) => event.stopPropagation()}
-                        />
-                    ) : (
-                        <span dir="ltr" className={format.className(value, col.max)} title={cell?.finalized ? gb.finalized : undefined}>
-                            {value === '' ? '—' : value}
-                        </span>
-                    );
-                },
+                cell: (row, r) => entryCell(row, col, r, c),
                 text: (row) => valueOf(row, col),
                 sort: (row) => {
                     const v = Number(valueOf(row, col));
@@ -529,7 +566,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         for (const row of register.rows) {
             for (const col of register.columns) {
                 const v = regDraft[key(row.enrollment_id, col.id)];
-                if (col.leaf && v !== undefined && v.trim() !== (row.cells[String(col.id)] ?? '')) {
+                if (col.leaf && v !== undefined && v.trim() !== wholeMark(row.cells[String(col.id)] ?? '')) {
                     out.push({ row, col, value: v.trim() });
                 }
             }
@@ -568,30 +605,28 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     };
     const previewSelection = useAttendanceSelection(register?.rows ?? [], (row) => row.enrollment_id, 'grading-register-preview');
     const historyTarget = previewSelection.targets.length === 1 ? previewSelection.targets[0].enrollment_id : null;
+    // A sheet opened from «المراجعة والاعتماد» shows in the register's layout (owner's request, 2026-12-15) whenever the
+    // register holds its period's columns; otherwise the plain entry table.
+    const asRegister = register !== null && register.columns.length > 0 && (sheet === null || columns.some((col) => register.columns.some((rc) => rc.id === col.id)));
+    // «تحرير» of an open sheet (owner's request, 2026-12-15): every command answers — with nothing to save or discard
+    // it says so instead of being greyed out.
+    const nothingChanged = () => showInfo(t().results.editing.nothingChanged);
+    // The steps this user may take (their abilities); each asks for its periods first.
+    const canEnterAny = useGradingAbility('enter_any');
+    const canEnterOwn = useGradingAbility('enter_own');
+    const canEnter = canEnterAny || canEnterOwn;
+    const canApprove = useGradingAbility('approve');
+    const canReopen = useGradingAbility('correct');
+    const allowedSteps = STEP_ORDER.filter((name) => (name === 'submit' ? canEnter : name === 'reopen' ? canReopen : canApprove));
+    const stepsGroup = (label: string): PageRibbonGroup => ({
+        id: 'grading-gradebook-steps',
+        label,
+        commands: allowedSteps.map((name) => ({ id: `gb-step-${name}`, label: g.steps[name], icon: stepIcons[name] ?? Send, iconTone: stepTones[name] ?? 'sky', onSelect: () => askStep(name) })),
+    });
     const edit = useMemo(
-        (): PageRibbonGroup[] =>
-            sheet === null
-                ? register === null
-                    ? []
-                    : [
-                          {
-                              id: 'grading-register-entry',
-                              label: gb.entryGroup,
-                              commands: [
-                                  { id: 'gb-entry-toggle', label: entryOpen ? gb.lockEntry : gb.openEntry, icon: entryOpen ? Lock : LockOpen, iconTone: entryOpen ? 'warning' : 'ok', pressed: entryOpen, title: entryOpen ? gb.lockEntryTitle : gb.openEntryTitle, onSelect: () => setEntry(!entryOpen) },
-                                  { id: 'gb-entry-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: regChanged.length || undefined, disabled: regChanged.length === 0, onSelect: saveRegister },
-                                  { id: 'gb-entry-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: regChanged.length === 0, onSelect: () => setRegDraft({}) },
-                                  {
-                                      id: 'gb-entry-history',
-                                      label: gb.history,
-                                      icon: History,
-                                      iconTone: 'steel',
-                                      title: gb.historyHelp,
-                                      disabled: historyTarget === null,
-                                      onSelect: () => (historyTarget === null ? showInfo(gb.historyHelp) : openHistory(historyTarget)),
-                                  },
-                              ],
-                          },
+        (): PageRibbonGroup[] => {
+            // The register's own groups (text direction, heading) — shown with an open sheet too when it is laid out as the register.
+            const registerGroups: PageRibbonGroup[] = [
                           {
                               id: 'grading-register-textdir',
                               label: activeHead === null ? gb.textDir : `${gb.textDir}: ${previewColumnTitle(activeHead)}`,
@@ -626,35 +661,52 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                                       : []),
                               ],
                           },
+            ];
+
+            return sheet === null
+                ? register === null
+                    ? []
+                    : [
+                          {
+                              id: 'grading-register-entry',
+                              label: gb.entryGroup,
+                              commands: [
+                                  { id: 'gb-entry-toggle', label: entryOpen ? gb.lockEntry : gb.openEntry, icon: entryOpen ? Lock : LockOpen, iconTone: entryOpen ? 'warning' : 'ok', pressed: entryOpen, title: entryOpen ? gb.lockEntryTitle : gb.openEntryTitle, onSelect: () => setEntry(!entryOpen) },
+                                  { id: 'gb-entry-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: regChanged.length || undefined, disabled: regChanged.length === 0, onSelect: saveRegister },
+                                  { id: 'gb-entry-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: regChanged.length === 0, onSelect: () => setRegDraft({}) },
+                                  {
+                                      id: 'gb-entry-history',
+                                      label: gb.history,
+                                      icon: History,
+                                      iconTone: 'steel',
+                                      title: gb.historyHelp,
+                                      disabled: historyTarget === null,
+                                      onSelect: () => (historyTarget === null ? showInfo(gb.historyHelp) : openHistory(historyTarget)),
+                                  },
+                              ],
+                          },
+                          ...(oneSection !== null && filters.subject_id !== null && (picker.periods ?? []).length > 0 ? [stepsGroup(g.common.status)] : []),
+                          ...registerGroups,
                       ]
                 : [
                       {
                           id: 'grading-gradebook-actions',
                           label: g.common.actions,
                           commands: [
-                              { id: 'gb-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: changed.length || undefined, disabled: changed.length === 0, onSelect: save },
-                              { id: 'gb-discard', label: gb.discard, icon: X, iconTone: 'danger', disabled: changed.length === 0, onSelect: () => setDraft({}) },
+                              { id: 'gb-save', label: gb.saveMarks, icon: Save, iconTone: 'ok', tone: 'save', count: changed.length || undefined, onSelect: () => (changed.length === 0 ? nothingChanged() : save()) },
+                              { id: 'gb-discard', label: gb.discard, icon: X, iconTone: 'danger', onSelect: () => (changed.length === 0 ? nothingChanged() : setDraft({})) },
                               { id: 'gb-log', label: gb.log, icon: History, iconTone: 'steel', count: sheet.events.length || undefined, onSelect: () => setShowLog(true) },
                               ...(sheet.can_correct
                                   ? [{ id: 'gb-correct', label: gb.correct, icon: PencilLine, iconTone: 'rose' as const, onSelect: () => setCorrecting({ enrollment: '', item: String(columns[0]?.id ?? ''), value: '', reason: '' }) }]
                                   : []),
                           ],
                       },
-                      {
-                          id: 'grading-gradebook-steps',
-                          label: `${g.common.status}: ${g.sheetStatus[status]}`,
-                          commands: sheet.steps.map((name) => ({
-                              id: `gb-step-${name}`,
-                              label: g.steps[name],
-                              icon: stepIcons[name] ?? Send,
-                              iconTone: stepTones[name] ?? 'sky',
-                              disabled: sheet.sheet === null,
-                              onSelect: () => askStep(name),
-                          })),
-                      },
-                  ],
+                      stepsGroup(`${g.common.status}: ${g.sheetStatus[status]}`),
+                      ...(asRegister ? registerGroups : []),
+                  ];
+        },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length, historyTarget, headShown, headEditing, canConfigure, activeHead, headDirs],
+        [sheet, changed.length, status, focusCol, draft, register, entryOpen, regChanged.length, historyTarget, headShown, headEditing, canConfigure, activeHead, headDirs, asRegister, picker.periods, allowedSteps.join(), regDraft],
     );
     useGradingRibbon('gradebook', {
         edit,
@@ -706,7 +758,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
     const historyColumns: AttendanceColumn<HistoryEntry>[] = [
         { id: 'item', header: gb.historyItem, kind: 'text', cell: (e) => e.item },
-        { id: 'value', header: gb.historyValue, kind: 'num', cell: (e) => <span dir="ltr" className="sis-grading-history-value">{e.value === '' ? '—' : `${e.value} / ${e.max}`}</span>, text: (e) => e.value },
+        { id: 'value', header: gb.historyValue, kind: 'num', cell: (e) => <span dir="ltr" className="sis-grading-history-value">{e.value === '' ? '—' : `${wholeMark(e.value)} / ${wholeMark(e.max)}`}</span>, text: (e) => e.value },
         { id: 'state', header: gb.historyState, kind: 'status', tone: (e) => (e.current ? 3 : 0), cell: (e) => (e.current ? gb.historyCurrent : gb.historyReplaced) },
         { id: 'actor', header: gb.historyBy, kind: 'text', cell: (e) => e.actor ?? '—' },
         { id: 'at', header: gb.historyAt, kind: 'text', cell: (e) => <span dir="ltr">{e.at.slice(0, 19)}</span>, text: (e) => e.at },
@@ -736,6 +788,8 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
             tintOf[c.id] = `sis-grading-tint sis-grading-tint--${n}${starts ? ' sis-grading-block-start' : ''}`;
         });
     }
+    const sheetRowOf = new Map(rows.map((x) => [x.enrollment_id, x]));
+    const sheetCaption = sheet === null ? '' : `${sheet.period.title} — ${sheet.plan.name} (v${sheet.plan.version}) · ${gb.students}: ${sheet.stats.students} · ${gb.missing}: ${sheet.stats.missing}`;
     const previewColumnsBase: AttendanceColumn<Register['rows'][number]>[] = register === null ? [] : [
         { id: 'name', header: g.common.student, kind: 'name', className: 'sis-grading-tint sis-grading-tint--name sis-grading-block-start', cell: (row) => row.name },
         { id: 'code', header: gb.studentCode, kind: 'num', className: 'sis-grading-tint sis-grading-tint--code sis-grading-block-start', cell: (row) => <span dir="ltr">{row.code ?? '—'}</span>, text: (row) => row.code ?? '' },
@@ -743,26 +797,35 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
         ...(oneSection === null && !register.heading.single_section
             ? [{ id: 'section', header: g.common.section, kind: 'text' as const, className: 'sis-grading-tint sis-grading-tint--section', cell: (row: Register['rows'][number]) => (chosenIds(filters.class_id).length === 1 ? row.section_letter : row.section) }]
             : []),
-        ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => ({
+        ...register.columns.map((c): AttendanceColumn<Register['rows'][number]> => {
+            // An open sheet (opened from «المراجعة والاعتماد»): its period's columns are typed here, through the sheet.
+            const at = sheet === null ? -1 : columns.findIndex((x) => x.id === c.id);
+            const typed = sheet === null && entryOpen && c.leaf;
+
+            return {
             id: `item-${c.id}`,
             header: c.abbreviation ?? c.title,
             className: tintOf[c.id],
-            kind: entryOpen && c.leaf ? 'plain' : 'num',
-            cell: (row) => {
+            kind: typed || at >= 0 ? 'plain' : 'num',
+            cell: (row, r) => {
                 const k = key(row.enrollment_id, c.id);
-                const value = regDraft[k] ?? row.cells[String(c.id)] ?? '';
-                if (entryOpen && c.leaf) {
+                const sheetRow = at >= 0 ? sheetRowOf.get(row.enrollment_id) : undefined;
+                if (sheetRow !== undefined) {
+                    return entryCell(sheetRow, columns[at], r, at);
+                }
+                const value = regDraft[k] ?? wholeMark(row.cells[String(c.id)] ?? '');
+                if (typed) {
                     const problem = regDraft[k] !== undefined ? cellProblem(value, c.max ?? '100') : null;
 
                     return (
                         <input
-                            className={`sis-att-cell-input sis-grading-register-input ${format.className(value, c.max ?? '100')}`}
+                            className={`sis-att-cell-input sis-grading-register-input sis-grading-cell-plain ${format.className(value, c.max ?? '100')}`}
                             dir="ltr"
                             inputMode="decimal"
-                            data-dirty={regDraft[k] !== undefined && regDraft[k] !== (row.cells[String(c.id)] ?? '') ? 'true' : undefined}
+                            data-dirty={regDraft[k] !== undefined && regDraft[k] !== wholeMark(row.cells[String(c.id)] ?? '') ? 'true' : undefined}
                             aria-invalid={problem !== null ? true : undefined}
                             aria-label={`${row.name} — ${c.title}`}
-                            title={problem ?? `${c.title}: 0 – ${c.max ?? '100'}`}
+                            title={problem ?? `${c.title}: 0 – ${wholeMark(c.max ?? '100')}`}
                             value={value}
                             onChange={(event) => setRegDraft((now) => ({ ...now, [k]: event.target.value }))}
                             onClick={(event) => event.stopPropagation()}
@@ -773,9 +836,10 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
 
                 return <span dir="ltr" title={c.title} className={format.className(value, c.max ?? '100')}>{value || '—'}</span>;
             },
-            text: (row) => row.cells[String(c.id)] ?? '',
+            text: (row) => wholeMark(row.cells[String(c.id)] ?? ''),
             sort: (row) => Number(row.cells[String(c.id)] || -1),
-        })),
+            };
+        }),
         // «سجل الدرجات» from start to end (owner's request, 2026-12-08): the approved decision marks and exemption, as
         // soon as they are approved, and the mark after them — beside the marks entered, which never change.
         {
@@ -853,7 +917,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
     const previewGroups: Record<string, string | null> = register === null ? {} : Object.fromEntries(register.columns.map((c) => [`item-${c.id}`, c.group]));
     return (
         <GradingPage title={title} current="gradebook" panel={panel}>
-            {sheet === null && register !== null && register.columns.length > 0 ? (
+            {asRegister && register !== null ? (
                 headShown || headEditing ? (
                     <RegisterHeadingSheet
                         template={registerHeading}
@@ -864,9 +928,9 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     />
                 ) : null
             ) : null}
-            {sheet === null && register !== null && register.columns.length > 0 ? (
+            {asRegister && register !== null ? (
                 <AttendanceTable
-                    caption={`${gb.preview} · ${gb.students}: ${register.rows.length}`}
+                    caption={sheet === null ? `${gb.preview} · ${gb.students}: ${register.rows.length}` : sheetCaption}
                     storageKey="grading-register-preview"
                     rows={register.rows}
                     rowKey={(row) => row.enrollment_id}
@@ -881,16 +945,14 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                     after={sheetTabs}
                 />
             ) : null}
-            {sheet !== null ? (
+            {sheet !== null && !asRegister ? (
                 <AttendanceTable
-                    caption={`${sheet.period.title} — ${sheet.plan.name} (v${sheet.plan.version}) · ${gb.students}: ${sheet.stats.students} · ${gb.missing}: ${sheet.stats.missing}`}
+                    caption={sheetCaption}
                     storageKey={`grading-gradebook-${sheet.period.id}`}
                     rows={rows}
                     rowKey={(row) => row.enrollment_id}
                     columns={tableColumns}
                     emptyText={g.common.noData}
-                    fit={false}
-                    pageSize={500}
                 />
             ) : null}
 
@@ -898,10 +960,35 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                 <GradingWindow
                     title={g.steps[step]}
                     confirmLabel={g.steps[step]}
-                    confirmDisabled={stepNote.trim() === ''}
-                    onConfirm={() => runStep(step, stepNote.trim())}
+                    confirmDisabled={stepChosen.length === 0 || ((step === 'return' || step === 'reopen') && stepNote.trim() === '')}
+                    onConfirm={() => runStep(step, stepNote.trim() === '' ? null : stepNote.trim())}
                     onClose={() => setStep(null)}
-                    sections={[{ id: 'gb-step-note', title: gb.stepNote, content: <RegistryTextField label={gb.stepNote} editing value={stepNote} onChange={setStepNote} required /> }]}
+                    sections={[
+                        {
+                            id: 'gb-step-periods',
+                            title: gb.stepPeriods,
+                            content: (
+                                <div className="flex min-w-0 flex-col gap-2">
+                                    <p className="sis-admission-sheet__label">{gb.stepPeriodsHelp}</p>
+                                    {stepPeriods(step).map((p) => (
+                                        <label key={p.id} className="flex items-center gap-2">
+                                            <input
+                                                type="checkbox"
+                                                checked={stepChosen.includes(p.id)}
+                                                onChange={(e) => setStepChosen((now) => (e.target.checked ? [...now, p.id] : now.filter((x) => x !== p.id)))}
+                                            />
+                                            <span>
+                                                {p.title} · {g.sheetStatus[p.status]}
+                                            </span>
+                                        </label>
+                                    ))}
+                                </div>
+                            ),
+                        },
+                        ...(step === 'return' || step === 'reopen'
+                            ? [{ id: 'gb-step-note', title: gb.stepNote, content: <RegistryTextField label={gb.stepNote} editing value={stepNote} onChange={setStepNote} required /> }]
+                            : []),
+                    ]}
                 />
             ) : null}
 
@@ -983,7 +1070,7 @@ function GradebookContent({ yearId, filters, picker, sheet, sheetError, rowError
                                         required
                                         value={correcting.item}
                                         display={columns.find((c) => String(c.id) === correcting.item)?.title ?? '—'}
-                                        options={columns.map((c) => ({ value: String(c.id), label: `${c.title} (${c.max})` }))}
+                                        options={columns.map((c) => ({ value: String(c.id), label: `${c.title} (${wholeMark(c.max)})` }))}
                                         onChange={(v) => setCorrecting({ ...correcting, item: v })}
                                     />
                                     <RegistryTextField label={gb.newValue} editing dir="ltr" required value={correcting.value} onChange={(v) => setCorrecting({ ...correcting, value: v })} />

@@ -12,6 +12,11 @@ enum GradingAbility: string
     case EnterAny = 'enter_any';
     /** Review, approve, return and lock sheets. */
     case Approve = 'approve';
+    /**
+     * Approve a sheet the user submitted (no second person) — the system administrator only (owner's request,
+     * 2026-12-14, PD-031); everyone else keeps the four-eyes rule.
+     */
+    case ApproveOwn = 'approve_own';
     /** Reopen approved sheets and correct finalized marks. */
     case Correct = 'correct';
     /** Manage grading schemes (plans), periods and components. */

@@ -43,8 +43,11 @@ interface GradebookStorePort
 
     public function createSheet(int $schoolId, int $academicYearId, int $planId, int $itemId, int $subjectId, int $sectionId, int $actorUserId): SheetRecord;
 
-    /** Moves the sheet and bumps its lock version; `$stamp` = submitted | reviewed | approved | locked | null. */
-    public function updateSheet(int $sheetId, GradebookSheetStatus $status, ?string $stamp, int $actorUserId, ?string $note): void;
+    /**
+     * Moves the sheet and bumps its lock version; `$stamp` = submitted | reviewed | approved | locked | null.
+     * `$selfApproved`: approved by the one who submitted it («مدير النظام» only, PD-031).
+     */
+    public function updateSheet(int $sheetId, GradebookSheetStatus $status, ?string $stamp, int $actorUserId, ?string $note, bool $selfApproved = false): void;
 
     public function touchSheet(int $sheetId): void;
 

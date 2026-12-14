@@ -140,17 +140,20 @@ final class PostgresGradingStore implements DecisionStorePort, GradebookStorePor
         return self::sheet($this->sheets()->where('id', $id)->lockForUpdate()->first(self::SHEET_COLUMNS));
     }
 
-    public function updateSheet(int $sheetId, GradebookSheetStatus $status, ?string $stamp, int $actorUserId, ?string $note): void
+    public function updateSheet(int $sheetId, GradebookSheetStatus $status, ?string $stamp, int $actorUserId, ?string $note, bool $selfApproved = false): void
     {
         $set = ['status' => $status->value, 'lock_version' => DB::raw('lock_version + 1'), 'updated_at' => DB::raw('NOW()'), 'last_note' => $note];
         if ($stamp !== null) {
             $set[$stamp.'_by'] = $actorUserId;
             $set[$stamp.'_at'] = DB::raw('NOW()');
         }
+        if ($stamp === 'approved') {
+            $set['self_approved'] = $selfApproved;
+        }
         if ($status === GradebookSheetStatus::Draft) {
             // Back to the teacher: the next submission is a new one (and approval needs four eyes again).
             $set += ['submitted_by' => null, 'submitted_at' => null, 'reviewed_by' => null, 'reviewed_at' => null,
-                'approved_by' => null, 'approved_at' => null, 'locked_by' => null, 'locked_at' => null];
+                'approved_by' => null, 'approved_at' => null, 'locked_by' => null, 'locked_at' => null, 'self_approved' => false];
         }
         $this->sheets()->where('id', $sheetId)->update($set);
     }

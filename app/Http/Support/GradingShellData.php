@@ -45,15 +45,19 @@ final class GradingShellData
                 'sheets' => array_sum($d['sheets']),
             ],
             // The rail's badges = the work waiting, exact (owner's request, 2026-12-08): active schemes, draft sheets
-            // being entered, sheets waiting for approval, students with results, proposals waiting.
-            // A user bound to departments (PD-018) gets no school-wide badges.
-            'counts' => $this->scope->restricted() ? [] : [
+            // being entered, sheets waiting for approval, students with results, proposals waiting. Every page has
+            // one (owner's request, 2026-12-15): the board = all sheets, the reports = the students, the assignments
+            // = the active ones. A user bound to departments (PD-018) gets his departments' counts ($d is narrowed).
+            'counts' => [
+                'dashboard' => array_sum($d['sheets']),
                 'schemes' => $d['plans']['active'],
                 'gradebook' => $d['sheets']['draft'],
                 'review' => $d['sheets']['submitted'] + $d['sheets']['under_review'],
                 'results' => $d['result_students'] ?? 0,
                 'adjustments' => $d['adjustments_pending'],
                 'exemptions' => $d['exemptions_pending'],
+                'reports' => $d['students'],
+                'assignments' => $d['assignments_active'] ?? 0,
             ],
         ];
     }

@@ -6,6 +6,7 @@ use App\Application\Grading\Contracts\GradingReadPort;
 use App\Application\Grading\Support\GradingReportBuilder;
 use App\Database\SchemaHelper;
 use App\Domain\Exams\ValueObjects\AssessmentPlanStatus;
+use App\Domain\Exams\ValueObjects\GradeStatus;
 use App\Domain\Grading\Services\ExamExemption;
 use App\Domain\Grading\ValueObjects\DecisionStatus;
 use App\Domain\Teachers\ValueObjects\TeachingAssignmentStatus;
@@ -107,7 +108,14 @@ final class EloquentGradingReadRepository implements GradingReadPort
         // The students with a current result (the «النتائج النهائية للطلاب» badge, owner's request 2026-12-08).
         $resultStudents = (int) DB::table(self::t('grading', 'subject_results'))
             ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('is_current', true)
+            ->when($anyPlace, static fn ($q) => $inPlace($q, 'enrollment_id'))
             ->distinct()->count('enrollment_id');
+        // The active teaching assignments (the «التكليفات» badge, owner's request 2026-12-15).
+        $assignments = (int) DB::table(self::t('teachers', 'teaching_assignments'))
+            ->where('school_id', $schoolId)->where('academic_year_id', $academicYearId)->where('status', 1)
+            ->tap(static fn ($q) => self::match($q, 'branch_id', $filters['branch_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'department_id', $filters['department_id'] ?? null))
+            ->count();
 
         return [
             'sheets' => $sheets,
@@ -116,6 +124,7 @@ final class EloquentGradingReadRepository implements GradingReadPort
             'plans' => ['active' => (int) ($plans->active ?? 0), 'draft' => (int) ($plans->draft ?? 0)],
             'adjustments_pending' => $adjustments,
             'exemptions_pending' => $exemptions,
+            'assignments_active' => $assignments,
             'students' => (int) ($people->students ?? 0),
             'sections' => (int) ($people->sections ?? 0),
             'marks' => $marks,
@@ -448,6 +457,50 @@ final class EloquentGradingReadRepository implements GradingReadPort
             });
 
         return ['students' => $ordered, 'more' => $more, 'approvers' => $approvers];
+    }
+
+    public function approvedPeriodMarks(int $schoolId, int $academicYearId, array $filters, array $itemIds, int $limit): array
+    {
+        if ($itemIds === []) {
+            return [];
+        }
+
+        return DB::table(self::t('exams', 'student_grades').' as g')
+            ->join(self::t('enrollment', 'enrollments').' as e', 'e.id', '=', 'g.enrollment_id')
+            ->join(self::t('students', 'students').' as st', 'st.id', '=', 'g.student_id')
+            ->join(self::t('curriculum', 'subjects').' as su', 'su.id', '=', 'g.subject_id')
+            ->join(self::t('enrollment', 'sections').' as s', 's.id', '=', 'e.section_id')
+            ->join(self::t('enrollment', 'classes').' as c', 'c.id', '=', 's.class_id')
+            ->where('g.school_id', $schoolId)->where('g.academic_year_id', $academicYearId)
+            ->where('g.is_current', true)->where('g.status', GradeStatus::Finalized->value)
+            ->whereIn('g.assessment_item_id', $itemIds)
+            ->where('e.status', 1)->whereNull('e.effective_to')
+            ->tap(static fn ($q) => self::match($q, 'e.branch_id', $filters['branch_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.department_id', $filters['department_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'c.id', $filters['class_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'e.section_id', $filters['section_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.subject_id', $filters['subject_id'] ?? null))
+            ->tap(static fn ($q) => self::match($q, 'g.assessment_plan_id', $filters['plan_id'] ?? null))
+            ->orderBy('c.name')->orderBy('s.name')->orderBy('st.full_name')->orderBy('g.enrollment_id')->orderBy('su.name')
+            ->limit($limit)
+            ->get(['g.enrollment_id', 'g.subject_id', 'g.assessment_item_id', 'g.score', 'g.max_score', 'g.is_absent', 'g.is_excused',
+                'e.section_id', 'st.full_name', 'st.student_code', 'su.name as subject_name', 's.name as section_name', 'c.name as class_name'])
+            ->map(static fn (object $r): array => [
+                'enrollment_id' => (int) $r->enrollment_id,
+                'subject_id' => (int) $r->subject_id,
+                'item_id' => (int) $r->assessment_item_id,
+                'score' => $r->score === null ? null : bcadd((string) $r->score, '0', 2),
+                'max_score' => bcadd((string) $r->max_score, '0', 2),
+                'absent' => (bool) $r->is_absent,
+                'excused' => (bool) $r->is_excused,
+                'section_id' => (int) $r->section_id,
+                'student_name' => (string) $r->full_name,
+                'student_code' => $r->student_code,
+                'subject_name' => (string) $r->subject_name,
+                'section_name' => (string) $r->section_name,
+                'class_name' => (string) $r->class_name,
+            ])
+            ->all();
     }
 
     public function objections(int $schoolId, int $academicYearId, array $filters): array
