@@ -42,6 +42,10 @@ import {
     PanelRightOpen,
     type LucideIcon,
     DoorOpen,
+    BadgeCheck,
+    Briefcase,
+    GraduationCap,
+    IdCard,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
@@ -902,6 +906,12 @@ const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
     branch_id: { icon: Building2, tone: 'forest' },
     subject_id: { icon: BookOpen, tone: 'forest' },
     specialization: { icon: Award, tone: 'gold' },
+    // «المعلمون» › every category (owner's request, 2026-12-15).
+    employment: { icon: Briefcase, tone: 'teal' },
+    degree: { icon: GraduationCap, tone: 'education' },
+    title: { icon: BadgeCheck, tone: 'violet' },
+    post: { icon: School, tone: 'sky' },
+    code: { icon: IdCard, tone: 'steel' },
     // The timetable's teacher / room views.
     teacher: { icon: UserRound, tone: 'steel' },
     room: { icon: DoorOpen, tone: 'teal' },

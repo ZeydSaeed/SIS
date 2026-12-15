@@ -14,7 +14,8 @@ interface TeacherRosterReadRepositoryInterface
      *         grandfather_name:?string, last_name:string, full_name:string, national_id:?string,
      *         specialization_field:?string, hire_date:?string, status:int, is_primary:bool,
      *         employment_type:?int, weekly_lessons_min:?int, weekly_lessons_max:?int, daily_lessons_max:?int,
-     *         degree:?int, access_locked:bool}>,
+     *         degree:?int, access_locked:bool, birth_date:?string, home_address:?string, phone:?string,
+     *         notes:?string, position_title:?string, assigned_subjects_text:?string}>,
      *     total: int
      * }
      */

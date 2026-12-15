@@ -20,10 +20,14 @@ final class TeacherDegree
 
     public const Doctorate = 6; // دكتوراه
 
+    public const Primary = 7; // ابتدائية (2026-12-15)
+
+    public const Intermediate = 8; // متوسطة (2026-12-15)
+
     /** @return list<int> */
     public static function all(): array
     {
-        return [self::Secondary, self::Diploma, self::Bachelor, self::HigherDiploma, self::Master, self::Doctorate];
+        return [self::Secondary, self::Diploma, self::Bachelor, self::HigherDiploma, self::Master, self::Doctorate, self::Primary, self::Intermediate];
     }
 
     public static function isValid(?int $value): bool

@@ -25,7 +25,7 @@ class UpdateTeacherRequest extends FormRequest
             'grandfather_name' => ['nullable', 'string', 'max:100'],
             // With academic_year_id, نوع التعيين of that school/year membership is updated too.
             'academic_year_id' => ['nullable', 'integer', 'min:1'],
-            'employment_type' => ['nullable', 'integer', 'between:1,5'],
+            'employment_type' => ['nullable', 'integer', 'between:1,6'],
             // Personal lesson limits of that membership (replaced together; empty = no limit).
             'weekly_lessons_min' => ['nullable', 'integer', 'between:0,60'],
             'weekly_lessons_max' => ['nullable', 'integer', 'between:1,60'],
@@ -38,7 +38,7 @@ class UpdateTeacherRequest extends FormRequest
             // «اللقب العلمي» / «الاختصار» (replaced together when sent).
             'academic_title_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'abbreviation' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'degree' => ['sometimes', 'nullable', 'integer', 'between:1,6'],
+            'degree' => ['sometimes', 'nullable', 'integer', 'between:1,8'],
             'employee_code' => ['prohibited'],
             'school_id' => ['prohibited'],
             'status' => ['prohibited'],

@@ -31,12 +31,14 @@ final class EloquentTeacherRosterReadRepository implements TeacherRosterReadRepo
                 'ts.weekly_lessons_min', 'ts.weekly_lessons_max', 'ts.daily_lessons_max',
                 't.abbreviation', 't.color_hue', 't.academic_title_id',
                 't.degree', 't.access_locked',
+                // «المعلمون» from the school's staff sheet (2026-12-15).
+                't.birth_date', 't.home_address', 't.phone', 't.notes', 'ts.position_title', 'ts.assigned_subjects_text',
             ]);
 
         return [
             'items' => $rows->map(static fn (object $r): array => [
                 'id' => (int) $r->id,
-                'employee_code' => (string) $r->employee_code,
+                'employee_code' => $r->employee_code !== null ? (string) $r->employee_code : '',
                 'first_name' => (string) $r->first_name,
                 'father_name' => $r->father_name !== null ? (string) $r->father_name : null,
                 'grandfather_name' => $r->grandfather_name !== null ? (string) $r->grandfather_name : null,
@@ -56,6 +58,12 @@ final class EloquentTeacherRosterReadRepository implements TeacherRosterReadRepo
                 'academic_title_id' => $r->academic_title_id !== null ? (int) $r->academic_title_id : null,
                 'degree' => $r->degree !== null ? (int) $r->degree : null,
                 'access_locked' => (bool) $r->access_locked,
+                'birth_date' => $r->birth_date !== null ? substr((string) $r->birth_date, 0, 10) : null,
+                'home_address' => $r->home_address !== null ? (string) $r->home_address : null,
+                'phone' => $r->phone !== null ? (string) $r->phone : null,
+                'notes' => $r->notes !== null ? (string) $r->notes : null,
+                'position_title' => $r->position_title !== null ? (string) $r->position_title : null,
+                'assigned_subjects_text' => $r->assigned_subjects_text !== null ? (string) $r->assigned_subjects_text : null,
             ])->all(),
             'total' => $total,
         ];

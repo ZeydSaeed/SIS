@@ -23,10 +23,13 @@ final class TeacherEmploymentType
     /** عقد — contract. */
     public const Contract = 5;
 
+    /** أجر يومي — paid by the day (2026-12-15). */
+    public const DailyWage = 6;
+
     /** @return list<int> */
     public static function all(): array
     {
-        return [self::Permanent, self::Assigned, self::Seconded, self::Lecturer, self::Contract];
+        return [self::Permanent, self::Assigned, self::Seconded, self::Lecturer, self::Contract, self::DailyWage];
     }
 
     public static function isValid(?int $value): bool

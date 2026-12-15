@@ -25,7 +25,7 @@ class SetTeachersEmploymentTypeRequest extends FormRequest
             'teacher_ids' => ['required', 'array', 'min:1', 'max:'.ChangeTeachersStatusHandler::MAX_TEACHERS],
             'teacher_ids.*' => ['integer', 'min:1'],
             'academic_year_id' => ['required', 'integer', 'min:1'],
-            'employment_type' => ['required', 'integer', 'between:1,5'],
+            'employment_type' => ['required', 'integer', 'between:1,6'],
             'school_id' => ['prohibited'],
         ], SecuritySensitiveFieldGuard::prohibitedRules());
     }

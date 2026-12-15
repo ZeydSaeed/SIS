@@ -765,7 +765,7 @@ History of moves made on the transfers page (append-only — UPDATE/DELETE rejec
 |--------|------|-------------|
 | id | BIGINT | PK |
 | user_id | BIGINT | FK → security.users, nullable |
-| employee_code | VARCHAR(50) | UNIQUE NOT NULL |
+| employee_code | VARCHAR(50) | UNIQUE, nullable since `2026_12_15_100000` — a teacher may be added without «الرقم التعريفي» and get it later from «الأرقام التعريفية» |
 | national_id | VARCHAR(20) | UNIQUE |
 | first_name | VARCHAR(100) | NOT NULL |
 | father_name | VARCHAR(100) | nullable — اسم الأب (2026-10-06) |
@@ -773,7 +773,11 @@ History of moves made on the transfers page (append-only — UPDATE/DELETE rejec
 | last_name | VARCHAR(100) | NOT NULL — اللقب |
 | full_name | VARCHAR(255) | NOT NULL — first · father · grandfather · last |
 | specialization_field | VARCHAR(255) | تخصص الشهادة (certificate), not the branch department |
-| degree | SMALLINT | nullable, CHECK 1–6 — «الشهادة الحاصل عليها» (TeacherDegree: 1 إعدادية · 2 دبلوم · 3 بكالوريوس · 4 دبلوم عالي · 5 ماجستير · 6 دكتوراه); NULL = not stated (2026-11-28, `2026_11_28_110000`) |
+| degree | SMALLINT | nullable, CHECK 1–8 — «الشهادة الحاصل عليها» (TeacherDegree: 1 إعدادية · 2 دبلوم · 3 بكالوريوس · 4 دبلوم عالي · 5 ماجستير · 6 دكتوراه · 7 ابتدائية · 8 متوسطة — 7/8 added `2026_12_15_100000`); NULL = not stated (2026-11-28, `2026_11_28_110000`) |
+| birth_date | DATE | nullable, CHECK > 1900-01-01 — «المواليد» (`2026_12_15_100000`) |
+| home_address | VARCHAR(500) | nullable — «عنوان السكن» |
+| phone | VARCHAR(30) | nullable — «رقم الهاتف» |
+| notes | VARCHAR(1000) | nullable — «الملاحظات» |
 | hire_date | DATE | |
 | status | SMALLINT | NOT NULL DEFAULT 1 |
 | access_locked | BOOLEAN | NOT NULL DEFAULT false — «قفل»: no sign-in through the teacher link (stored; read by the link sign-in when it exists) (2026-11-28, `2026_11_28_110000`) |
@@ -794,7 +798,9 @@ History of moves made on the transfers page (append-only — UPDATE/DELETE rejec
 | school_id | BIGINT | FK → schools |
 | academic_year_id | BIGINT | FK → academic_years |
 | is_primary | BOOLEAN | NOT NULL DEFAULT true |
-| employment_type | SMALLINT | nullable, CHECK 1–5 — نوع التعيين in this school/year: 1 ملاك · 2 مكلف · 3 تنسيب · 4 محاضر · 5 عقد (2026-10-06) |
+| employment_type | SMALLINT | nullable, CHECK 1–6 — نوع التعيين in this school/year: 1 ملاك · 2 مكلف · 3 تنسيب · 4 محاضر · 5 عقد (2026-10-06) · 6 أجر يومي (`2026_12_15_100000`) |
+| position_title | VARCHAR(255) | nullable — «المنصب الموكل اليه» in this school/year (المدير، معاون، رئيس قسم، إداري …) (`2026_12_15_100000`) |
+| assigned_subjects_text | VARCHAR(500) | nullable — the assigned subjects as the school wrote them, while not linked to the curriculum (teaching_assignments stay the source when present) |
 | weekly_lessons_min | SMALLINT | nullable, CHECK 0–60 — personal weekly minimum (timetable; migration `2026_10_08_110000`) |
 | weekly_lessons_max | SMALLINT | nullable, CHECK 1–60, min ≤ max — personal weekly quota |
 | daily_lessons_max | SMALLINT | nullable, CHECK 1–12 — personal daily limit (overrides the school-wide one for this teacher) |

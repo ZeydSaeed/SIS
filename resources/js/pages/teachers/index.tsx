@@ -9,6 +9,7 @@ import {
     CircleSlash,
     Eye,
     FileSignature,
+    HandCoins,
     FilterX,
     GraduationCap,
     Layers,
@@ -141,6 +142,13 @@ type Teacher = {
     access_locked?: boolean;
     /** «الحصص الإجمالية»: hours of all active teachings. */
     total_hours?: number | null;
+    /** From the school's staff sheet (2026-12-15): personal details, the post held and the subjects as written. */
+    birth_date?: string | null;
+    home_address?: string | null;
+    phone?: string | null;
+    notes?: string | null;
+    position_title?: string | null;
+    assigned_subjects_text?: string | null;
     subject_ids: number[];
     assignments: Assignment[];
 };
@@ -205,12 +213,14 @@ type TeachingForm = {
     section_code: string;
 };
 
-/** TeacherStatus: 1 نشط · 2 غير نشط. TeacherEmploymentType: 1 ملاك · 2 مكلف · 3 تنسيب · 4 محاضر · 5 عقد. */
+/** TeacherStatus: 1 نشط · 2 غير نشط. TeacherEmploymentType: 1 ملاك · 2 مكلف · 3 تنسيب · 4 محاضر · 5 عقد · 6 أجر يومي. */
 const ACTIVE = 1;
 const INACTIVE = 2;
-const EMPLOYMENT_TYPES = [1, 2, 3, 4, 5] as const;
-/** TeacherDegree: 1 إعدادية · 2 دبلوم · 3 بكالوريوس · 4 دبلوم عالي · 5 ماجستير · 6 دكتوراه. */
-const DEGREES = [1, 2, 3, 4, 5, 6] as const;
+const EMPLOYMENT_TYPES = [1, 2, 3, 4, 5, 6] as const;
+/** TeacherDegree: 1 إعدادية · 2 دبلوم · 3 بكالوريوس · 4 دبلوم عالي · 5 ماجستير · 6 دكتوراه · 7 ابتدائية · 8 متوسطة — listed lowest first. */
+const DEGREES = [7, 8, 1, 2, 3, 4, 5, 6] as const;
+/** Sorting by degree goes by level, not by its stored number. */
+const DEGREE_RANK: Record<number, number> = { 7: 1, 8: 2, 1: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8 };
 const ASSISTANT_ROLE = 2;
 /** ملاك = staff ID card · مكلف = assigned task · تنسيب = moved in from another post · محاضر = lecture · عقد = signed contract. */
 const EMPLOYMENT_ICONS: Record<number, LucideIcon> = {
@@ -219,6 +229,7 @@ const EMPLOYMENT_ICONS: Record<number, LucideIcon> = {
     3: ArrowLeftRight,
     4: Presentation,
     5: FileSignature,
+    6: HandCoins,
 };
 const TEACHERS_PER_PAGE = 17;
 const RELOAD_PROPS = ['teachers', 'total', 'flash'];
@@ -284,19 +295,50 @@ function initialTeacherFilter(): FilterKey {
 
 /** Home-ribbon filters (client-side over the loaded roster); '' = all. */
 /** department = department name (shown without its branch; same-named departments of all branches match together). */
+/** «التصفية» for every category of the table (owner's request, 2026-12-15); each one several choices, empty = all. */
 type RosterFilters = {
+    status: string[];
+    employment: string[];
+    degree: string[];
     specialization: string[];
+    title: string[];
+    post: string[];
     branch_id: string[];
     department: string[];
     subject_id: string[];
+    code: string[];
 };
 
 const EMPTY_ROSTER_FILTERS: RosterFilters = {
+    status: [],
+    employment: [],
+    degree: [],
     specialization: [],
+    title: [],
+    post: [],
     branch_id: [],
     department: [],
     subject_id: [],
+    code: [],
 };
+/** «بلا قيمة» in a category card: the teachers with nothing stated there. */
+const NONE = 'none';
+
+/** «الصف الذي يدرس به / المنصب الموكل اليه» as separate choices: each class taught and the post held. */
+function teacherPosts(teacher: Teacher): string[] {
+    return [
+        ...new Set(
+            [...teacher.assignments.map((a) => a.class_name), teacher.position_title]
+                .map((v) => (v ?? '').trim())
+                .filter((v) => v !== ''),
+        ),
+    ];
+}
+
+/** One category card: no choice = all; NONE matches an empty value. */
+function inChoice(choice: string[], value: string | null | undefined): boolean {
+    return choice.length === 0 || choice.includes(value === null || value === undefined || value === '' ? NONE : value);
+}
 
 type SubjectTone = { hue: number; light: number };
 
@@ -435,6 +477,17 @@ function matchesFilter(teacher: Teacher, key: FilterKey): boolean {
 
 /** Branch / department / subject must meet on one teaching; subject alone also matches an untaught linked subject. */
 function matchesRosterFilters(teacher: Teacher, f: RosterFilters): boolean {
+    const posts = teacherPosts(teacher);
+    if (
+        !inChoice(f.status, String(teacher.status)) ||
+        !inChoice(f.employment, teacher.employment_type == null ? null : String(teacher.employment_type)) ||
+        !inChoice(f.degree, teacher.degree == null ? null : String(teacher.degree)) ||
+        !inChoice(f.title, teacher.academic_title_id == null ? null : String(teacher.academic_title_id)) ||
+        !inChoice(f.code, teacher.employee_code === '' ? 'without' : 'with') ||
+        (f.post.length > 0 && !(posts.length === 0 ? f.post.includes(NONE) : posts.some((p) => f.post.includes(p))))
+    ) {
+        return false;
+    }
     if (
         f.specialization.length > 0 &&
         !f.specialization.includes((teacher.specialization_field ?? '').trim())
@@ -502,6 +555,11 @@ function matchesSearch(teacher: Teacher, tokens: string[]): boolean {
         teacher.full_name,
         teacher.employee_code,
         teacher.specialization_field ?? '',
+        teacher.phone ?? '',
+        teacher.home_address ?? '',
+        teacher.position_title ?? '',
+        teacher.assigned_subjects_text ?? '',
+        teacher.notes ?? '',
         ...teacher.assignments.flatMap((a) => [
             a.subject_name,
             a.branch_name,
@@ -687,8 +745,27 @@ function TeachersPage({
             ? null
             : (academicTitles.find((x) => x.id === row.academic_title_id)?.name ?? null);
     /** «الصف الذي يدرّس فيه»: the classes of the teacher's active teachings. */
+    // «الصف الذي يدرس به / المنصب الموكل اليه»: the classes taught, then the post held (المدير، رئيس قسم …).
     const classCell = (row: Teacher): string =>
-        uniqueJoined(row.assignments.map((a) => a.class_name));
+        [uniqueJoined(row.assignments.map((a) => a.class_name)), row.position_title ?? '']
+            .filter((part) => part !== '' && part !== '—')
+            .join(' · ') || '—';
+    // The subjects the school wrote, while none is linked to the curriculum («عملي»، «رسم الصناعي» …).
+    const writtenSubjects = (row: Teacher): string[] =>
+        (row.assigned_subjects_text ?? '')
+            .split('+')
+            .map((part) => part.trim())
+            .filter((part) => part !== '');
+    // «عدد المواد المسندة»: the linked subjects, else those written; empty for a post with no subject.
+    const subjectsCount = (row: Teacher): number | null => {
+        const linked = new Set([...row.assignments.map((a) => a.subject_id), ...row.subject_ids]).size;
+        if (linked > 0) {
+            return linked;
+        }
+        const written = writtenSubjects(row).length;
+
+        return written > 0 ? written : null;
+    };
     /** «الشعبة»: A / B / C of those teachings («كل الشعب» when a class is taught whole). */
     const sectionCell = (row: Teacher): string =>
         uniqueJoined(
@@ -728,11 +805,21 @@ function TeachersPage({
             case 'name':
                 return row.full_name;
             case 'code':
-                return row.employee_code;
+                return row.employee_code === '' ? null : row.employee_code;
             case 'specialization':
                 return row.specialization_field;
             case 'degree':
-                return row.degree ?? null;
+                return row.degree == null ? null : (DEGREE_RANK[row.degree] ?? row.degree);
+            case 'birth':
+                return row.birth_date ?? null;
+            case 'address':
+                return row.home_address ?? null;
+            case 'phone':
+                return row.phone ?? null;
+            case 'start':
+                return row.hire_date ?? null;
+            case 'notes':
+                return row.notes ?? null;
             case 'title':
                 return titleName(row);
             case 'employment':
@@ -744,7 +831,7 @@ function TeachersPage({
             case 'hours':
                 return row.total_hours ?? null;
             case 'subjectsCount':
-                return row.subject_ids.length;
+                return subjectsCount(row);
             case 'subjects':
                 return [...new Set([...row.assignments.map((a) => a.subject_id), ...row.subject_ids])]
                     .map((id) => subjectsById.get(id)?.name ?? row.assignments.find((a) => a.subject_id === id)?.subject_name ?? '')
@@ -775,8 +862,8 @@ function TeachersPage({
     useEffect(() => setPageNumber(1), [filterKey, rosterFilters, query]);
 
     useAutoFitTableColumns(tableRef, scrollerRef, {
-        storageKey: 'teachers.list.v4',
-        columnSignature: `${canManage ? 'select' : 'readonly'}:v4`,
+        storageKey: 'teachers.list.v5',
+        columnSignature: `${canManage ? 'select' : 'readonly'}:v5`,
         enabled: displayRows.length > 0,
         rowsKey: displayRows.map((row) => row.id).join(','),
     });
@@ -1121,11 +1208,7 @@ function TeachersPage({
             .map((name) => ({ value: name, label: name }));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [branches, rosterFilters.branch_id]);
-    const rosterFiltered =
-        rosterFilters.specialization.length > 0 ||
-        rosterFilters.branch_id.length > 0 ||
-        rosterFilters.department.length > 0 ||
-        rosterFilters.subject_id.length > 0;
+    const rosterFiltered = Object.values(rosterFilters).some((values) => values.length > 0);
 
     // Subject picker: curriculum of the chosen department (or of every department of the branch) + general curricula.
     const teachingBranch =
@@ -1434,6 +1517,18 @@ function TeachersPage({
             clearSelection();
             setRosterFilters((current) => ({ ...current, ...patch }));
         };
+        // «ملاك (94)»: each choice with the number of teachers in it (the whole roster, not the filtered rows).
+        const counted = (options: Array<{ value: string; label: string }>, valueOf: (x: Teacher) => string | string[]) => {
+            const n = new Map<string, number>();
+            teachers.forEach((x) => {
+                const v = valueOf(x);
+                (Array.isArray(v) ? v : [v]).forEach((one) => n.set(one, (n.get(one) ?? 0) + 1));
+            });
+
+            return options
+                .filter((o) => o.value !== NONE || (n.get(NONE) ?? 0) > 0)
+                .map((o) => ({ value: o.value, label: `${o.label} (${(n.get(o.value) ?? 0).toLocaleString('en-US')})` }));
+        };
         const multi = (
             key: keyof RosterFilters,
             label: string,
@@ -1462,12 +1557,35 @@ function TeachersPage({
                 })),
                 onChange: changeYear,
             },
+            // Every category of the table as its own card, each choice with its number of teachers (2026-12-15).
+            multi('status', tc.statusColumn, tc.filterAll, counted([
+                { value: String(ACTIVE), label: tc.statusActive },
+                { value: String(INACTIVE), label: tc.statusInactive },
+            ], (x) => String(x.status))),
+            multi('employment', tc.employmentType, tc.filterAll, counted([
+                ...EMPLOYMENT_TYPES.map((type) => ({ value: String(type), label: tc.employmentTypes[type] })),
+                { value: NONE, label: tc.noEmploymentType },
+            ], (x) => (x.employment_type == null ? NONE : String(x.employment_type)))),
+            multi('degree', tc.degree, tc.filterAll, counted([
+                ...DEGREES.map((degree) => ({ value: String(degree), label: tc.degrees[degree] })),
+                { value: NONE, label: tc.noDegree },
+            ], (x) => (x.degree == null ? NONE : String(x.degree)))),
             multi(
                 'specialization',
                 tc.certificateSpecialization,
                 tc.allSpecializations,
-                specializationOptions.map((value) => ({ value, label: value })),
+                counted(specializationOptions.map((value) => ({ value, label: value })), (x) => (x.specialization_field ?? '').trim()),
             ),
+            multi('title', tc.academicTitle, tc.filterAll, counted([
+                ...academicTitles.map((x) => ({ value: String(x.id), label: x.name })),
+                { value: NONE, label: tc.filterNone },
+            ], (x) => (x.academic_title_id == null ? NONE : String(x.academic_title_id)))),
+            multi('post', tc.classColumn, tc.filterAll, counted([
+                ...[...new Set(teachers.flatMap(teacherPosts))]
+                    .sort((a, b) => a.localeCompare(b, 'ar'))
+                    .map((value) => ({ value, label: value })),
+                { value: NONE, label: tc.filterNone },
+            ], (x) => teacherPosts(x).length === 0 ? [NONE] : teacherPosts(x))),
             multi(
                 'branch_id',
                 tc.branch,
@@ -1482,9 +1600,18 @@ function TeachersPage({
                 tc.allSubjects,
                 subjects.map((subject) => ({ value: String(subject.id), label: subject.name })),
             ),
+            multi('code', tc.employeeCode, tc.filterAll, counted([
+                { value: 'with', label: tc.filterWithCode },
+                { value: 'without', label: tc.filterWithoutCode },
+            ], (x) => (x.employee_code === '' ? 'without' : 'with'))),
         ];
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [branches, departmentOptions, i18n, rosterFilters, specializationOptions, subjects, years, yearId]);
+    }, [academicTitles, branches, departmentOptions, i18n, rosterFilters, specializationOptions, subjects, teachers, years, yearId]);
+    // The home ribbon keeps its first filters (the year, the place and the subject); the side column has them all.
+    const ribbonFilterSpecs = useMemo(
+        () => rosterFilterSpecs.filter((spec) => ['year', 'specialization', 'branch_id', 'department', 'subject_id'].includes(spec.key)),
+        [rosterFilterSpecs],
+    );
 
     const homeRibbonGroups = useMemo((): PageRibbonGroup[] => {
         const setFilter = (patch: Partial<RosterFilters>) => {
@@ -1504,7 +1631,7 @@ function TeachersPage({
                         dir="rtl"
                     >
                         <div className="sis-ribbon__filters-stack sis-ribbon__filters-stack--curriculum sis-ribbon__filters-stack--teachers">
-                            {rosterFilterSpecs.map((spec) => (
+                            {ribbonFilterSpecs.map((spec) => (
                                 <RibbonFilterField key={spec.key} spec={spec} />
                             ))}
                         </div>
@@ -1529,7 +1656,7 @@ function TeachersPage({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
         i18n,
-        rosterFilterSpecs,
+        ribbonFilterSpecs,
         rosterFiltered,
     ]);
     useRegisterPageRibbon('home', homeRibbonGroups);
@@ -1683,6 +1810,11 @@ function TeachersPage({
                                                             {tc.employeeCode}
                                                         </SortButton>
                                                     </th>
+                                                    <th aria-sort={ariaSort(sort, 'birth')}>
+                                                        <SortButton sort={sort} column="birth">
+                                                            {tc.birthDate}
+                                                        </SortButton>
+                                                    </th>
                                                     <th aria-sort={ariaSort(sort, 'degree')}>
                                                         <SortButton sort={sort} column="degree">
                                                             {tc.degree}
@@ -1733,6 +1865,26 @@ function TeachersPage({
                                                     <th title={tc.totalHoursHint} aria-sort={ariaSort(sort, 'hours')}>
                                                         <SortButton sort={sort} column="hours">
                                                             {tc.totalHours}
+                                                        </SortButton>
+                                                    </th>
+                                                    <th aria-sort={ariaSort(sort, 'address')}>
+                                                        <SortButton sort={sort} column="address">
+                                                            {tc.homeAddress}
+                                                        </SortButton>
+                                                    </th>
+                                                    <th aria-sort={ariaSort(sort, 'phone')}>
+                                                        <SortButton sort={sort} column="phone">
+                                                            {tc.phone}
+                                                        </SortButton>
+                                                    </th>
+                                                    <th aria-sort={ariaSort(sort, 'start')}>
+                                                        <SortButton sort={sort} column="start">
+                                                            {tc.startDate}
+                                                        </SortButton>
+                                                    </th>
+                                                    <th aria-sort={ariaSort(sort, 'notes')}>
+                                                        <SortButton sort={sort} column="notes">
+                                                            {tc.notes}
                                                         </SortButton>
                                                     </th>
                                                     <th aria-sort={ariaSort(sort, 'status')}>
@@ -1903,7 +2055,8 @@ function TeachersPage({
                                                                     >
                                                                         <HighlightedText
                                                                             text={
-                                                                                row.employee_code
+                                                                                row.employee_code ||
+                                                                                '—'
                                                                             }
                                                                             query={
                                                                                 query
@@ -1920,6 +2073,12 @@ function TeachersPage({
                                                                                 />
                                                                             </>
                                                                         ) : null}
+                                                                    </span>
+                                                                </td>
+                                                                <td>
+                                                                    <span dir="ltr">
+                                                                        {row.birth_date ??
+                                                                            '—'}
                                                                     </span>
                                                                 </td>
                                                                 <td>
@@ -1960,17 +2119,24 @@ function TeachersPage({
                                                                 </td>
                                                                 <td>
                                                                     <span dir="ltr">
-                                                                        {
-                                                                            row
-                                                                                .subject_ids
-                                                                                .length
-                                                                        }
+                                                                        {subjectsCount(
+                                                                            row,
+                                                                        ) ?? ''}
                                                                     </span>
                                                                 </td>
                                                                 <td className="sis-teachers-table__subjects">
                                                                     {rowSubjectIds.length ===
                                                                     0 ? (
-                                                                        '—'
+                                                                        writtenSubjects(row).length > 0 ? (
+                                                                            <CellScroll>
+                                                                                <HighlightedText
+                                                                                    text={writtenSubjects(row).join('، ')}
+                                                                                    query={query}
+                                                                                />
+                                                                            </CellScroll>
+                                                                        ) : (
+                                                                            '—'
+                                                                        )
                                                                     ) : (
                                                                         <div
                                                                             className={
@@ -2086,6 +2252,24 @@ function TeachersPage({
                                                                     <span dir="ltr">
                                                                         {row.total_hours ?? '—'}
                                                                     </span>
+                                                                </td>
+                                                                <td>
+                                                                    <CellScroll>
+                                                                        <HighlightedText text={row.home_address ?? '—'} query={query} />
+                                                                    </CellScroll>
+                                                                </td>
+                                                                <td>
+                                                                    <span dir="ltr">
+                                                                        <HighlightedText text={row.phone ?? '—'} query={query} />
+                                                                    </span>
+                                                                </td>
+                                                                <td>
+                                                                    <span dir="ltr">{row.hire_date ?? '—'}</span>
+                                                                </td>
+                                                                <td>
+                                                                    <CellScroll>
+                                                                        <HighlightedText text={row.notes ?? '—'} query={query} />
+                                                                    </CellScroll>
                                                                 </td>
                                                                 <td
                                                                     className={tableStatusCellClass(

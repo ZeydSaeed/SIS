@@ -25,7 +25,7 @@ class RegisterTeacherRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:100'],
             'father_name' => ['nullable', 'string', 'max:100'],
             'grandfather_name' => ['nullable', 'string', 'max:100'],
-            'employment_type' => ['nullable', 'integer', 'between:1,5'],
+            'employment_type' => ['nullable', 'integer', 'between:1,6'],
             'last_name' => ['required', 'string', 'max:100'],
             'national_id' => ['nullable', 'string', 'max:20'],
             'specialization_field' => ['nullable', 'string', 'max:255'],

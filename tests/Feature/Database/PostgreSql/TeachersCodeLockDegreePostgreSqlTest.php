@@ -127,6 +127,46 @@ final class TeachersCodeLockDegreePostgreSqlTest extends PostgreSqlIntegrationTe
     }
 
     #[Test]
+    public function a_teacher_from_the_staff_sheet_shows_without_a_code_with_his_details_and_post(): void
+    {
+        // «معلومات المدرسين.xlsx» (owner's request, 2026-12-15): added without «الرقم التعريفي», with the new lists.
+        $ctx = $this->seedSchool('CL-S');
+        $this->actingAsTeachersManagerForSchool($ctx['school']);
+        $id = (int) DB::table('teachers.teachers')->insertGetId([
+            'employee_code' => null, 'first_name' => 'رباب', 'father_name' => 'جابر', 'last_name' => 'عبد حسين',
+            'full_name' => 'رباب جابر عبد حسين', 'degree' => 7, 'birth_date' => '1969-07-01', 'hire_date' => '2014-01-19',
+            'home_address' => 'حي العامل', 'phone' => '07727508378', 'notes' => 'تكليف', 'status' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('teachers.teacher_schools')->insert([
+            'teacher_id' => $id, 'school_id' => $ctx['school'], 'academic_year_id' => $ctx['year'], 'is_primary' => true,
+            'employment_type' => 6, 'position_title' => 'حرفي / موظف خدمه', 'assigned_subjects_text' => 'عملي + رسم الصناعي',
+        ]);
+
+        $this->get('/teachers?academic_year_id='.$ctx['year'])
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('teachers.0.employee_code', '')
+                ->where('teachers.0.degree', 7)
+                ->where('teachers.0.employment_type', 6)
+                ->where('teachers.0.birth_date', '1969-07-01')
+                ->where('teachers.0.phone', '07727508378')
+                ->where('teachers.0.home_address', 'حي العامل')
+                ->where('teachers.0.notes', 'تكليف')
+                ->where('teachers.0.position_title', 'حرفي / موظف خدمه')
+                ->where('teachers.0.assigned_subjects_text', 'عملي + رسم الصناعي')
+                ->etc());
+
+        // The new values are accepted by the sheet too; outside the lists they are refused.
+        $this->from('/teachers')
+            ->withHeader('X-Idempotency-Key', 'cl-s-degree')
+            ->patch('/teachers/'.$id, ['first_name' => 'رباب', 'last_name' => 'عبد حسين', 'degree' => 8])
+            ->assertSessionHas('success', 'flash.teachers.updated');
+        $this->assertSame(8, (int) DB::table('teachers.teachers')->where('id', $id)->value('degree'));
+        $this->assertNull(DB::table('teachers.teachers')->where('id', $id)->value('employee_code'));
+    }
+
+    #[Test]
     public function roster_shows_the_assistant_and_total_hours_of_each_teaching(): void
     {
         $ctx = $this->seedSchool('CL-D');

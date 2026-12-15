@@ -24,7 +24,7 @@ use App\Domain\Teachers\Repositories\TeacherRepositoryInterface;
  */
 final class TeacherImportProfile implements ImportProfile
 {
-    private const EMPLOYMENT = ['ملاك' => 1, 'مكلف' => 2, 'تنسيب' => 3, 'محاضر' => 4, 'عقد' => 5];
+    private const EMPLOYMENT = ['ملاك' => 1, 'مكلف' => 2, 'تنسيب' => 3, 'محاضر' => 4, 'عقد' => 5, 'أجر يومي' => 6];
 
     public function __construct(
         private readonly TeacherRepositoryInterface $teachers,
