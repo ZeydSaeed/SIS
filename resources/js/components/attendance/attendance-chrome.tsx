@@ -33,6 +33,7 @@ import {
     type ReactNode,
 } from 'react';
 import type { AttendanceAbilities } from '@/components/attendance/attendance-ui';
+import { usePrintAllRows } from '@/lib/print-page-data';
 
 /**
  * How the tables under a page size their columns. `fill` (default): longest text, squeezed towards the header when
@@ -59,25 +60,10 @@ export const TableColumnsContext = createContext<TableColumnsApi | null>(null);
 
 /**
  * «طباعة البيانات» prints the page as it is (owner's request, 2026-12-08): while it copies the page, every table shows
- * all its rows (not one page of them); then the tables return to their pages.
+ * all its rows (not one page of them); then the tables return to their pages. The switch is shared with «ملف» › «طباعة»
+ * on every page (`@/lib/print-page-data`).
  */
-let printAllRows = false;
-const printAllListeners = new Set<() => void>();
-export function setTablesPrintAll(on: boolean): void {
-    printAllRows = on;
-    printAllListeners.forEach((listener) => listener());
-}
-function usePrintAllRows(): boolean {
-    return useSyncExternalStore(
-        (listener) => {
-            printAllListeners.add(listener);
-
-            return () => printAllListeners.delete(listener);
-        },
-        () => printAllRows,
-        () => false,
-    );
-}
+export { setTablesPrintAll } from '@/lib/print-page-data';
 
 /** The plain text of a column header (a string, or the text inside an element). */
 export function headerText(node: ReactNode): string {

@@ -252,6 +252,20 @@ type RibbonGroup = {
 };
 
 const FILE_RIBBON_GROUPS: RibbonGroup[] = [
+    // «طباعة البيانات» first, as on «النتائج» (owner's request, 2026-12-15): the page's data as shown, on every page.
+    {
+        id: 'print',
+        label: 'طباعة',
+        items: [
+            {
+                id: 'print',
+                label: 'طباعة البيانات',
+                icon: Printer,
+                iconTone: 'steel',
+                title: 'تطبع بيانات الصفحة كما هي معروضة: الأعمدة الظاهرة فقط، كل الصفوف بالترتيب المعروض، تحت العنوان والتصفية المختارة.',
+            },
+        ],
+    },
     {
         id: 'create',
         label: 'إنشاء',
@@ -273,11 +287,6 @@ const FILE_RIBBON_GROUPS: RibbonGroup[] = [
         id: 'info',
         label: 'معلومات',
         items: [{ id: 'info', label: 'معلومات', icon: Info }],
-    },
-    {
-        id: 'print',
-        label: 'طباعة',
-        items: [{ id: 'print', label: 'طباعة', icon: Printer }],
     },
     {
         id: 'account',

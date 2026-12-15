@@ -26,6 +26,7 @@ import {
     pageClipboardPaste,
 } from '@/hooks/use-page-clipboard';
 import { togglePageTextStyle } from '@/hooks/use-page-text-style';
+import { printPageData } from '@/lib/print-page-data';
 import {
     dispatchSisRibbonLayout,
     SIS_CHROME_BOTTOM_VAR,
@@ -323,7 +324,8 @@ export function AppSidebarHeader({
 
         switch (id) {
             case 'print':
-                window.print();
+                // The data the page shows, as shown — not the page (owner's request, 2026-12-15).
+                printPageData();
                 break;
             case 'account':
                 dismissRibbon();
