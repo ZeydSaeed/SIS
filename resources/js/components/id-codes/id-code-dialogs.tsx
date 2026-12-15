@@ -43,7 +43,16 @@ type Send = (method: 'post' | 'patch', url: string, data: Record<string, unknown
 
 const LOOK_ALIKE = ['I', 'O', 'L'];
 
-/** «إضافة فئة» / «تعديل الفئة»: the name, the first letter (all of A–Z), the validity, and for students the promotion rule. */
+/** The «أخرى» choice in a list: the user types their own value instead of a listed one. */
+export const OTHER = '__other';
+
+/** What «إضافة منصب» had filled in, kept while a new position is added through «أخرى». */
+export type DutyDraft = { category_id: string; person: string; title: string; effective_from: string; issue_code: boolean };
+
+/**
+ * «إضافة فئة» / «تعديل الفئة»: the name, the first letter (all of A–Z), the validity, and for students the promotion rule.
+ * `presetKind` opens a new category on that kind (from «إضافة منصب» › «أخرى»); `onSaved` gets the saved name.
+ */
 export function CategoryDialog({
     category,
     categories,
@@ -51,6 +60,8 @@ export function CategoryDialog({
     saving,
     send,
     onClose,
+    presetKind,
+    onSaved,
 }: {
     category: IdCodeCategory | null;
     categories: IdCodeCategory[];
@@ -58,10 +69,16 @@ export function CategoryDialog({
     saving: boolean;
     send: Send;
     onClose: () => void;
+    presetKind?: number;
+    onSaved?: (name: string) => void;
 }) {
     const c = t().idCodes;
+    const [suggestion, setSuggestion] = useState('');
+    // «الفئة لـ» › «أخرى» (owner's choice, 2026-12-15): a group the school names itself (السائقون، الحراس…). It is held
+    // like a position — a teacher, employee or account is given it from «إضافة منصب» — so it is saved as kind 3.
+    const [otherKind, setOtherKind] = useState(false);
     const [form, setForm] = useState({
-        kind: String(category?.kind ?? 3),
+        kind: String(category?.kind ?? presetKind ?? 3),
         name: category?.name ?? '',
         prefix: category?.prefix ?? '',
         role_code: category?.role_code ?? '',
@@ -92,13 +109,17 @@ export function CategoryDialog({
         };
         const ok = category === null ? await send('post', '/id-codes/categories', payload) : await send('patch', `/id-codes/categories/${category.id}`, payload);
         if (ok) {
-            onClose();
+            if (onSaved !== undefined) {
+                onSaved(payload.name);
+            } else {
+                onClose();
+            }
         }
     };
 
     return (
         <RegistrySheetDialog
-            title={category === null ? c.actions.addCategory : c.actions.editCategory}
+            title={category === null ? (presetKind === 3 ? c.actions.addPosition : c.actions.addCategory) : c.actions.editCategory}
             className="sis-branches-sheet sis-timetable-sheet sis-rooms-form sis-rooms-sheet sis-rooms-three sis-leave-window"
             onClose={onClose}
         >
@@ -106,22 +127,38 @@ export function CategoryDialog({
                 <div className="sis-admission-sheet__row sis-admission-sheet__row--full sis-branches-sheet__row">
                     <RegistryListField
                         label={c.category.kind}
-                        editing={category === null}
+                        editing={category === null && presetKind === undefined}
                         required
-                        value={form.kind}
-                        display={c.kinds[Number(form.kind)] ?? '—'}
-                        options={[1, 2, 3].map((kind) => ({ value: String(kind), label: c.kinds[kind] }))}
-                        onChange={set('kind')}
+                        value={otherKind ? OTHER : form.kind}
+                        display={otherKind ? c.category.other : (c.kinds[Number(form.kind)] ?? '—')}
+                        options={[...[1, 2, 3].map((kind) => ({ value: String(kind), label: c.kinds[kind] })), { value: OTHER, label: c.category.other }]}
+                        onChange={(value) => {
+                            const other = value === OTHER;
+                            setOtherKind(other);
+                            setSuggestion('');
+                            setForm((current) => ({ ...current, kind: other ? '3' : value, ...(other ? { name: '', role_code: '' } : {}) }));
+                        }}
                         fieldClassName="sis-branches-field--wide"
                     />
-                    {form.kind === '3' && category === null ? (
+                    {form.kind === '3' && category === null && !otherKind ? (
                         <RegistryListField
                             label={c.category.suggestion}
                             editing
-                            value=""
-                            display="—"
-                            options={[{ value: '', label: '—' }, ...c.dutySuggestions.map((item) => ({ value: item.name, label: item.name }))]}
+                            value={suggestion}
+                            display={suggestion === OTHER ? c.category.other : suggestion || '—'}
+                            options={[
+                                { value: '', label: '—' },
+                                ...c.dutySuggestions.map((item) => ({ value: item.name, label: item.name })),
+                                { value: OTHER, label: c.category.other },
+                            ]}
                             onChange={(value) => {
+                                setSuggestion(value);
+                                if (value === OTHER) {
+                                    // «أخرى»: a position not in the list — the user types its name below.
+                                    setForm((current) => ({ ...current, name: '', role_code: '' }));
+
+                                    return;
+                                }
                                 const picked = c.dutySuggestions.find((item) => item.name === value);
                                 if (picked !== undefined) {
                                     setForm((current) => ({ ...current, name: picked.name, role_code: picked.role }));
@@ -130,7 +167,16 @@ export function CategoryDialog({
                             fieldClassName="sis-branches-field--wide"
                         />
                     ) : null}
-                    <RegistryTextField label={c.category.name} editing required value={form.name} onChange={set('name')} fieldClassName="sis-branches-field--wide" />
+                    <RegistryTextField
+                        label={form.kind === '3' && !otherKind ? c.category.positionName : c.category.name}
+                        editing
+                        required
+                        value={form.name}
+                        onChange={set('name')}
+                        fieldClassName="sis-branches-field--wide"
+                    />
+                    {otherKind ? <p className="sis-timetable-sheet__hint sis-branches-field--wide">{c.category.otherKindHint}</p> : null}
+                    {suggestion === OTHER ? <p className="sis-timetable-sheet__hint sis-branches-field--wide">{c.category.otherHint}</p> : null}
                     <RegistryListField
                         label={c.category.prefix}
                         editing
@@ -206,29 +252,43 @@ export function CategoryDialog({
     );
 }
 
-/** «إضافة واجب»: a duty category, the person (teacher / employee / account), the start date, and whether to issue its code now. */
+/**
+ * «إضافة منصب»: a position (duty category), the person (teacher / employee / account), the start date, and whether to
+ * issue its code now. «أخرى» in the position list hands the draft to `onAddPosition`, which adds the new position and
+ * reopens this dialog with `draft` and `pickName` (the new position is then selected).
+ */
 export function DutyDialog({
     categories,
     people,
     saving,
     send,
     onClose,
+    onAddPosition,
+    draft,
+    pickName,
 }: {
     categories: IdCodeCategory[];
     people: IdCodePerson[];
     saving: boolean;
     send: Send;
     onClose: () => void;
+    onAddPosition?: (draft: DutyDraft) => void;
+    draft?: DutyDraft | null;
+    pickName?: string | null;
 }) {
     const c = t().idCodes;
     const duties = categories.filter((item) => item.kind === 3 && item.active);
-    const [form, setForm] = useState({
-        category_id: duties[0] !== undefined ? String(duties[0].id) : '',
-        person: '',
-        title: '',
-        effective_from: new Date().toISOString().slice(0, 10),
-        issue_code: true,
-    });
+    const picked = pickName ? duties.find((item) => item.name === pickName.trim()) : undefined;
+    const [form, setForm] = useState<DutyDraft>(() => ({
+        ...(draft ?? {
+            category_id: duties[0] !== undefined ? String(duties[0].id) : '',
+            person: '',
+            title: '',
+            effective_from: new Date().toISOString().slice(0, 10),
+            issue_code: true,
+        }),
+        ...(picked !== undefined ? { category_id: String(picked.id) } : {}),
+    }));
     const set = (key: keyof typeof form) => (value: string | boolean) => setForm((current) => ({ ...current, [key]: value }));
     const personOptions = people.map((person) => ({
         value: `${person.type}:${person.id}`,
@@ -266,8 +326,18 @@ export function DutyDialog({
                         required
                         value={form.category_id}
                         display={duties.find((item) => String(item.id) === form.category_id)?.name ?? '—'}
-                        options={duties.map((item) => ({ value: String(item.id), label: `${item.name} (${item.prefix})` }))}
-                        onChange={set('category_id')}
+                        options={[
+                            ...duties.map((item) => ({ value: String(item.id), label: `${item.name} (${item.prefix})` })),
+                            ...(onAddPosition !== undefined ? [{ value: OTHER, label: c.duty.other }] : []),
+                        ]}
+                        onChange={(value) => {
+                            if (value === OTHER) {
+                                onAddPosition?.(form);
+
+                                return;
+                            }
+                            set('category_id')(value);
+                        }}
                         fieldClassName="sis-branches-field--wide"
                     />
                     <RegistryListField

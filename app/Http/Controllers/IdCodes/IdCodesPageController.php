@@ -38,7 +38,8 @@ use Inertia\Response;
  */
 final class IdCodesPageController extends Controller
 {
-    private const PER_PAGE = 50;
+    /** Default rows per page; the page sends `per_page` to fit the table to the window (as on the other lists). */
+    private const PER_PAGE = 25;
 
     private const TABS = ['students', 'teachers', 'duties', 'settings'];
 
@@ -58,7 +59,8 @@ final class IdCodesPageController extends Controller
         $state = (string) $request->query('state', 'all');
         $search = mb_substr(trim((string) $request->query('search', '')), 0, 100);
         $page = max(1, $request->integer('page', 1));
-        $data = $workspace->handle(new GetIdCodesWorkspaceQuery($schoolId, $kind->value, $state, $search, $page, self::PER_PAGE, now()->format('Y-m-d')));
+        $perPage = max(5, min(100, $request->integer('per_page', self::PER_PAGE)));
+        $data = $workspace->handle(new GetIdCodesWorkspaceQuery($schoolId, $kind->value, $state, $search, $page, $perPage, now()->format('Y-m-d')));
 
         return Inertia::render('id-codes/index', [
             'tab' => $tab,
@@ -67,7 +69,7 @@ final class IdCodesPageController extends Controller
             'counts' => $data['holders']['counts'],
             'total' => $data['holders']['total'],
             'page' => $page,
-            'per_page' => self::PER_PAGE,
+            'per_page' => $perPage,
             'people' => $data['people'],
             'letters' => $data['letters'],
             'filters' => ['state' => in_array($state, GetIdCodesWorkspaceQuery::STATES, true) ? $state : 'all', 'search' => $search],

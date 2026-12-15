@@ -20,12 +20,13 @@ import {
     UserX,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pagination } from '@/components/attendance/attendance-chrome';
 import {
     CategoryDialog,
     DutyDialog,
     HistoryDialog,
+    type DutyDraft,
     type IdCodeCategory,
     type IdCodeHistoryRow,
     type IdCodePerson,
@@ -48,8 +49,10 @@ import {
     toggleTableSelectAll,
 } from '@/components/sis/table-row-selection';
 import { useAutoFitTableColumns } from '@/hooks/use-auto-fit-table-columns';
+import { useFitTablePageSize } from '@/hooks/use-fit-table-page-size';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
+import { clipRowsToFitPageSize, fitAwareLastPage, useDebouncedFitPageSync } from '@/lib/sis-ribbon-layout';
 import type { BreadcrumbItem } from '@/types';
 
 type Holder = {
@@ -137,13 +140,23 @@ function IdCodesPage(props: Props) {
     const [categoryFor, setCategoryFor] = useState<IdCodeCategory | 'new' | null>(null);
     const [addingDuty, setAddingDuty] = useState(false);
     const [historyFor, setHistoryFor] = useState<Holder | null>(null);
+    // «إضافة منصب» › «أخرى»: the duty dialog's draft while the new position is added, then the name to select.
+    const [dutyDraft, setDutyDraft] = useState<DutyDraft | null>(null);
+    const [addingPosition, setAddingPosition] = useState(false);
+    const [pickPosition, setPickPosition] = useState<string | null>(null);
     const selectAllRef = useRef<HTMLInputElement>(null);
     const tableRef = useRef<HTMLTableElement>(null);
     const scrollerRef = useRef<HTMLDivElement>(null);
 
+    // Same list mechanics as «القاعات» / «الطلاب»: rows fit the visible height (page size follows the window).
+    const fitPageSize = useFitTablePageSize(scrollerRef, { fallbackRows: perPage, enabled: !isSettings });
+    const fitPageSizeRef = useRef(fitPageSize);
+    fitPageSizeRef.current = fitPageSize;
+    const displayHolders = useMemo(() => (isSettings ? holders : clipRowsToFitPageSize(holders, fitPageSize)), [isSettings, fitPageSize, holders]);
+
     const rows = useMemo(
-        () => (isSettings ? categories.map((item) => ({ id: item.id })) : holders.map((item) => ({ id: item.id }))),
-        [isSettings, categories, holders],
+        () => (isSettings ? categories.map((item) => ({ id: item.id })) : displayHolders.map((item) => ({ id: item.id }))),
+        [isSettings, categories, displayHolders],
     );
     const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
     const actionIds = useMemo(() => tableActionIds(checkedIds, selectedId), [checkedIds, selectedId]);
@@ -186,8 +199,8 @@ function IdCodesPage(props: Props) {
         setSelectedId(next.selectedId);
     };
 
-    const visit = (patch: { tab?: string; state?: string; search?: string; page?: number }) => {
-        const next = { tab, state: filters.state, search: filters.search, page: 1, ...patch };
+    const visit = (patch: { tab?: string; state?: string; search?: string; page?: number; per_page?: number }) => {
+        const next = { tab, state: filters.state, search: filters.search, page: 1, per_page: fitPageSizeRef.current, ...patch };
         const tabChanged = next.tab !== tab;
         router.get(
             BASE,
@@ -196,10 +209,18 @@ function IdCodesPage(props: Props) {
                 state: tabChanged || next.state === 'all' ? undefined : next.state,
                 search: tabChanged ? undefined : next.search || undefined,
                 page: next.page > 1 ? next.page : undefined,
+                per_page: next.tab === 'settings' ? undefined : next.per_page,
             },
             { preserveState: !tabChanged, preserveScroll: !tabChanged, replace: true },
         );
     };
+
+    const syncFitPageSize = useCallback(
+        (nextPerPage: number) => visit({ per_page: nextPerPage, page }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [tab, filters, page],
+    );
+    useDebouncedFitPageSync(fitPageSize, perPage, syncFitPageSize, !isSettings);
 
     const run = async (action: () => Promise<boolean>, after?: () => void) => {
         if (saving) {
@@ -407,7 +428,7 @@ function IdCodesPage(props: Props) {
     }));
 
     const detailLabel = kind === 1 ? c.columns.studentDetail : kind === 2 ? c.columns.teacherDetail : c.columns.dutyDetail;
-    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const lastPage = fitAwareLastPage(total, fitPageSize, Math.max(1, Math.ceil(total / perPage)));
     const issueCount = confirmIssue === 'selected' ? targets.length : null;
     const colCount = (isSettings ? 7 : kind === 3 ? 9 : 7) + (canManage ? 2 : 1);
 
@@ -512,7 +533,7 @@ function IdCodesPage(props: Props) {
                                                           </tr>
                                                       );
                                                   })
-                                                : holders.map((holder, index) => {
+                                                : displayHolders.map((holder, index) => {
                                                       const checked = checkedIds.includes(holder.id);
                                                       const rowSelected = selectedId === holder.id || checked;
                                                       const look = STATE_LOOK[holder.state] ?? STATE_LOOK.none;
@@ -582,7 +603,7 @@ function IdCodesPage(props: Props) {
                                     </table>
                                 </div>
                             </div>
-                            {!isSettings && lastPage > 1 ? <Pagination page={page} lastPage={lastPage} onPage={(p) => visit({ page: p })} label={c.pages} /> : null}
+                            {!isSettings && total > 0 ? <Pagination page={page} lastPage={lastPage} onPage={(p) => visit({ page: p })} label={c.pages} /> : null}
                         </section>
                     </PageSystemShell>
                 </div>
@@ -652,7 +673,46 @@ function IdCodesPage(props: Props) {
                     onClose={() => setCategoryFor(null)}
                 />
             ) : null}
-            {addingDuty ? <DutyDialog categories={categories} people={people} saving={saving} send={send} onClose={() => setAddingDuty(false)} /> : null}
+            {addingPosition ? (
+                <CategoryDialog
+                    category={null}
+                    categories={categories}
+                    letters={letters}
+                    saving={saving}
+                    send={send}
+                    presetKind={3}
+                    onSaved={(name) => {
+                        setAddingPosition(false);
+                        setPickPosition(name);
+                        setAddingDuty(true);
+                    }}
+                    onClose={() => {
+                        setAddingPosition(false);
+                        setAddingDuty(true);
+                    }}
+                />
+            ) : null}
+            {addingDuty ? (
+                <DutyDialog
+                    categories={categories}
+                    people={people}
+                    saving={saving}
+                    send={send}
+                    draft={dutyDraft}
+                    pickName={pickPosition}
+                    onAddPosition={(draft) => {
+                        setDutyDraft(draft);
+                        setPickPosition(null);
+                        setAddingDuty(false);
+                        setAddingPosition(true);
+                    }}
+                    onClose={() => {
+                        setAddingDuty(false);
+                        setDutyDraft(null);
+                        setPickPosition(null);
+                    }}
+                />
+            ) : null}
             {historyFor !== null ? <HistoryDialog name={historyFor.name} rows={history ?? null} onClose={() => setHistoryFor(null)} /> : null}
         </>
     );
