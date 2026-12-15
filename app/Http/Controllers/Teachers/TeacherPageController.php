@@ -168,6 +168,99 @@ final class TeacherPageController extends Controller
         ]);
     }
 
+    /**
+     * «البطاقات التعريفية للمعلمين» (owner's request, 2026-12-15): one card per teacher of the year — the name with
+     * the academic title, the specialty, the post and «الرقم التعريفي» — to print and cut, inside the app (as the
+     * other pages, not a separate tab). Reads the same roster as the list; opening it is recorded.
+     */
+    public function cards(Request $request, GetTeacherRosterHandler $roster, ListAcademicTitlesHandler $titles): Response
+    {
+        $user = $request->user();
+        assert($user !== null);
+
+        if (! $user->can('viewTeachers')) {
+            throw new AuthorizationException('This action is unauthorized.');
+        }
+
+        $schoolId = $this->schoolContext->requireId();
+        $requestedYear = $request->filled('academic_year_id')
+            ? (int) $request->query('academic_year_id')
+            : null;
+        $academicYearId = $this->academicYears->resolve($requestedYear);
+
+        $titleNames = [];
+        foreach ($titles->handle(new ListAcademicTitlesQuery) as $title) {
+            $titleNames[$title['id']] = $title['name'];
+        }
+
+        $cards = [];
+        if ($academicYearId !== null) {
+            $result = $roster->handle(new GetTeacherRosterQuery($schoolId, $academicYearId));
+            foreach ($result->teachers as $t) {
+                $cards[] = [
+                    'id' => $t['id'],
+                    'name' => $t['full_name'],
+                    'title' => $t['academic_title_id'] !== null ? ($titleNames[$t['academic_title_id']] ?? null) : null,
+                    'code' => $t['employee_code'] !== '' ? $t['employee_code'] : null,
+                    'degree' => $t['degree'],
+                    'specialty' => $t['specialization_field'],
+                    'position' => $t['position_title'],
+                    'active' => $t['status'] === 1,
+                    'subjects' => $this->cardSubjects($result->assignmentsByTeacher[$t['id']] ?? []),
+                    // For the side filters (owner's request, 2026-12-16).
+                    'title_id' => $t['academic_title_id'],
+                    'employment' => $t['employment_type'],
+                    'places' => array_values(array_map(static fn (array $a): array => [
+                        'branch_id' => $a['branch_id'], 'branch' => $a['branch_name'],
+                        'department_id' => $a['department_id'], 'department' => $a['department_name'],
+                        'subject_id' => $a['subject_id'], 'subject' => $a['subject_name'],
+                        'class_id' => $a['class_id'], 'class' => $a['class_name'],
+                        'section_id' => $a['section_id'], 'section' => $a['section_name'],
+                        'types' => $a['subject_type'] !== null ? [(int) $a['subject_type']] : $a['subject_types'],
+                    ], $result->assignmentsByTeacher[$t['id']] ?? [])),
+                ];
+            }
+        }
+
+        $this->securityAudit->record(
+            SecurityEventType::TeacherDataAccess,
+            'teachers.web.cards',
+            'viewed',
+            $user,
+            'school:'.$schoolId,
+            ['academic_year_id' => $academicYearId, 'total' => count($cards)],
+        );
+
+        return Inertia::render('teachers/cards', [
+            'cards' => $cards,
+            // «رابط المدرسين» — the same address as «روابط الدخول للمدرسين والطلاب».
+            'link' => route('exams.transcript.sheet'),
+            'filters' => ['academic_year_id' => $academicYearId],
+        ]);
+    }
+
+    /**
+     * A teacher's subjects on the card: one line per subject, class, kind and hours, the sections taught that way
+     * together. The kind is the part taught, or — the whole subject taught — the subject's own types (its page).
+     *
+     * @param  list<array<string, mixed>>  $assignments
+     * @return list<array{subject: string, types: list<int>, class: string|null, sections: list<string>, hours: int|null}>
+     */
+    private function cardSubjects(array $assignments): array
+    {
+        $lines = [];
+        foreach ($assignments as $a) {
+            $types = $a['subject_type'] !== null ? [(int) $a['subject_type']] : ($a['subject_types'] ?? []);
+            $key = $a['subject_id'].'|'.($a['class_id'] ?? '').'|'.implode(',', $types).'|'.($a['hours'] ?? '');
+            $lines[$key] ??= ['subject' => (string) $a['subject_name'], 'types' => $types, 'class' => $a['class_name'], 'sections' => [], 'hours' => $a['hours']];
+            if ($a['section_name'] !== null && ! in_array($a['section_name'], $lines[$key]['sections'], true)) {
+                $lines[$key]['sections'][] = (string) $a['section_name'];
+            }
+        }
+
+        return array_values($lines);
+    }
+
     public function show(Request $request, int $teacher, GetTeacherHandler $handler): Response
     {
         $user = $request->user();

@@ -97,6 +97,8 @@ final class EloquentTeacherRosterReadRepository implements TeacherRosterReadRepo
                 THEN (SELECT SUM(st.hours) FROM {$types} st WHERE st.subject_id = ta.subject_id)
                 ELSE (SELECT st.hours FROM {$types} st WHERE st.subject_id = ta.subject_id AND st.subject_type = ta.subject_type)
                 END AS hours"))
+            // The subject's own «نوع المادة» set (its page), for «البطاقات التعريفية» (owner's request, 2026-12-15).
+            ->addSelect(DB::raw("(SELECT string_agg(st.subject_type::text, ',' ORDER BY st.subject_type) FROM {$types} st WHERE st.subject_id = ta.subject_id) AS subject_types"))
             ->get()
             ->map(static fn (object $r): array => [
                 'id' => (int) $r->id,
@@ -116,6 +118,7 @@ final class EloquentTeacherRosterReadRepository implements TeacherRosterReadRepo
                 'role' => (int) $r->role,
                 'subject_type' => $r->subject_type !== null ? (int) $r->subject_type : null,
                 'hours' => $r->hours !== null ? (int) $r->hours : null,
+                'subject_types' => $r->subject_types !== null && $r->subject_types !== '' ? array_map('intval', explode(',', (string) $r->subject_types)) : [],
             ])
             ->all();
     }

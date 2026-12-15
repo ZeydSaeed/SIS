@@ -58,6 +58,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [StudentPageController::class, 'index'])->name('index');
         // The module's overview (cards) opens first; the list is the module's own path.
         Route::get('/overview', [StudentPageController::class, 'index'])->name('overview');
+        // «البطاقات التعريفية للطلاب» — print and cut, inside the app (before /{student}).
+        Route::get('/cards', [StudentPageController::class, 'cards'])->name('cards');
         Route::post('/', [StudentPageController::class, 'store'])->name('store');
         Route::post('/bulk-status', [StudentPageController::class, 'bulkStatus'])->name('bulk-status');
         Route::put('/{student}', [StudentPageController::class, 'update'])->whereNumber('student')->name('update');
@@ -279,6 +281,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('teachers')->name('teachers.')->middleware('require.school.context')->group(function (): void {
         Route::get('/', [TeacherPageController::class, 'index'])->name('index');
         Route::get('/overview', [TeacherPageController::class, 'index'])->name('overview');
+        // «البطاقات التعريفية للمعلمين» — print and cut, inside the app.
+        Route::get('/cards', [TeacherPageController::class, 'cards'])->name('cards');
         Route::get('/{teacher}', [TeacherPageController::class, 'show'])->whereNumber('teacher')->name('show');
         Route::post('/', [TeacherPageController::class, 'store'])->name('store');
         Route::patch('/{teacher}', [TeacherPageController::class, 'update'])->whereNumber('teacher')->name('update');

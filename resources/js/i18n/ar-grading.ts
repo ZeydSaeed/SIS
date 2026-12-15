@@ -896,6 +896,7 @@ export const arGrading = {
         teacher: 'اسم المدرس',
         chosen: 'عدد المختار',
         clearAll: 'إلغاء التصفية للكل',
+        clearFilters: 'إلغاء التصفية',
         columns: 'إظهار الأعمدة',
         title: 'التصفية',
         all: 'الكل',

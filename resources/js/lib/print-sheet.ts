@@ -1,5 +1,5 @@
 /** Prints a sheet alone (not the page around it — the student result, the committee minutes), with the page's own styles, from a hidden frame. */
-export function printSheet(sheet: HTMLElement | null, title: string, landscape = false): void {
+export function printSheet(sheet: HTMLElement | null, title: string, landscape = false, options: { pageCss?: string; bodyClass?: string } = {}): void {
     if (sheet === null) {
         return;
     }
@@ -19,8 +19,10 @@ export function printSheet(sheet: HTMLElement | null, title: string, landscape =
         .join('');
     doc.open();
     // Several periods make a wide table: the page turns to landscape. The table always fits the paper (app.css).
-    const page = landscape ? '<style>@page { size: A4 landscape; margin: 10mm; }</style>' : '';
-    doc.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">${styles}${page}</head><body class="sis-student-result-print">${sheet.outerHTML}</body></html>`);
+    // A page may give its own paper (e.g. «البطاقات التعريفية»: A4 portrait, even margins, no scrollbars).
+    const page = options.pageCss !== undefined ? `<style>${options.pageCss}</style>` : landscape ? '<style>@page { size: A4 landscape; margin: 10mm; }</style>' : '';
+    const bodyClass = ['sis-student-result-print', options.bodyClass ?? ''].join(' ').trim();
+    doc.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8">${styles}${page}</head><body class="${bodyClass}">${sheet.outerHTML}</body></html>`);
     doc.close();
     doc.title = title;
     let done = false;

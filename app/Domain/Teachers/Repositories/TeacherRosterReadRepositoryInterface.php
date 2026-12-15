@@ -27,7 +27,7 @@ interface TeacherRosterReadRepositoryInterface
      * @return list<array{id:int, teacher_id:int, subject_id:int, subject_name:string,
      *     branch_id:int, branch_name:string, department_id:?int, department_name:?string,
      *     class_id:?int, class_name:?string, section_id:?int, section_name:?string, effective_from:string,
-     *     curriculum_subject_id:?int, role:int, subject_type:?int, hours:?int}>
+     *     curriculum_subject_id:?int, role:int, subject_type:?int, hours:?int, subject_types:list<int>}>
      *     hours = the taught part's hours (curriculum.subject_types), or the subject's parts summed when the whole subject is taught
      */
     public function teachingAssignments(int $schoolId, int $academicYearId): array;

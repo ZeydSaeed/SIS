@@ -1368,6 +1368,7 @@ export function SystemSidePanel({
     fallback,
     totals,
     pinned = false,
+    clear,
 }: {
     groups: PanelGroup[];
     /** The sections card; `null` = none (the «النتائج» pages, owner's request 2026-12-09: their rail lists them). */
@@ -1375,6 +1376,12 @@ export function SystemSidePanel({
     totals: { title: string; rows: DayTotalRow[] } | null;
     /** The sections (`fallback`) first even beside filters — not a filter itself (no «إلغاء التصفية», not printed). */
     pinned?: boolean;
+    /**
+     * The page's own «إلغاء التصفية» (owner's request, 2026-12-16 — «الطلاب»، «التسجيل»، «المعلمون» and their cards):
+     * whether any filter is set and how to clear them all (the page's own state or URL). Shown as a labelled button,
+     * always there, inactive when nothing is filtered. Without it the panel keeps its own icon (any chip, URL reset).
+     */
+    clear?: { active: boolean; onClear: () => void };
 }) {
     const panels = useShellPanels();
     const p = t().grading.panel;
@@ -1420,7 +1427,21 @@ export function SystemSidePanel({
             </div>
             {shown ? (
                 <div className="sis-grading-panel">
-                    {anyChosen ? (
+                    {clear ? (
+                        <div className="sis-grading-panel__reset-row">
+                            <button
+                                type="button"
+                                className="sis-grading-panel__clear"
+                                onClick={clear.onClear}
+                                disabled={!clear.active}
+                                title={p.clearAll}
+                                aria-label={p.clearAll}
+                            >
+                                <FilterX className="size-4" aria-hidden />
+                                <span>{p.clearFilters}</span>
+                            </button>
+                        </div>
+                    ) : anyChosen ? (
                         // «إلغاء التصفية» (owner's request, 2026-12-05): every group back to «الكل» at once; the year stays.
                         // An icon (owner's request, 2026-12-07): the crossed filter in red, its name in the tooltip.
                         <div className="sis-grading-panel__reset-row">

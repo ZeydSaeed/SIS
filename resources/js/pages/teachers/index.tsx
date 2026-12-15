@@ -59,6 +59,7 @@ import {
 } from '@/components/sis/module-overview';
 import { AppearanceDialog } from '@/components/sis/appearance-fields';
 import { ConfirmDialog } from '@/components/sis/confirm-dialog';
+import { useIdCardsFileRibbon } from '@/components/sis/id-cards';
 import {
     formatAcademicYearOptionLabel,
     type YearOption,
@@ -662,6 +663,8 @@ function TeachersPage({
     const canManage = authorization.can_manage;
     const yearId = filters.academic_year_id;
     const request = useRegistryRequest(RELOAD_PROPS);
+    // «ملف» › «البطاقات التعريفية للمعلمين» beside «طباعة البيانات» (owner's request, 2026-12-15).
+    useIdCardsFileRibbon('teachers', 'teachers', yearId ? `/teachers/cards?academic_year_id=${yearId}` : '/teachers/cards');
     const { showInertiaErrors, showWarning } = usePageError();
     const page = usePage().props as { academicYears?: YearOption[] };
     const years = page.academicYears ?? [];
@@ -1754,6 +1757,13 @@ function TeachersPage({
                         current={filterKey}
                         filters={rosterFilterSpecs}
                         years={years}
+                        clear={{
+                            active: rosterFiltered,
+                            onClear: () => {
+                                clearSelection();
+                                setRosterFilters(EMPTY_ROSTER_FILTERS);
+                            },
+                        }}
                     >
                     <section
                         aria-label={tc.tableCaption}

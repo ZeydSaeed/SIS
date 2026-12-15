@@ -1,4 +1,5 @@
 ﻿import { router, usePage } from '@inertiajs/react';
+import { useIdCardsFileRibbon } from '@/components/sis/id-cards';
 import {
     CheckCircle2,
     CircleSlash,
@@ -1826,6 +1827,13 @@ export function EnrollmentList({
 
     useRegisterPageRibbon('home', homeRibbonGroups);
     useRegisterPageRibbon('edit', editRibbonGroups);
+    // «ملف» › «البطاقات التعريفية للطلاب» beside «طباعة البيانات» (owner's request, 2026-12-15): the class (and section)
+    // chosen here when only one is.
+    const cardsQuery = new URLSearchParams({ from: 'enrollments' });
+    if (filters.academic_year_id) cardsQuery.set('academic_year_id', String(filters.academic_year_id));
+    if (filters.class_id.length === 1) cardsQuery.set('class_id', String(filters.class_id[0]));
+    if (filters.class_id.length === 1 && filters.section_id.length === 1) cardsQuery.set('section_id', String(filters.section_id[0]));
+    useIdCardsFileRibbon('enrollments', 'students', `/students/cards?${cardsQuery.toString()}`);
 
     const titlebarSearch = useMemo(
         () => ({
@@ -1867,6 +1875,17 @@ export function EnrollmentList({
                     current={filters.status === null || filters.status === undefined ? 'all' : String(filters.status)}
                     filters={panelFilterSpecs}
                     years={pageYears}
+                    clear={{
+                        active:
+                            (filters.q ?? '') !== '' ||
+                            genderValue !== '' ||
+                            filters.class_id.length > 0 ||
+                            filters.section_id.length > 0 ||
+                            filters.branch_id.length > 0 ||
+                            filters.department_id.length > 0 ||
+                            (filters.specialization_id ?? null) !== null,
+                        onClear: clearStructureFilters,
+                    }}
                 >
                 <section aria-label={i18n.enrollments.tableCaption} className="flex min-h-0 flex-1 flex-col">
                     {rows.length === 0 ? (

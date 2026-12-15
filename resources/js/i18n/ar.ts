@@ -5,6 +5,7 @@ import { arStudentResult } from '@/i18n/ar-student-result';
 import { arCommittee } from '@/i18n/ar-committee';
 import { arUsers } from '@/i18n/ar-users';
 import { arIdCodes } from '@/i18n/ar-id-codes';
+import { arIdCards } from '@/i18n/ar-id-cards';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -17,6 +18,7 @@ export const ar = {
     users: arUsers,
     committee: arCommittee,
     idCodes: arIdCodes,
+    idCards: arIdCards,
     studentResult: arStudentResult,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',

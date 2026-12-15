@@ -12,6 +12,8 @@ use App\Application\Student\Commands\UpdateStudentListRowCommand;
 use App\Application\Student\Commands\UpdateStudentListRowHandler;
 use App\Application\Student\Commands\UploadStudentDocumentCommand;
 use App\Application\Student\Commands\UploadStudentDocumentHandler;
+use App\Application\Student\Queries\GetStudentCardsHandler;
+use App\Application\Student\Queries\GetStudentCardsQuery;
 use App\Application\Student\Queries\GetStudentHandler;
 use App\Application\Student\Queries\GetStudentQuery;
 use App\Application\Student\Queries\ListStudentsHandler;
@@ -144,6 +146,79 @@ final class StudentPageController extends Controller
             'enrollmentFilterOptions' => $enrollmentFilterOptions,
             // The school's own branches → departments for the student form lists.
             'schoolBranches' => fn (): array => $this->schoolBranches(),
+        ]);
+    }
+
+    /**
+     * «البطاقات التعريفية للطلاب» (owner's requests, 2026-12-15/16): one card per student placed for the year — name,
+     * class, section, branch, «الاختصاص» and «الرقم التعريفي» — to print and cut, inside the app. Filtered by branch,
+     * «الاختصاص», class and section, one view (all / male / female / with or without a code), searched by name or code,
+     * paginated on the server. Opening it is recorded.
+     */
+    public function cards(Request $request, GetStudentCardsHandler $handler, EnrollmentReadRepositoryInterface $enrollments): Response
+    {
+        $this->authorize('viewAny', StudentRecord::class);
+
+        $schoolId = $this->schoolContext->requireId();
+        $user = $request->user();
+        assert($user !== null);
+        $academicYearId = $this->academicYears->resolve(
+            $request->filled('academic_year_id') ? (int) $request->query('academic_year_id') : null,
+            $request,
+        );
+        $ids = static fn (string $key): array => array_values(array_unique(array_filter(
+            array_map('intval', is_array($request->query($key)) ? $request->query($key) : explode(',', (string) $request->query($key, ''))),
+            static fn (int $id): bool => $id > 0,
+        )));
+        $filters = [
+            'branch_id' => $ids('branch_id'),
+            'department_id' => $ids('department_id'),
+            'class_id' => $ids('class_id'),
+            'section_id' => $ids('section_id'),
+        ];
+        $view = in_array($request->query('view'), GetStudentCardsQuery::VIEWS, true) ? (string) $request->query('view') : 'all';
+        $search = mb_substr(trim((string) $request->query('q', '')), 0, 100);
+        $page = max(1, $request->integer('page', 1));
+        $perPage = max(1, min(GetStudentCardsHandler::MAX_PER_PAGE, $request->integer('per_page', 12)));
+
+        $data = $academicYearId === null
+            ? ['items' => [], 'total' => 0, 'counts' => ['all' => 0, 'male' => 0, 'female' => 0, 'with_code' => 0, 'without_code' => 0]]
+            : $handler->handle(new GetStudentCardsQuery(
+                $schoolId, $academicYearId, $filters['branch_id'], $filters['department_id'], $filters['class_id'], $filters['section_id'],
+                $view, $search, $page, $perPage,
+            ));
+        $options = $academicYearId === null
+            ? ['branches' => [], 'departments' => [], 'classes' => [], 'sections' => []]
+            : $enrollments->listFilterOptions($schoolId, $academicYearId);
+
+        $this->securityAudit->record(
+            SecurityEventType::StudentDataAccess,
+            'students.web.cards',
+            'allowed',
+            $user,
+            'students',
+            ['academic_year_id' => $academicYearId, 'page' => $page, 'per_page' => $perPage, 'count' => count($data['items'])],
+        );
+
+        return Inertia::render('students/cards', [
+            'cards' => $data['items'],
+            'total' => $data['total'],
+            'counts' => $data['counts'],
+            'options' => [
+                'branches' => array_map(static fn (array $b): array => ['id' => $b['id'], 'name' => $b['name']], $options['branches']),
+                'departments' => array_map(static fn (array $d): array => ['id' => $d['id'], 'branch_id' => $d['branch_id'], 'name' => $d['name']], $options['departments']),
+                'classes' => array_map(static fn (array $c): array => ['id' => $c['id'], 'name' => $c['name']], $options['classes']),
+                'sections' => array_map(static fn (array $x): array => ['id' => $x['id'], 'class_id' => $x['class_id'], 'name' => $x['name']], $options['sections']),
+            ],
+            // «رابط الطلاب» — where students sign in.
+            'link' => route('login'),
+            'filters' => $filters + [
+                'academic_year_id' => $academicYearId,
+                'view' => $view,
+                'q' => $search,
+                'page' => $page,
+                'per_page' => $perPage,
+            ],
         ]);
     }
 

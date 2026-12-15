@@ -1,3 +1,4 @@
+import { useIdCardsFileRibbon } from '@/components/sis/id-cards';
 import { router, usePage } from '@inertiajs/react';
 import {
     CheckCircle2,
@@ -1747,6 +1748,12 @@ export function StudentList({
 
     useRegisterPageRibbon('home', homeRibbonGroups);
     useRegisterPageRibbon('edit', editRibbonGroups);
+    // «ملف» › «البطاقات التعريفية للطلاب» beside «طباعة البيانات» (owner's request, 2026-12-15).
+    useIdCardsFileRibbon(
+        'students',
+        'students',
+        filters.academic_year_id ? `/students/cards?academic_year_id=${filters.academic_year_id}` : '/students/cards',
+    );
 
     const titlebarSearch = useMemo(
         () => ({
@@ -1819,6 +1826,10 @@ export function StudentList({
                     current={filters.status === null || filters.status === undefined ? 'all' : String(filters.status)}
                     filters={[yearFilterSpec, ...attributeFilterSpecs]}
                     years={academicYears ?? []}
+                    clear={{
+                        active: (filters.q ?? '') !== '' || genderValue !== '' || enrolledValue !== '' || filters.request_kind === 1 || filters.request_kind === 2,
+                        onClear: clearStructureFilters,
+                    }}
                 >
                 <section aria-label={i18n.students.tableCaption} className="flex min-h-0 flex-1 flex-col">
                     {rows.length === 0 ? (

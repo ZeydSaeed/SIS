@@ -23906,3 +23906,367 @@ body.sis-student-result-print .sis-student-result__table tr {
 .sis-rooms-three.sis-class-form-two .sis-admission-sheet__field.sis-branches-field--wide {
     grid-column: 1 / -1 !important;
 }
+
+/* «البطاقات التعريفية» (owner's requests, 2026-12-15): the teachers' and students' ID cards, as the owner's sample —
+   white paper, white cards in a black frame, dashed dividers, the link and the code in a dashed frame to cut. On
+   paper (printSheet frame) eight cards on each A4 sheet, two columns by four rows, with clear gaps between them. */
+.sis-id-cards {
+    display: grid;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem 2rem;
+    background: #ffffff;
+    color: #000000;
+    font-family: var(--sis-font-stack);
+}
+
+.sis-id-cards__head {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #000000;
+}
+
+.sis-id-cards__brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-self: start;
+    gap: 0.35rem;
+}
+
+.sis-id-cards__logo {
+    width: 4.5rem;
+    height: 4.5rem;
+}
+
+.sis-id-cards__school {
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.sis-id-cards__heading {
+    display: grid;
+    justify-items: center;
+    gap: 0.2rem;
+}
+
+.sis-id-cards__title {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+.sis-id-cards__count {
+    font-size: 0.8rem;
+    color: var(--sis-steel);
+}
+
+.sis-id-cards__empty {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--sis-steel);
+}
+
+.sis-id-cards__sheet {
+    display: grid;
+    gap: 1.25rem;
+}
+
+.sis-id-cards__page {
+    display: grid;
+    /* On screen as many columns as the width holds (owner's request, 2026-12-16); on paper two (below). */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sis-id-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.9rem 1rem;
+    border: 2px solid #000000;
+    border-radius: 0.6rem;
+    background: #ffffff;
+    color: #000000;
+    break-inside: avoid;
+    font-size: 0.92rem;
+}
+
+.sis-id-card[data-muted='true'] {
+    border-style: dashed;
+}
+
+.sis-id-card__body {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.sis-id-card__field {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.sis-id-card__field--wide {
+    display: flex;
+}
+
+.sis-id-card__label {
+    flex: none;
+    font-weight: 700;
+}
+
+.sis-id-card__value {
+    overflow-wrap: anywhere;
+}
+
+.sis-id-card__name {
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+.sis-id-card__row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1.5rem;
+}
+
+.sis-id-card__part {
+    display: grid;
+    gap: 0.3rem;
+    padding-top: 0.4rem;
+    border-top: 1px dashed #000000;
+}
+
+.sis-id-card__ticks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.1rem;
+}
+
+.sis-id-card__tick {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.sis-id-card__box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    border: 2px solid #000000;
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.sis-id-card__cut {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: auto;
+    padding: 0.5rem 0.75rem;
+    border: 2px dashed #000000;
+    background: #ffffff;
+}
+
+.sis-id-card__link {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.sis-id-card__code {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.sis-id-card__code-value {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 1.15em;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+}
+
+.sis-id-card__code-none {
+    color: #000000;
+}
+
+/* «ملف» › «طباعة» (owner's requests, 2026-12-15/16): «طباعة البيانات» and the cards command side by side with a clear
+   space between them, each label whole — stronger than the «المعلمون» bar's tight rule (gap 0.15rem, 4.6rem items). */
+.sis-ribbon.sis-ribbon--fit .sis-ribbon__group[data-group-id$='-file-print'] .sis-ribbon__items,
+.sis-ribbon .sis-ribbon__group.sis-ribbon__group--commands[data-group-id$='-file-print'] .sis-ribbon__items {
+    flex-wrap: nowrap;
+    gap: 1.5rem;
+    max-width: none;
+    padding-inline: 0.5rem;
+}
+
+.sis-ribbon.sis-ribbon--fit .sis-ribbon__group[data-group-id$='-file-print'] .sis-ribbon__item,
+.sis-ribbon .sis-ribbon__group.sis-ribbon__group--commands[data-group-id$='-file-print'] .sis-ribbon__item {
+    flex: 0 0 auto;
+    max-width: none;
+    padding-inline: 0.35rem;
+}
+
+/* Printed alone (printSheet frame, body `.sis-id-cards-print`): A4 portrait, 10 mm on every side (the page's @page),
+   two columns, as many cards on each sheet as fit — a card is never split across sheets —, no scrollbars. */
+body.sis-id-cards-print {
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: #ffffff;
+}
+
+body.sis-id-cards-print::-webkit-scrollbar {
+    display: none;
+}
+
+body.sis-id-cards-print .sis-id-cards__sheet {
+    display: block;
+}
+
+body.sis-id-cards-print .sis-id-cards__page {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4mm 5mm;
+    width: 100%;
+}
+
+@media print {
+    body.sis-id-cards-print {
+        padding: 0;
+    }
+
+    body.sis-id-cards-print .sis-id-card {
+        gap: 1mm;
+        padding: 2.5mm 3mm;
+        border-width: 1.5px;
+        font-size: 9.5px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    body.sis-id-cards-print .sis-id-card__body {
+        gap: 0.8mm;
+    }
+
+    body.sis-id-cards-print .sis-id-card__part {
+        gap: 0.6mm;
+        padding-top: 0.8mm;
+    }
+
+    body.sis-id-cards-print .sis-id-card__cut {
+        gap: 0.5mm;
+        padding: 1.2mm 2mm;
+    }
+}
+
+/* «البطاقات التعريفية» (owner's requests, 2026-12-16): the pages of cards, the card's own heading, and the labelled
+   «إلغاء التصفية» of the side column. */
+.sis-id-cards__print {
+    display: grid;
+    gap: 1rem;
+}
+
+.sis-id-cards__pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid color-mix(in srgb, var(--sis-mist) 45%, transparent);
+}
+
+.sis-id-cards__range {
+    font-size: 0.85rem;
+    color: var(--sis-steel);
+}
+
+.sis-id-cards__pager .sis-admission-drafts-pagination {
+    margin: 0;
+}
+
+.sis-id-card__head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.35rem;
+    border-bottom: 1px solid #000000;
+    font-size: 0.85em;
+    font-weight: 600;
+}
+
+.sis-id-card__logo {
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+}
+
+.sis-id-card__school {
+    flex: 1;
+    min-width: 0;
+}
+
+.sis-id-card__year {
+    flex: none;
+}
+
+.sis-id-card__kind {
+    margin: 0;
+    text-align: center;
+    font-weight: 700;
+}
+
+.sis-grading-panel__clear {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--sis-admission-status-7);
+    border-radius: 999px;
+    background: #ffffff;
+    color: var(--sis-admission-status-7);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.sis-grading-panel__clear:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--sis-admission-status-7) 10%, #ffffff);
+}
+
+.sis-grading-panel__clear:disabled {
+    border-color: var(--sis-mist);
+    color: var(--sis-mist);
+    cursor: default;
+}
+
+body.sis-id-cards-print .sis-id-cards__print {
+    gap: 4mm;
+}
+
+body.sis-id-cards-print .sis-id-cards__head {
+    padding-bottom: 3mm;
+}
+
+body.sis-id-cards-print .sis-id-cards__logo {
+    width: 16mm;
+    height: 16mm;
+}
+
+body.sis-id-cards-print .sis-id-card__logo {
+    width: 7mm;
+    height: 7mm;
+}

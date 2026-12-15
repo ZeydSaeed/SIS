@@ -34,6 +34,7 @@ export function PageSystemShell({
     filters,
     groups = [],
     years = [],
+    clear,
     children,
 }: {
     railLabel: string;
@@ -44,6 +45,8 @@ export function PageSystemShell({
     /** Cards of the page's own beside its filters. */
     groups?: PanelGroup[];
     years?: YearRow[];
+    /** «إلغاء التصفية» of the page's own filters (see SystemSidePanel). */
+    clear?: { active: boolean; onClear: () => void };
     children: ReactNode;
 }) {
     const mainRef = useRef<HTMLDivElement>(null);
@@ -60,7 +63,7 @@ export function PageSystemShell({
             mainRef={mainRef}
             sideLabel={t().grading.panel.title}
             strip={<SideFoldStrip groups={panel} />}
-            panel={<SystemSidePanel groups={panel} fallback={null} totals={null} />}
+            panel={<SystemSidePanel groups={panel} fallback={null} totals={null} clear={clear} />}
             rail={<SystemRail label={railLabel} items={rail} current={current} />}
         >
             {children}

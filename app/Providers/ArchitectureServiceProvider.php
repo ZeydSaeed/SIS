@@ -222,6 +222,8 @@ use App\Infrastructure\Persistence\Student\EloquentStudentDocumentRepository;
 use App\Infrastructure\Persistence\Student\EloquentStudentGuardianRepository;
 use App\Infrastructure\Persistence\Student\EloquentStudentManagementReadRepository;
 use App\Infrastructure\Persistence\Student\EloquentStudentReadRepository;
+use App\Infrastructure\Persistence\Student\EloquentStudentCardReadRepository;
+use App\Application\Student\Contracts\StudentCardReadInterface;
 use App\Infrastructure\Persistence\Student\EloquentStudentRepository;
 use App\Infrastructure\Persistence\Teachers\EloquentTeacherRepository;
 use App\Infrastructure\Persistence\Teachers\EloquentTeacherRosterReadRepository;
@@ -438,6 +440,7 @@ class ArchitectureServiceProvider extends ServiceProvider
         $this->app->bind(SchoolRegistryReadRepositoryInterface::class, EloquentSchoolRegistryReadRepository::class);
         $this->app->bind(SchoolMembershipPort::class, EloquentSchoolMembershipAdapter::class);
         $this->app->bind(StudentReadRepositoryInterface::class, EloquentStudentReadRepository::class);
+        $this->app->bind(StudentCardReadInterface::class, EloquentStudentCardReadRepository::class);
         $this->app->bind(StudentManagementReadRepositoryInterface::class, EloquentStudentManagementReadRepository::class);
         $this->app->bind(HttpWorkloadReadRepositoryInterface::class, EloquentHttpWorkloadReadRepository::class);
         $this->app->bind(DatabaseHealthPort::class, EloquentDatabaseHealthAdapter::class);
