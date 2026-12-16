@@ -62,6 +62,14 @@ final class GetLeaveDashboardHandler implements QueryHandler
     {
         $weekdays = $this->calendar->workingWeekdays($query->schoolId, $query->academicYearId);
         $holidays = $this->calendar->holidayDates($query->schoolId, $query->academicYearId);
+        // 18-page-speed.mdc (PP-013): one approved-leave read for the whole stretch instead of one per day; each day keeps
+        // the rows that cover it, at most 200 as `awayOn` gives.
+        $awayAll = $this->read->awayBetween(
+            $query->schoolId,
+            $today->modify('+1 day')->format('Y-m-d'),
+            $today->modify('+'.self::COVER_AHEAD_DAYS.' days')->format('Y-m-d'),
+            null,
+        );
         $out = [];
         for ($i = 1; $i <= self::COVER_AHEAD_DAYS; $i++) {
             $day = $today->modify("+{$i} day");
@@ -69,7 +77,11 @@ final class GetLeaveDashboardHandler implements QueryHandler
             if (! in_array((int) $day->format('w') + 1, $weekdays, true) || isset($holidays[$date])) {
                 continue;
             }
-            array_push($out, ...$this->uncovered($query, $date, $this->read->awayOn($query->schoolId, $date, null)));
+            $away = array_slice(array_values(array_filter(
+                $awayAll,
+                static fn (array $row): bool => (string) $row['date_from'] <= $date && (string) $row['date_to'] >= $date,
+            )), 0, 200);
+            array_push($out, ...$this->uncovered($query, $date, $away));
         }
 
         return $out;

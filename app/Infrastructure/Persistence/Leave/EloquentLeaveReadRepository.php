@@ -161,6 +161,14 @@ final class EloquentLeaveReadRepository implements LeaveReadRepositoryInterface
             ->get()->map(fn (object $row): array => $this->row($row))->all();
     }
 
+    public function awayBetween(int $schoolId, string $from, string $to, ?int $ownUserId): array
+    {
+        return $this->own($this->base($schoolId), $ownUserId)
+            ->where('r.status', LeaveStatus::Approved->value)->where('r.date_from', '<=', $to)->where('r.date_to', '>=', $from)
+            ->orderBy('person_name')->limit(2000)
+            ->get()->map(fn (object $row): array => $this->row($row))->all();
+    }
+
     public function openRequestIdsOverlapping(int $schoolId, string $from, string $to): array
     {
         return DB::table('leave.requests')

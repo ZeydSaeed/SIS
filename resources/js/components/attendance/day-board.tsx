@@ -1,4 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
+import { railPrefetch } from '@/components/sis/system-shell';
 import {
     BarChart3,
     BellRing,
@@ -580,6 +581,7 @@ export function AttendanceRail({
                                 key={item.href}
                                 type="button"
                                 className="sis-rail-row"
+                                {...railPrefetch(item.href, item.href === current, date ? { date, date_from: date, date_to: date } : undefined)}
                                 onClick={() =>
                                     router.visit(
                                         item.href,

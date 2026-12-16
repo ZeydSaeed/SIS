@@ -52,6 +52,10 @@
 6. ONE PROBLEM → ONE OPTIMIZATION → ONE VALIDATION
 ```
 
+**Page speed (opening, navigation, sub-pages, forms, dialogs, reads/writes) — MANDATORY on every page, route,
+controller, shared-prop, query or UI change:** `.cursor/rules/18-page-speed.mdc` (budgets in ms + rules). Measure with
+`scripts/perf-probe.php` (read-only, rolled-back transaction) before and after.
+
 ## 45K Baseline (Not Architectural Ceiling)
 
 ```

@@ -1,0 +1,85 @@
+---
+description: Page speed — opening, navigating, sub-pages, forms, dialogs, in-page browsing, reads and writes. Measured budgets in milliseconds; mandatory on every page, route, controller, query and UI change.
+alwaysApply: true
+---
+
+# Page Speed (Reference Rule)
+
+**Version:** 1.0 (2026-12-17, owner's request: «سريعة جداً وتحسب بالمليثانية … قاعدة مرجعية لكل المشروع»)
+**Builds on:** `.cursor/architecture/PERFORMANCE-BUDGET.md` (server P95 per operation), `query-optimization.mdc`,
+`15-ui-optimization-governance.mdc`. Where they overlap, the stricter number wins.
+
+**Correctness > speed.** Never trade security, authorization, tenant isolation, academic-year scope, data integrity or
+visual parity for milliseconds. Measure → change one thing → measure again (`scripts/perf-probe.php`).
+
+## 1. Budgets (server time of one Inertia visit, warm, local machine — `scripts/perf-probe.php`)
+
+| Surface | Target | Hard ceiling | SQL queries |
+|---|---|---|---|
+| Shared request cost (session, auth, school, year, shared props) | ≤ 8 ms | 12 ms | ≤ 12 |
+| List page (students, teachers, enrollments, id-codes, rooms …) | ≤ 40 ms | 60 ms | ≤ 30 |
+| Workspace page (grading, schemes, timetable, attendance, leave) | ≤ 60 ms | 100 ms | ≤ 50 |
+| Partial reload (filter, page, sort, dialog data: `only: [...]`) | ≤ 25 ms | 40 ms | ≤ 10 |
+| Write (save, add, update) + redirect | ≤ 80 ms | 150 ms | per handler, batched |
+| Bulk / import / print data / certificates | queue | never blocks HTTP | batched |
+
+Browser side: a click shows feedback within 100 ms; a prefetched visit renders within 50 ms; the Inertia page payload
+stays ≤ 100 KB (larger → server pagination, `optional`/deferred props). The shared JS bundle (≈ 318 KB gzip,
+2026-12-17) and `app.css` (≈ 89 KB gzip) must not grow without a measured reason.
+
+## 2. Server rules
+
+1. **No repeated query in one request.** The same statement more than twice per request is a defect (N+1 or a missing
+   request memo). Find them with `PROBE_REPEATS=10`.
+2. **Request memo for per-request facts** (permissions, allowed schools, current year, school settings): read once per
+   request, held in the service, invalidated with its cache key. Pattern: `DatabaseAuthorizationService::$memo` +
+   `SecurityServiceProvider::configurePermissionMemo()` (cleared on key write/forget/flush and before each queued job).
+3. **Shared props are lazy** (`fn () => …`) and page-scoped; a partial reload must not pay for props it did not ask.
+4. **Explicit columns, bounded results, server pagination**; aggregates in one query (`COUNT(*) FILTER`), never one query
+   per card/row.
+5. **Writes:** one transaction in the handler; batch inserts/updates (`insert([...rows])`, `upsert`), never a query per
+   row; after a write, redirect back and let the page reload only what changed.
+6. **Heavy secondary data** (statistics, history, side summaries) goes in deferred / optional props, not the first paint.
+
+## 3. Navigation and browsing rules
+
+1. **Every navigation link prefetches.** Sidebar, rail (left column), sub-page tabs, breadcrumbs, «فتح» buttons:
+   `<Link prefetch>`, a rail item with `href` (`SystemRail`), or `railPrefetch(href, isCurrent, data)` for a rail a
+   page draws itself (`data` = what the click sends). A click then renders from cache. A prefetch is still written to
+   the security audit — the data did reach the browser — marked `metadata.prefetch = true` (`SecurityAuditLogger`,
+   PP-012), so a review tells it from a view. Never skip the audit for a prefetch.
+2. **In-page changes are partial reloads:** filters, sort, paging, year switch inside a page use
+   `router.get/reload` with `only: [...]`, `preserveState: true`, `preserveScroll: true` — never a full visit.
+3. **Dialogs and forms open instantly:** mounted lazily, their lists come with the page or through one partial
+   reload; never a full-page visit to open a dialog. Submit with Inertia `<Form>`/`useForm`; show progress at once.
+4. **Scrolling:** only the content area scrolls (side columns fixed); the shared glide (`useSmoothWindowScroll`) — no
+   second smooth-scroll mechanism, no `scroll-behavior: smooth` on a box the glide drives.
+5. **Long lists:** server pagination first; virtualization only with measured need (`15-ui-optimization-governance`).
+
+## 4. Assets
+
+1. Pages stay code-split (one chunk per page, `@inertiajs/vite`); a heavy library is imported only by the page that
+   needs it, never from a shared component.
+2. No new runtime dependency for speed alone (`15-ui-optimization-governance.mdc`).
+3. After `npm run build`, compare the entry size with §1; record a growth > 5 % with its reason.
+
+## 5. Environment (owner decisions — see `docs/project/PROJECT-DECISIONS.md`)
+
+Cache and session store, config/route/event caches, debug mode and OPcache settings change how the live server behaves;
+they are changed only by the owner's decision, never as a side effect of a feature.
+
+Decided 2026-12-17 (PP-010, PP-011): cache and sessions on the `file` store (Redis later, when installed);
+`APP_DEBUG=false`; config, routes and events cached (`php artisan optimize`). Consequences:
+
+- After **any** change to `.env`, `config/*`, `routes/*` or event listeners: run `php artisan optimize` (or
+  `optimize:clear` while developing) — until then the server keeps the old values.
+- `env()` works only inside `config/*` (cached config never reads `.env`); code reads `config()`.
+- Tests never load the live caches: every `phpunit*.xml` points `APP_CONFIG_CACHE` / `APP_ROUTES_CACHE` /
+  `APP_EVENTS_CACHE` at `bootstrap/cache/phpunit-*.php` (never created). Do not remove those lines — without them a
+  cached live config would point the tests at the live `sis` database.
+- A dry run of the caches goes to a relative path under `storage/framework/` (Laravel treats `C:/…` as relative).
+
+## 6. Done means measured
+
+For a change that touches a page, route, controller, shared prop or query: run `scripts/perf-probe.php` before and
+after for the affected pages and put the numbers (server ms, queries) in the change report. `NOT RUN` must be stated.

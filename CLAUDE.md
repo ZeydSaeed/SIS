@@ -68,6 +68,7 @@ UNDERSTAND → INSPECT → IMPACT → PLAN → IMPLEMENT → TEST → VALIDATE �
 | Database / migrations | `.cursor/skills/database-change/SKILL.md` + blueprint checklist + `database-changes-mandatory.mdc` |
 | UI (`resources/js/**`) | `UI-CONTRACT.md`, `02-ui-ux.mdc`, `react-inertia.mdc`, `17-color-typography-governance.mdc` |
 | Architecture-sensitive | `.cursor/architecture/SIS-CONSTITUTION.md`, `GOVERNANCE-MAP.md`, `01-ARCHITECTURE.mdc` |
+| Page / route / query / navigation (speed) | `.cursor/rules/18-page-speed.mdc` — measure with `scripts/perf-probe.php` before and after |
 
 Global governance files listed in `AGENTS.md` under **GLOBAL GOVERNANCE RULES** must be followed on every implementation task (read if not already loaded this session).
 

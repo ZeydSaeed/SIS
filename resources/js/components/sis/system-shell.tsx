@@ -25,6 +25,28 @@ export type SystemRailItem = {
     onSelect?: () => void;
 };
 
+/** Hover prefetch as Inertia's own `<Link prefetch>`: after a short pause (a pointer passing over does not fetch), 30 s cache. */
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
+function prefetchSoon(href: string, data?: Record<string, string>): void {
+    clearTimeout(prefetchTimer);
+    prefetchTimer = setTimeout(() => router.prefetch(href, { method: 'get', ...(data ? { data } : {}) }, { cacheFor: '30s' }), 75);
+}
+function cancelPrefetch(): void {
+    clearTimeout(prefetchTimer);
+}
+
+/**
+ * The same hover/focus prefetch for a rail button drawn by its own page («الإجازات», «الحضور»). `data` must be what the
+ * click sends, so the click finds the prefetched page. Nothing for the current view.
+ */
+export function railPrefetch(href: string, isCurrent: boolean, data?: Record<string, string>) {
+    if (isCurrent) {
+        return {};
+    }
+
+    return { onMouseEnter: () => prefetchSoon(href, data), onFocus: () => prefetchSoon(href, data), onMouseLeave: cancelPrefetch };
+}
+
 /** The rail (the dark column of «نظام الدرجات»): the page's views in order, the current one marked, each with its count. */
 export function SystemRail({ label, items, current }: { label: string; items: SystemRailItem[]; current: string | null }) {
     const panels = useShellPanels();
@@ -45,6 +67,9 @@ export function SystemRail({ label, items, current }: { label: string; items: Sy
                             className="sis-rail-row"
                             title={count === undefined ? item.label : `${item.label}: ${count}`}
                             aria-current={isCurrent ? 'page' : undefined}
+                            // 18-page-speed.mdc §3.1 (PP-012): a view with its own address is fetched on hover/focus, so the
+                            // click renders from the prefetch cache (prefetches are marked in the security audit).
+                            {...(item.href && !item.onSelect ? railPrefetch(item.href, isCurrent) : {})}
                             onClick={() => {
                                 if (isCurrent) {
                                     return;

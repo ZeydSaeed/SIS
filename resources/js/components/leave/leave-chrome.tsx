@@ -1,4 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
+import { railPrefetch } from '@/components/sis/system-shell';
 import {
     Ban,
     BarChart3,
@@ -389,6 +390,7 @@ export function LeaveRail({
                                     aria-current={
                                         item.key === current ? 'page' : undefined
                                     }
+                                    {...railPrefetch(item.href, item.key === current)}
                                     onClick={() =>
                                         item.key !== current &&
                                         router.visit(item.href)

@@ -53,6 +53,14 @@ interface LeaveReadRepositoryInterface
     public function awayOn(int $schoolId, string $date, ?int $ownUserId): array;
 
     /**
+     * Approved requests covering any day of [from, to], ordered as `awayOn` (one read for several days — the caller
+     * keeps, per day, the rows whose dates cover it).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function awayBetween(int $schoolId, string $from, string $to, ?int $ownUserId): array;
+
+    /**
      * Approved and open requests starting in [from, to] (what is coming).
      *
      * @return list<array<string, mixed>>

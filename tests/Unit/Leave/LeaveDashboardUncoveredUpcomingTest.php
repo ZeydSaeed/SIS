@@ -30,8 +30,12 @@ final class LeaveDashboardUncoveredUpcomingTest extends TestCase
         $read->method('awayOn')->willReturnCallback(
             static fn (int $school, string $date): array => $date === '2026-11-01'
                 ? []
-                : [['requester_kind' => 1, 'person_id' => self::TEACHER, 'request_no' => 1]],
+                : [['requester_kind' => 1, 'person_id' => self::TEACHER, 'request_no' => 1, 'date_from' => $date, 'date_to' => $date]],
         );
+        // The coming days are read once for the whole stretch (18-page-speed.mdc): the teacher is away 11-02 … 11-08.
+        $read->expects($withCoverage && $seesAll ? $this->once() : $this->never())->method('awayBetween')
+            ->with(1, '2026-11-02', '2026-11-08', null)
+            ->willReturn([['requester_kind' => 1, 'person_id' => self::TEACHER, 'request_no' => 1, 'date_from' => '2026-11-02', 'date_to' => '2026-11-08']]);
 
         $lessons = $this->createMock(LessonSourceInterface::class);
         $lessons->method('lessonsOn')->willReturnCallback(

@@ -28,6 +28,11 @@ final class SecurityAuditLogger implements SecurityAuditLoggerInterface
         ?string $target = null,
         array $context = [],
     ): void {
+        // PP-012 (2026-12-17): a hover prefetch (Inertia `Purpose: prefetch`) sends the page's data to the browser before
+        // the click. It is still recorded — the data did leave the server — but marked, so a review tells it from a view.
+        if (request()->headers->get('Purpose') === 'prefetch') {
+            $context['prefetch'] = true;
+        }
         $sanitizedContext = $this->sanitizeContext($context);
         $correlationId = CorrelationContext::id();
         $schoolId = $this->schoolContext->id();

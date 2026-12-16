@@ -52,8 +52,13 @@ use App\Security\Policies\TimetablePolicy;
 use App\Security\Policies\TransfersPolicy;
 use App\Security\Policies\VocationalPolicy;
 use App\Security\Policies\WorkflowPolicy;
+use Illuminate\Cache\Events\CacheFlushed;
+use Illuminate\Cache\Events\KeyForgotten;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -75,6 +80,30 @@ class SecurityServiceProvider extends ServiceProvider
         $this->configureRateLimiting();
         $this->configurePolicies();
         $this->configureGates();
+        $this->configurePermissionMemo();
+    }
+
+    /**
+     * The permissions' request memo (DatabaseAuthorizationService) never outlives its cache entry: a write, forget or
+     * flush of a user's permission key drops it at once, and a queue worker starts every job without it.
+     */
+    private function configurePermissionMemo(): void
+    {
+        $forget = function (?int $userId): void {
+            $service = $this->app->make(AuthorizationServiceInterface::class);
+            if ($service instanceof DatabaseAuthorizationService) {
+                $service->forgetMemo($userId);
+            }
+        };
+        $onKey = static function (KeyWritten|KeyForgotten $event) use ($forget): void {
+            if (str_starts_with($event->key, DatabaseAuthorizationService::CACHE_PREFIX)) {
+                $forget((int) substr($event->key, strlen(DatabaseAuthorizationService::CACHE_PREFIX)));
+            }
+        };
+        Event::listen(KeyWritten::class, $onKey);
+        Event::listen(KeyForgotten::class, $onKey);
+        Event::listen(CacheFlushed::class, static fn () => $forget(null));
+        Event::listen(JobProcessing::class, static fn () => $forget(null));
     }
 
     private function configurePolicies(): void

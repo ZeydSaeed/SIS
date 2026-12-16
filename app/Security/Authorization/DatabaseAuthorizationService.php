@@ -10,6 +10,17 @@ use Illuminate\Support\Facades\DB;
 
 final class DatabaseAuthorizationService implements AuthorizationServiceInterface
 {
+    public const CACHE_PREFIX = 'security.permissions.user.';
+
+    /**
+     * Performance (2026-12-17): the user's permission codes held for the request. Every `can()` used to read the cache
+     * store again — with the database cache, one query per check (26–35 per page measured). Cleared when the cache key
+     * is written, forgotten or flushed (SecurityServiceProvider listens) and before every queued job.
+     *
+     * @var array<int, list<string>>
+     */
+    private array $memo = [];
+
     public function userHasPermission(User $user, string $permissionCode): bool
     {
         return in_array($permissionCode, $this->permissionsFor($user), true);
@@ -20,11 +31,27 @@ final class DatabaseAuthorizationService implements AuthorizationServiceInterfac
      */
     public function permissionsFor(User $user): array
     {
-        return Cache::remember(
-            "security.permissions.user.{$user->id}",
+        if (isset($this->memo[$user->id])) {
+            return $this->memo[$user->id];
+        }
+        $codes = Cache::remember(
+            self::CACHE_PREFIX.$user->id,
             now()->addMinutes(5),
             fn (): array => $this->loadPermissions($user),
         );
+
+        return $this->memo[$user->id] = $codes;
+    }
+
+    /** Drops the request memo: of one user, or of everyone (null). */
+    public function forgetMemo(?int $userId = null): void
+    {
+        if ($userId === null) {
+            $this->memo = [];
+
+            return;
+        }
+        unset($this->memo[$userId]);
     }
 
     /**

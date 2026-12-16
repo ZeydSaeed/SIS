@@ -23,6 +23,10 @@
         </testsuite>
     </testsuites>
     <php>
+        <!-- Never the live server's config/route/event caches (18-page-speed.mdc, PP-011): tests always load the phpunit values. -->
+        <env name="APP_CONFIG_CACHE" value="bootstrap/cache/phpunit-config.php" force="true"/>
+        <env name="APP_ROUTES_CACHE" value="bootstrap/cache/phpunit-routes.php" force="true"/>
+        <env name="APP_EVENTS_CACHE" value="bootstrap/cache/phpunit-events.php" force="true"/>
         <env name="APP_ENV" value="testing"/>
         <env name="SIS_ENV_PROFILE" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
