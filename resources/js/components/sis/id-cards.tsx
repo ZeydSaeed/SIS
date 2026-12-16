@@ -276,6 +276,10 @@ export function IdCardsPage({
     const listRef = useRef<HTMLUListElement | null>(null);
     const pagerRef = useRef<HTMLElement | null>(null);
     useFitCards(listRef, pagerRef, `${cards.map((x) => x.id).join(',')}|${perPage}|${[...'header logo school pageTitle count cardHeader cardLogo cardYear cardTitle link code'.split(' ')].map((f) => (show(f) ? 1 : 0)).join('')}`, onFit);
+    // Only the cards column scrolls (app.css): a new page of cards starts at its top.
+    useEffect(() => {
+        pagerRef.current?.closest('.sis-att-shell__main')?.scrollTo({ top: 0 });
+    }, [page]);
     const showLink = show('link');
     const hideCode = !show('code');
     const cardHeader = show('cardHeader') && (show('cardLogo') || show('school') || show('cardYear'));

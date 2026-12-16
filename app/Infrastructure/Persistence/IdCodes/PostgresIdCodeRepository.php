@@ -22,13 +22,14 @@ final class PostgresIdCodeRepository implements IdCodeRepositoryInterface
 
     /*
      * The holders a run covers. Constant SQL; the run's choices are parameters: `any` (a picked holder — any status;
-     * otherwise students not graduated / withdrawn, active teachers), `selected` + `ids`, `missing` (no active code),
-     * `expired` (an active code past its date, or none left after an earlier one). Duties: open ones only.
+     * otherwise students not graduated / withdrawn, active teachers), `selected` + `ids`, `missing` (no code at all:
+     * none ever issued here and no older code on the record — older codes stay as they are, PD-028), `expired` (an
+     * active code past its date, or none left after an earlier one). Duties: open ones only.
      */
     private const TARGET_FILTER = '
         AND (NOT CAST(:selected AS boolean) OR h.id = ANY(CAST(:ids AS bigint[])))
         AND (NOT CAST(:missing AS boolean) OR NOT EXISTS (
-            SELECT 1 FROM security.id_codes c WHERE c.holder_type = :kind AND c.holder_id = h.id AND c.status = 1))
+            SELECT 1 FROM security.id_codes c WHERE c.holder_type = :kind AND c.holder_id = h.id))
         AND (NOT CAST(:expired AS boolean)
             OR EXISTS (SELECT 1 FROM security.id_codes c WHERE c.holder_type = :kind2 AND c.holder_id = h.id AND c.status = 1 AND c.valid_until < CAST(:today AS date))
             OR (NOT EXISTS (SELECT 1 FROM security.id_codes c WHERE c.holder_type = :kind3 AND c.holder_id = h.id AND c.status = 1)
@@ -37,12 +38,14 @@ final class PostgresIdCodeRepository implements IdCodeRepositoryInterface
 
     private const STUDENT_IDS = '
         SELECT h.id FROM students.students h
-        WHERE h.school_id = :school AND (CAST(:any AS boolean) OR h.status NOT IN (:graduated, :withdrawn))'.self::TARGET_FILTER;
+        WHERE h.school_id = :school AND (CAST(:any AS boolean) OR h.status NOT IN (:graduated, :withdrawn))
+          AND (NOT CAST(:missing_record AS boolean) OR NULLIF(btrim(h.student_code), \'\') IS NULL)'.self::TARGET_FILTER;
 
     private const TEACHER_IDS = '
         SELECT h.id FROM teachers.teachers h
         WHERE EXISTS (SELECT 1 FROM teachers.teacher_schools ts WHERE ts.teacher_id = h.id AND ts.school_id = :school AND ts.left_at IS NULL)
-          AND (CAST(:any AS boolean) OR h.status = :teacher_active)'.self::TARGET_FILTER;
+          AND (CAST(:any AS boolean) OR h.status = :teacher_active)
+          AND (NOT CAST(:missing_record AS boolean) OR NULLIF(btrim(h.employee_code), \'\') IS NULL)'.self::TARGET_FILTER;
 
     private const DUTY_IDS = '
         SELECT h.id FROM security.staff_duties h
@@ -130,13 +133,14 @@ final class PostgresIdCodeRepository implements IdCodeRepositoryInterface
             return [];
         }
         $any = $selected ? 'true' : 'false';
+        $missing = $target === 'missing' ? 'true' : 'false';
         $rows = DB::select(match ($kind) {
             IdCodeKind::Student => self::STUDENT_IDS,
             IdCodeKind::Teacher => self::TEACHER_IDS,
             IdCodeKind::Duty => self::DUTY_IDS,
         }, match ($kind) {
-            IdCodeKind::Student => ['any' => $any, 'graduated' => StudentStatus::Graduated->value, 'withdrawn' => StudentStatus::Withdrawn->value],
-            IdCodeKind::Teacher => ['any' => $any, 'teacher_active' => TeacherStatus::Active],
+            IdCodeKind::Student => ['any' => $any, 'missing_record' => $missing, 'graduated' => StudentStatus::Graduated->value, 'withdrawn' => StudentStatus::Withdrawn->value],
+            IdCodeKind::Teacher => ['any' => $any, 'missing_record' => $missing, 'teacher_active' => TeacherStatus::Active],
             IdCodeKind::Duty => [],
         } + [
             'school' => $schoolId,
@@ -146,7 +150,7 @@ final class PostgresIdCodeRepository implements IdCodeRepositoryInterface
             'kind2' => $kind->value,
             'kind3' => $kind->value,
             'kind4' => $kind->value,
-            'missing' => $target === 'missing' ? 'true' : 'false',
+            'missing' => $missing,
             'expired' => $target === 'expired' ? 'true' : 'false',
             'today' => $today,
         ]);

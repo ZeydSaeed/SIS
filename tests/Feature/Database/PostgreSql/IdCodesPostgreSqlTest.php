@@ -162,16 +162,14 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $this->assertSame('OLD-B', DB::table('students.students')->where('id', $b)->value('student_code'));
         $this->assertSame('OLD-A', $this->codesOf(1, $a)[0]->previous_code);
 
-        // «لمن لا يملك رقماً»: B gets one; A keeps its code; the graduated student is left out.
+        // «لمن لا يملك رقماً»: only those with no code at all — B keeps its older code (PD-028), A keeps its new one,
+        // the graduated student is left out.
         $this->write('post', '/id-codes/issue', ['kind' => 'students', 'target' => 'missing'], 'missing-1')->assertSessionHasNoErrors();
         $this->assertSame($codeA, DB::table('students.students')->where('id', $a)->value('student_code'));
-        $this->assertTrue(IdCodeGenerator::follows((string) DB::table('students.students')->where('id', $b)->value('student_code'), 'S'));
+        $this->assertSame('OLD-B', DB::table('students.students')->where('id', $b)->value('student_code'));
         $this->assertSame('OLD-G', DB::table('students.students')->where('id', $graduated)->value('student_code'));
-        $this->assertCount(1, $this->codesOf(1, $b));
-
-        // The same request again (retry) issues nothing new.
-        $this->write('post', '/id-codes/issue', ['kind' => 'students', 'target' => 'missing'], 'missing-1')->assertSessionHasNoErrors();
-        $this->assertCount(1, $this->codesOf(1, $b));
+        $this->assertCount(0, $this->codesOf(1, $b));
+        $this->assertCount(1, $this->codesOf(1, $a));
 
         // «إعادة تعيين» for A: the old code is replaced, kept in the history, and never given again.
         $this->write('post', '/id-codes/issue', ['kind' => 'students', 'target' => 'selected', 'ids' => [$a]])->assertSessionHasNoErrors();
@@ -185,6 +183,28 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         // History is never deleted nor rewritten.
         $this->expectException(QueryException::class);
         DB::table('security.id_codes')->where('id', $history[0]->id)->delete();
+    }
+
+    #[Test]
+    public function issuing_for_those_without_a_code_skips_teachers_holding_an_older_code(): void
+    {
+        $this->manager();
+        $this->category(2, 'المدرسون', 'T');
+        $legacy = $this->teacher('LEGACY-T');
+        $none = $this->teacher('NONE-T');
+        DB::table('teachers.teachers')->where('id', $none)->update(['employee_code' => null]);
+
+        $this->write('post', '/id-codes/issue', ['kind' => 'teachers', 'target' => 'missing'], 'missing-t')->assertSessionHasNoErrors();
+        $this->assertSame('LEGACY-T', DB::table('teachers.teachers')->where('id', $legacy)->value('employee_code'));
+        $this->assertCount(0, $this->codesOf(2, $legacy));
+        $this->assertTrue(IdCodeGenerator::follows((string) DB::table('teachers.teachers')->where('id', $none)->value('employee_code'), 'T'));
+        $this->assertCount(1, $this->codesOf(2, $none));
+
+        // The same request again (retry), or a fresh one, issues nothing new: the teacher now holds a code.
+        $this->write('post', '/id-codes/issue', ['kind' => 'teachers', 'target' => 'missing'], 'missing-t')->assertSessionHasNoErrors();
+        $this->write('post', '/id-codes/issue', ['kind' => 'teachers', 'target' => 'missing'], 'missing-t2')->assertSessionHasNoErrors();
+        $this->assertCount(1, $this->codesOf(2, $none));
+        $this->assertCount(0, $this->codesOf(2, $legacy));
     }
 
     #[Test]
@@ -275,7 +295,7 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
             $this->student('BULK-'.$i);
         }
 
-        $this->write('post', '/id-codes/issue', ['kind' => 'students', 'target' => 'missing'], 'bulk-1')
+        $this->write('post', '/id-codes/issue', ['kind' => 'students', 'target' => 'all'], 'bulk-1')
             ->assertSessionHasNoErrors()
             ->assertSessionHas('success', 'flash.idCodes.queued');
         $this->assertSame(0, DB::table('security.id_codes')->where('school_id', $this->schoolId)->count());

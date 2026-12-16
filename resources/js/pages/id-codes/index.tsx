@@ -430,7 +430,7 @@ function IdCodesPage(props: Props) {
     const detailLabel = kind === 1 ? c.columns.studentDetail : kind === 2 ? c.columns.teacherDetail : c.columns.dutyDetail;
     const lastPage = fitAwareLastPage(total, fitPageSize, Math.max(1, Math.ceil(total / perPage)));
     const issueCount = confirmIssue === 'selected' ? targets.length : null;
-    const colCount = (isSettings ? 7 : kind === 3 ? 9 : 7) + (canManage ? 2 : 1);
+    const colCount = (isSettings ? 7 : kind === 3 ? 8 : 6) + (canManage ? 2 : 1);
 
     return (
         <>
@@ -467,7 +467,6 @@ function IdCodesPage(props: Props) {
                                                         <th>{c.columns.name}</th>
                                                         <th>{detailLabel}</th>
                                                         <th>{c.columns.code}</th>
-                                                        <th>{c.columns.rule}</th>
                                                         <th>{c.columns.state}</th>
                                                         <th>{c.columns.validUntil}</th>
                                                         <th>{c.columns.issuedAt}</th>
@@ -571,9 +570,6 @@ function IdCodesPage(props: Props) {
                                                               </td>
                                                               <td className="sis-admission-drafts-table__text sis-students-table__nowrap">
                                                                   <bdi dir="ltr">{holder.code ?? '—'}</bdi>
-                                                              </td>
-                                                              <td className="sis-admission-drafts-table__text">
-                                                                  {holder.code === null ? '—' : holder.follows_rule ? c.rule.follows : c.rule.legacy}
                                                               </td>
                                                               <td className={tableStatusCellClass(look.tone)}>
                                                                   <div className="sis-students-table__cell-scroll">

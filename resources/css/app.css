@@ -24198,6 +24198,39 @@ body.sis-id-cards-print .sis-id-cards__page {
     margin: 0;
 }
 
+/* «البطاقات التعريفية» (owner's request, 2026-12-17): only the cards move. The shell keeps the screen's height, the
+   side column and the rail stay in place, and the middle column scrolls by itself — with the «نظام الدرجات» glide
+   (useSmoothWindowScroll finds this box). The pages bar stays at the column's foot while the cards pass under it. */
+.sis-att-shell:has(> .sis-att-shell__main > .sis-id-cards) {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+@media (min-width: 901px) {
+    .sis-att-shell__main:has(> .sis-id-cards) {
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+    }
+
+    .sis-att-shell__main:has(> .sis-id-cards)::-webkit-scrollbar {
+        width: 0;
+        height: 0;
+    }
+
+    .sis-att-shell__main > .sis-id-cards {
+        flex: 0 0 auto;
+    }
+
+    .sis-att-shell__main > .sis-id-cards > .sis-id-cards__pager {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        padding-bottom: 0.5rem;
+        background: #ffffff;
+    }
+}
+
 .sis-id-card__head {
     display: flex;
     align-items: center;
@@ -24269,4 +24302,21 @@ body.sis-id-cards-print .sis-id-cards__logo {
 body.sis-id-cards-print .sis-id-card__logo {
     width: 7mm;
     height: 7mm;
+}
+
+/* «سجل الأرقام التعريفية»: a smaller window that stays whole in the middle of the page — its own width and height
+   (the table no longer widens it); the table scrolls inside it both ways, with a visible thin scrollbar. */
+.sis-admission-sheet-dialog.sis-branches-sheet.sis-idcode-history-sheet.sis-idcode-history-sheet {
+    --sis-sheet-w: min(92vw, 44rem);
+}
+
+.sis-admission-sheet-dialog.sis-idcode-history-sheet.sis-idcode-history-sheet:not(.sis-admission-sheet-dialog--maximized) {
+    height: var(--sis-sheet-h, fit-content) !important;
+    max-height: var(--sis-sheet-h, min(75vh, 100%)) !important;
+}
+
+.sis-idcode-history-sheet .sis-admission-drafts-table > .sis-admission-drafts-table__scroller {
+    max-height: min(50vh, 22rem) !important;
+    overflow: auto !important;
+    scrollbar-width: thin;
 }

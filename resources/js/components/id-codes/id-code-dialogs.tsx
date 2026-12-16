@@ -382,9 +382,14 @@ export function HistoryDialog({ name, rows, onClose }: { name: string; rows: IdC
     const h = t().idCodes.history;
 
     return (
-        <RegistrySheetDialog title={`${h.title} — ${name}`} className="sis-branches-sheet sis-timetable-sheet sis-rooms-form sis-rooms-sheet sis-leave-window" onClose={onClose}>
+        <RegistrySheetDialog
+            title={`${h.title} — ${name}`}
+            className="sis-branches-sheet sis-timetable-sheet sis-rooms-form sis-rooms-sheet sis-leave-window sis-idcode-history-sheet"
+            onClose={onClose}
+        >
             <div className="sis-admission-periods-table sis-admission-drafts-table">
-                <div className="sis-admission-drafts-table__scroller">
+                {/* The table scrolls inside the window (both ways) — the window keeps its smaller, centred size. */}
+                <div className="sis-admission-drafts-table__scroller" data-allow-x-scroll>
                     <table>
                         <caption className="sr-only">{h.title}</caption>
                         <thead>
