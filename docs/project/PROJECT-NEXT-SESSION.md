@@ -2,7 +2,7 @@
 
 ## ▶ أحدث نقطة توقف — 2026-12-17 (جلسة `7dcd85cf`): سرعة الصفحات — PP-009..PP-013 مقبولة ومنفّذة
 
-- **الفرع:** `V2`. commit محلي لعمل السرعة (غير مرفوع — المالك لم يطلب الرفع). خارجه ما ليس لهذه الجلسة: `page-error-context.tsx`، `.cursor/image.png`، `docs/feasibility/`، ملف xlsx.
+- **الفرع:** `V2`. commit `270fdeea` لعمل السرعة، مرفوع إلى `origin/V2` بطلب المالك. خارجه ما ليس لهذه الجلسة: `page-error-context.tsx`، `.cursor/image.png`، `docs/feasibility/`، ملف xlsx.
 - **منفّذ ومختبر:** ذاكرة الصلاحيات لكل طلب؛ السنة الدراسية مرة لكل طلب؛ الإجازات قراءة واحدة للأيام القادمة؛ التحميل المسبق للشريط الأيسر (الدرجات/الإجازات/الحضور) والتدقيق يَسِم `prefetch: true`؛ حماية الاختبارات من كاش الإعدادات الحي في `phpunit*.xml`؛ القاعدة `18-page-speed.mdc` + `scripts/perf-probe.php`. المجموعة الكاملة مرتين: 864/922 وال58 نفسها سابقة (مطابقة لـ HEAD)؛ `AttendanceAuthorizationTest` على PostgreSQL 7/7؛ build PASS.
 - **ينتظر المالك (PP-010/011):** تعديل ثلاثة أسطر في `.env` بنفسه (`CACHE_STORE=file`، `SESSION_DRIVER=file`، `APP_DEBUG=false`) — ممنوع على Claude — ثم يُشغَّل `php artisan optimize`. بعدها: تحقّق أن `php artisan about` يُظهر Config/Routes/Events CACHED وأن اختبار PostgreSQL صغير ما زال على قاعدته المعزولة (حماية `APP_CONFIG_CACHE`)، ثم أعد القياس. تسجيل الخروج مرة واحدة لكل المستخدمين متوقع (الجلسات القديمة في قاعدة البيانات).
 - **التالي (PP-013 بقيته، كلٌّ بقياس):** الطلب المكرر 5× في `/leave` (~7 ms لكل منها)، `users` 3×، `set_config` 25× في الجدول المدرسي، تقسيم الترجمة (438 KB)، تنحيف `app.css`، deferred props.
