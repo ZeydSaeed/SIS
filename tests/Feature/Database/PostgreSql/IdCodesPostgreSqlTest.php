@@ -254,6 +254,46 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function the_teachers_page_code_buttons_go_through_the_registry(): void
+    {
+        $this->manager();
+        (new SecurityPermissionSeeder)->grantTeachersManager($this->user, $this->schoolId);
+        $this->category(2, 'المدرسون', 'T');
+        $teacher = $this->teacher('OLD-T');
+        $this->write('post', '/id-codes/issue', ['kind' => 'teachers', 'target' => 'selected', 'ids' => [$teacher]])->assertSessionHasNoErrors();
+        $issued = (string) DB::table('teachers.teachers')->where('id', $teacher)->value('employee_code');
+
+        // «تعيين رقم جديد» on the teachers page: a registry code with the category's letter; the issued one is replaced.
+        $this->from('/teachers')->write('post', '/teachers/'.$teacher.'/new-code')->assertSessionHas('success');
+        $drawn = (string) DB::table('teachers.teachers')->where('id', $teacher)->value('employee_code');
+        $this->assertTrue(IdCodeGenerator::follows($drawn, 'T'));
+        $history = $this->codesOf(2, $teacher);
+        $this->assertCount(2, $history);
+        $this->assertSame([2, 1], array_map(fn ($row): int => (int) $row->status, $history));
+        $this->assertSame($issued, $history[1]->previous_code);
+        $this->assertSame($drawn, $history[1]->code);
+
+        // «تغيير الرقم» (typed): recorded too, so «الأرقام التعريفية» shows the same code as the teachers page.
+        $this->withHeader('X-School-Id', (string) $this->schoolId)
+            ->postJson('/api/v1/teachers/'.$teacher.'/change-employee-code', ['employee_code' => 'tman-0001'], ['X-Idempotency-Key' => 'typed-1'])
+            ->assertOk();
+        $this->assertSame('TMAN-0001', DB::table('teachers.teachers')->where('id', $teacher)->value('employee_code'));
+        $history = $this->codesOf(2, $teacher);
+        $this->assertCount(3, $history);
+        $this->assertSame('TMAN-0001', $history[2]->code);
+        $this->assertSame(1, (int) $history[2]->status);
+        $this->assertSame(1, DB::table('security.id_codes')->where('holder_type', 2)->where('holder_id', $teacher)->where('status', 1)->count());
+        $this->get('/id-codes?tab=teachers')->assertInertia(fn ($page) => $page
+            ->where('holders', fn ($rows): bool => collect($rows)->contains(fn ($row): bool => $row['id'] === $teacher && $row['code'] === 'TMAN-0001' && $row['state'] === 'current')));
+
+        // A code once given is never given again — not even by typing it.
+        $this->withHeader('X-School-Id', (string) $this->schoolId)
+            ->postJson('/api/v1/teachers/'.$teacher.'/change-employee-code', ['employee_code' => $issued], ['X-Idempotency-Key' => 'typed-2'])
+            ->assertStatus(422)
+            ->assertJsonPath('error_code', 'teachers.employee_code_taken');
+    }
+
+    #[Test]
     public function issuing_for_those_without_a_code_skips_teachers_holding_an_older_code(): void
     {
         $this->manager();
@@ -323,6 +363,16 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
         $codes = $this->codesOf(3, $duty);
         $this->assertCount(1, $codes);
         $this->assertStringStartsWith('H', $codes[0]->code);
+
+        // «البطاقات التعريفية للمناصب والواجبات» (2026-12-18): the same read as the tab, with the posts to filter by.
+        $this->get('/id-codes/duties/cards')->assertOk()->assertInertia(fn ($page) => $page
+            ->component('id-codes/duty-cards')
+            ->has('cards', 1)
+            ->where('cards.0.id', $duty)
+            ->where('cards.0.code', $codes[0]->code)
+            ->where('cards.0.state', 'current')
+            ->where('cards.0.detail', 'رئيس قسم الحاسوب')
+            ->where('categories', fn ($list): bool => collect($list)->pluck('id')->all() === [$head]));
         // The teacher keeps their own teacher's code: one person, two codes for two roles.
         $this->assertSame('TQ2Z-K7M3', DB::table('teachers.teachers')->where('id', $teacher)->value('employee_code'));
 

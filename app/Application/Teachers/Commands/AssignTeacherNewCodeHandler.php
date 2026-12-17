@@ -4,7 +4,9 @@ namespace App\Application\Teachers\Commands;
 
 use App\Application\Contracts\Command;
 use App\Application\Contracts\CommandHandler;
+use App\Application\IdCodes\Support\IdCodeIssuer;
 use App\Application\Teachers\Results\AssignTeacherNewCodeResult;
+use App\Domain\IdCodes\ValueObjects\IdCodeKind;
 use App\Domain\Teachers\Repositories\TeacherRepositoryInterface;
 use App\Domain\Teachers\Services\TeacherCodeGenerator;
 use App\Domain\Teachers\Support\TeacherIdempotencyGuard;
@@ -22,6 +24,7 @@ final class AssignTeacherNewCodeHandler implements CommandHandler
         private readonly TeacherRepositoryInterface $teachers,
         private readonly TeacherCodeGenerator $codes,
         private readonly ChangeTeacherEmployeeCodeHandler $change,
+        private readonly IdCodeIssuer $idCodes,
     ) {}
 
     public function handle(Command $command): AssignTeacherNewCodeResult
@@ -33,14 +36,19 @@ final class AssignTeacherNewCodeHandler implements CommandHandler
             return AssignTeacherNewCodeResult::failure(['teachers.not_found']);
         }
 
+        // One source with «الأرقام التعريفية» (2026-12-18): with an active teachers category the code is drawn there
+        // (its letter and shape); without one, the old generator as before.
+        $category = $this->idCodes->activeCategory($command->schoolId, IdCodeKind::Teacher);
         for ($draw = 0; $draw < self::MAX_DRAWS; $draw++) {
-            $code = $this->codes->generate();
-            if (! $this->teachers->employeeCodeExists($code)) {
+            $code = $category !== null ? $this->idCodes->draw($category['prefix']) : $this->codes->generate();
+            if (! $this->teachers->employeeCodeExists($code) && ! $this->idCodes->codeTaken($code)) {
                 return AssignTeacherNewCodeResult::fromChange($this->change->handle(new ChangeTeacherEmployeeCodeCommand(
                     schoolId: $command->schoolId,
                     teacherId: $command->teacherId,
                     employeeCode: $code,
                     idempotencyKey: $key,
+                    actorId: $command->actorId,
+                    academicYearId: $command->academicYearId,
                 )));
             }
         }

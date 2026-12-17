@@ -467,6 +467,8 @@ final class TeacherPageController extends Controller
             schoolId: $this->schoolContext->requireId(),
             teacherId: $teacher,
             idempotencyKey: $request->header('X-Idempotency-Key'),
+            actorId: $request->user()?->id,
+            academicYearId: $this->academicYears->resolve(null),
         ));
 
         return $this->respond($request, $result, 'teachers.web.new_code', 'updated', 'teacher:'.$teacher, 'flash.teachers.newCodeAssigned');

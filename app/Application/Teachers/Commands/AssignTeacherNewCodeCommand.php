@@ -11,5 +11,7 @@ final readonly class AssignTeacherNewCodeCommand implements Command
         public int $schoolId,
         public int $teacherId,
         public ?string $idempotencyKey,
+        public ?int $actorId = null,
+        public ?int $academicYearId = null,
     ) {}
 }

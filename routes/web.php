@@ -270,6 +270,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // «الأرقام التعريفية» (2026-12-13): codes for students, teachers and staff duties; per category the first letter and validity.
     Route::prefix('id-codes')->name('id-codes.')->middleware('require.school.context')->group(function (): void {
         Route::get('/', [IdCodesPageController::class, 'index'])->name('index');
+        Route::get('/duties/cards', [IdCodesPageController::class, 'dutyCards'])->name('duties.cards');
         Route::post('/issue', [IdCodesPageController::class, 'issue'])->name('issue');
         Route::post('/revoke', [IdCodesPageController::class, 'revoke'])->name('revoke');
         Route::post('/categories', [IdCodesPageController::class, 'storeCategory'])->name('categories.store');

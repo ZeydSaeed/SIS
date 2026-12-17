@@ -45,6 +45,9 @@ final class IdCodesPageController extends Controller
 
     private const TABS = ['students', 'teachers', 'duties', 'settings'];
 
+    /** The duties' cards page sends every duty at once (a school has few). */
+    private const DUTY_CARDS_MAX = 1000;
+
     public function __construct(
         private readonly SchoolContext $school,
         private readonly AcademicYearContextResolver $academicYears,
@@ -118,6 +121,25 @@ final class IdCodesPageController extends Controller
             'authorization' => [
                 'can_manage' => $user->can('manageIdCodes'),
             ],
+        ]);
+    }
+
+    /**
+     * «البطاقات التعريفية للمناصب والواجبات» (owner's request, 2026-12-18): the duties' cards, on the same cards page as
+     * the teachers' and the students'. The same read as the duties tab (one source); duties are few, so all of them
+     * (bounded) are sent and filtered on the page, as the teachers' cards.
+     */
+    public function dutyCards(Request $request, GetIdCodesWorkspaceHandler $workspace): Response
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && $user->can('viewIdCodes'), 403);
+        $schoolId = $this->school->requireId();
+        $data = $workspace->handle(new GetIdCodesWorkspaceQuery($schoolId, IdCodeKind::Duty->value, 'all', '', 1, self::DUTY_CARDS_MAX, now()->format('Y-m-d')));
+
+        return Inertia::render('id-codes/duty-cards', [
+            'cards' => $data['holders']['rows'],
+            'categories' => array_values(array_filter($data['categories'], static fn (array $c): bool => $c['kind'] === IdCodeKind::Duty->value)),
+            'link' => route('login'),
         ]);
     }
 

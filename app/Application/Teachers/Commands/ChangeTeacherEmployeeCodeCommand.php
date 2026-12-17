@@ -11,5 +11,7 @@ final readonly class ChangeTeacherEmployeeCodeCommand implements Command
         public int $teacherId,
         public string $employeeCode,
         public ?string $idempotencyKey,
+        public ?int $actorId = null,
+        public ?int $academicYearId = null,
     ) {}
 }

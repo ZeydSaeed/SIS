@@ -55,9 +55,10 @@ export default function StudentCards({ cards, total, counts, options, link, filt
     const c = t().idCards;
     const s = c.students;
     const from = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('from') : null;
-    const listHref = from === 'enrollments' ? '/enrollments' : '/students';
+    // Opened from «الطلاب», «التسجيل» or «الأرقام التعريفية» (2026-12-18): the way back follows.
+    const listHref = from === 'enrollments' ? '/enrollments' : from === 'id-codes' ? '/id-codes?tab=students' : '/students';
     const breadcrumbs: BreadcrumbItem[] = [
-        { title: from === 'enrollments' ? s.enrollmentsList : s.list, href: listHref },
+        { title: from === 'enrollments' ? s.enrollmentsList : from === 'id-codes' ? t().idCodes.title : s.list, href: listHref },
         { title: s.title, href: '/students/cards' },
     ];
     const years = (usePage().props as { academicYears?: Option[] }).academicYears ?? [];

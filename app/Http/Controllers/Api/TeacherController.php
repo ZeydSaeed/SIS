@@ -51,6 +51,7 @@ use App\Application\Teachers\Queries\ListTeacherQualificationsQuery;
 use App\Application\Teachers\Queries\ListTeachersHandler;
 use App\Application\Teachers\Queries\ListTeachersQuery;
 use App\Http\Controllers\Controller;
+use App\Http\Support\AcademicYearContextResolver;
 use App\Http\Requests\Teachers\AddTeacherQualificationRequest;
 use App\Http\Requests\Teachers\AssignTeacherSchoolRequest;
 use App\Http\Requests\Teachers\AssignTeacherSubjectRequest;
@@ -937,6 +938,7 @@ class TeacherController extends Controller
         int $teacher,
         ChangeTeacherEmployeeCodeRequest $request,
         ChangeTeacherEmployeeCodeHandler $handler,
+        AcademicYearContextResolver $academicYears,
     ): JsonResponse {
         $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new ChangeTeacherEmployeeCodeCommand(
@@ -944,6 +946,8 @@ class TeacherController extends Controller
             teacherId: $teacher,
             employeeCode: (string) $request->validated('employee_code'),
             idempotencyKey: $request->header('X-Idempotency-Key'),
+            actorId: $request->user()?->id,
+            academicYearId: $academicYears->resolve(null, $request),
         ));
 
         if ($result->failed()) {

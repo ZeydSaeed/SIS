@@ -7,7 +7,9 @@ use App\Application\Contracts\CommandHandler;
 use App\Application\Contracts\IdempotencyStore;
 use App\Application\Contracts\OutboxRepository;
 use App\Application\Contracts\UnitOfWork;
+use App\Application\IdCodes\Support\IdCodeIssuer;
 use App\Application\Teachers\Results\ChangeTeacherEmployeeCodeResult;
+use App\Domain\IdCodes\ValueObjects\IdCodeKind;
 use App\Domain\Teachers\Events\TeacherEmployeeCodeChanged;
 use App\Domain\Teachers\Repositories\TeacherRepositoryInterface;
 use App\Domain\Teachers\Services\ChangeTeacherEmployeeCodeGuard;
@@ -23,6 +25,7 @@ final class ChangeTeacherEmployeeCodeHandler implements CommandHandler
         private readonly ChangeTeacherEmployeeCodeGuard $guard,
         private readonly OutboxRepository $outbox,
         private readonly IdempotencyStore $idempotency,
+        private readonly IdCodeIssuer $idCodes,
     ) {}
 
     public function handle(Command $command): ChangeTeacherEmployeeCodeResult
@@ -43,9 +46,20 @@ final class ChangeTeacherEmployeeCodeHandler implements CommandHandler
             return ChangeTeacherEmployeeCodeResult::failure([$error]);
         }
 
-        $at = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
-        $this->unitOfWork->transaction(function () use ($command, $key, $code, $at): void {
-            $this->teachers->changeEmployeeCode($command->schoolId, $command->teacherId, $code, $at);
+        $current = $this->teachers->findInSchool($command->teacherId, $command->schoolId)?->employeeCode ?? '';
+        $changed = strcasecmp($current, $code) !== 0;
+        // A code is never given twice (PD-028): one that was ever issued, or sits on a student, is refused.
+        if ($changed && $this->idCodes->codeTaken($code)) {
+            return ChangeTeacherEmployeeCodeResult::failure(['teachers.employee_code_taken']);
+        }
+
+        $now = new \DateTimeImmutable;
+        $this->unitOfWork->transaction(function () use ($command, $key, $code, $changed, $now): void {
+            // One source with «الأرقام التعريفية» (2026-12-18): the old code ends as «replaced» there, the new one is
+            // recorded with its history, and the teacher's record and account take it.
+            if ($changed) {
+                $this->idCodes->assignGiven($command->schoolId, IdCodeKind::Teacher, $command->teacherId, $code, $command->academicYearId, $command->actorId, $now);
+            }
             $this->outbox->stage(new TeacherEmployeeCodeChanged(
                 $command->teacherId,
                 $command->schoolId,

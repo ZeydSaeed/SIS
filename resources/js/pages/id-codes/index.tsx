@@ -33,6 +33,7 @@ import {
 } from '@/components/id-codes/id-code-dialogs';
 import { useRegistryRequest } from '@/components/organization/registry-sheet';
 import { ConfirmDialog } from '@/components/sis/confirm-dialog';
+import { useIdCardsFileRibbon } from '@/components/sis/id-cards';
 import { PageSystemShell } from '@/components/sis/page-system-shell';
 import { sisListPageClass } from '@/components/sis/page-theme';
 import {
@@ -502,6 +503,28 @@ function IdCodesPage(props: Props) {
         [i18n, filterSpecs],
     );
     useRegisterPageRibbon('home', homeRibbon);
+
+    // «ملف» › «طباعة البيانات» + the tab's ID cards (owner's request, 2026-12-18): the very cards pages of «المعلمون»
+    // and «الطلاب» (one source), opened with this page's branch / department / class / section; the duties have theirs.
+    const cardsHref = useMemo(() => {
+        if (isSettings) {
+            return null;
+        }
+        if (kind === 3) {
+            return '/id-codes/duties/cards';
+        }
+        const query = new URLSearchParams({ from: 'id-codes' });
+        (['branch_id', 'department_id', 'class_id', 'section_id'] as const).forEach((key) => {
+            const ids = encodeIds(placement[key]);
+            if (ids !== undefined) {
+                query.set(key, ids);
+            }
+        });
+
+        return `${kind === 2 ? '/teachers/cards' : '/students/cards'}?${query.toString()}`;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isSettings, kind, filters]);
+    useIdCardsFileRibbon('id-codes', kind === 2 ? 'teachers' : kind === 3 ? 'duties' : 'students', cardsHref);
 
     const titlebarSearch = useMemo(
         () => ({

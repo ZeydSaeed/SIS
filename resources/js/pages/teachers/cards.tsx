@@ -102,14 +102,21 @@ export default function TeacherCards({ cards, link, filters }: Props) {
     const c = t().idCards;
     const k = c.teachers;
     const tc = t().teachers;
-    const listHref = filters.academic_year_id ? `/teachers?academic_year_id=${filters.academic_year_id}` : '/teachers';
+    // Opened from «الأرقام التعريفية» too (2026-12-18): back there, with its branch / department / class / section.
+    const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+    const fromIdCodes = query.get('from') === 'id-codes';
+    const listHref = fromIdCodes ? '/id-codes?tab=teachers' : filters.academic_year_id ? `/teachers?academic_year_id=${filters.academic_year_id}` : '/teachers';
     const breadcrumbs: BreadcrumbItem[] = [
-        { title: tc.title, href: listHref },
+        { title: fromIdCodes ? t().idCodes.title : tc.title, href: listHref },
         { title: k.title, href: '/teachers/cards' },
     ];
     const years = (usePage().props as { academicYears?: { id: number; name: string }[] }).academicYears ?? [];
     const [view, setView] = useState('all');
-    const [chosen, setChosen] = useState<Filters>(EMPTY);
+    const [chosen, setChosen] = useState<Filters>(() => {
+        const ids = (key: string) => (query.get(key) ?? '').split(',').filter((v) => /^\d+$/.test(v));
+
+        return { ...EMPTY, branch: ids('branch_id'), department: ids('department_id'), class: ids('class_id'), section: ids('section_id') };
+    });
     const [page, setPage] = useState(1);
     const [perPageChoice, setPerPage] = useState<CardsPerPage>('auto');
     // «تلقائي»: as many as the window shows (measured by the cards page).

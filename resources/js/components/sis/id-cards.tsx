@@ -32,24 +32,28 @@ const CARDS_PAGE_CSS = '@page { size: A4 portrait; margin: 10mm; } html, body { 
  * The list page's «ملف» tab: «طباعة البيانات» (as on every page) and the cards page. A page that registers its own
  * «ملف» group loses the generic print box (title-bar-ribbon.tsx), so «طباعة البيانات» is repeated here.
  */
-export function useIdCardsFileRibbon(prefix: string, kind: 'teachers' | 'students', href: string): void {
+export type IdCardsKind = 'teachers' | 'students' | 'duties';
+
+/** `href` null: the page has no cards (e.g. a settings view) — «ملف» keeps the generic print box. */
+export function useIdCardsFileRibbon(prefix: string, kind: IdCardsKind, href: string | null): void {
     const c = t().idCards;
     const k = c[kind];
     const latest = useRef(href);
     latest.current = href;
+    const none = href === null;
     const groups = useMemo(
-        (): PageRibbonGroup[] => [
+        (): PageRibbonGroup[] => none ? [] : [
             {
                 id: `${prefix}-file-print`,
                 label: c.print,
                 commands: [
                     { id: `${prefix}-file-print-data`, label: c.printData, icon: Printer, iconTone: 'steel', title: c.printDataHelp, onSelect: () => printPageData() },
-                    { id: `${prefix}-file-id-cards`, label: k.ribbon, icon: IdCard, iconTone: 'education', title: k.ribbonHelp, onSelect: () => router.visit(latest.current) },
+                    { id: `${prefix}-file-id-cards`, label: k.ribbon, icon: IdCard, iconTone: 'education', title: k.ribbonHelp, onSelect: () => latest.current !== null && router.visit(latest.current) },
                 ],
             },
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [prefix, kind],
+        [prefix, kind, none],
     );
     useRegisterPageRibbon('file', groups);
 }
@@ -110,7 +114,7 @@ export const LAYOUT_HIDDEN_BY_DEFAULT = ['cardHeader', 'cardLogo', 'cardYear', '
  * browser per kind. The name is always shown.
  */
 export function useCardFields(
-    kind: 'teachers' | 'students',
+    kind: IdCardsKind,
     own: Array<{ key: string; label: string }>,
 ): { shown: (key: string) => boolean; group: PanelGroup } {
     const fields = [...layoutFields(), ...own];
@@ -241,7 +245,7 @@ export function IdCardsPage({
     onFit,
     clear,
 }: {
-    kind: 'teachers' | 'students';
+    kind: IdCardsKind;
     cards: IdCardItem[];
     link: string;
     rail: SystemRailItem[];

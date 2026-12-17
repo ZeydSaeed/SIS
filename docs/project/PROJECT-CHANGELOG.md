@@ -3,6 +3,18 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-18 (جلسة `850f97b8`) — البطاقات التعريفية من «الأرقام التعريفية» (PD-035، بلا commit)
+
+- **«ملف» في `/id-codes`:** `useIdCardsFileRibbon` (المصدر نفسه لصفحات المعلمين والطلاب والتسجيل) لكل تبويب: «طباعة البيانات» + زر البطاقات؛ الإعدادات بلا زر. الطلاب → `/students/cards?from=id-codes&…`، المعلمون → `/teachers/cards?from=id-codes&…` بفلاتر الصفحة؛ الصفحتان تعرفان `from=id-codes` (مسار الرجوع)، وبطاقات المعلمين تبدأ بفلاتر الفرع/الاختصاص/الصف/الشعبة من العنوان.
+- **بطاقات المناصب والواجبات (جديد):** `GET /id-codes/duties/cards` (`IdCodesPageController::dutyCards`، صلاحية `viewIdCodes`، قراءة تبويب الواجبات نفسها حتى 1000) + `pages/id-codes/duty-cards.tsx` على `IdCardsPage`: الشريط (الكل، المستمرة، المنتهية، لها رقم، بلا رقم)، فلاتر (المنصب، حالة الواجب، الرقم التعريفي) بأعدادها، «حقول البطاقة» (المنصب، المدة، الرابط، الرقم)، عدد البطاقات في الصفحة، «ملف» › «طباعة البطاقات». نوع `IdCardsKind` و`idCards.duties` في `ar-id-cards.ts`.
+- **الاختبارات:** قاعدة معزولة (حُذفت) `IdCodes|TeachersCodeLockDegree|PhaseUiTeachTeachersPage|StudentCards|TeacherCards` 25/25 (فحص صفحة بطاقات الواجبات أُضيف إلى اختبار الواجبات)؛ `types:check` 0؛ Pint نظيف؛ build 01:03 PASS؛ المتصفح NOT RUN.
+
+## 2026-12-18 (جلسة `850f97b8`) — رقم المدرس من مصدر واحد مع «الأرقام التعريفية» (PD-034، بلا commit)
+
+- **السبب:** زرّا صفحة المعلمين كانا يكتبان `employee_code` مباشرة دون السجل، فتعرض «الأرقام التعريفية» الرقم الصادر القديم وصفحة المعلمين الجديد، ولا يتبع حساب المدرس (`staff_code`).
+- **التنفيذ:** `IdCodeIssuer` + `assignGiven()` (رقم معطى: ينهي الفعّال «مستبدَلاً»، يسجّل الجديد بصلاحية الفئة، يكتب الملف والحساب؛ بلا فئة فعّالة: ينهي الفعّال ويكتب الملف)، و`draw()`/`activeCategory()`/`codeTaken()` عامة. `ChangeTeacherEmployeeCodeHandler` يمرّ عليه ويرفض رقماً أُعطي من قبل؛ `AssignTeacherNewCodeHandler` يسحب بحرف الفئة. الأمران يحملان `actorId`/`academicYearId` من المتحكمين.
+- **الاختبارات:** قاعدة معزولة (حُذفت): `IdCodes|Phase84ChangeTeacherEmployeeCode|TeachersCodeLockDegree|PhaseUiTeachTeachersPage|Phase8TeachersHttpApi` 31/31 (منها `the_teachers_page_code_buttons_go_through_the_registry`)؛ `architecture:validate --fitness` PASS عدا SEC-DEP-001 السابق؛ Pint نظيف للملفات الجديدة؛ `sis` قراءة فقط: 22 رقماً فعّالاً للمدرسين، 0 اختلاف.
+
 ## 2026-12-17 (جلسة `850f97b8`) — «الأرقام التعريفية»: فلاتر وأعمدة الفرع والاختصاص والصف والشعبة (بلا commit)
 
 - **طلب المالك:** في `/id-codes` (الطلاب والمدرسون) عمود جانبي أيمن بفلاتر الفرع/الاختصاص/الصف/الشعبة مع إظهار الأعمدة وإخفائها، والحقول نفسها أعمدة في الجدول.
