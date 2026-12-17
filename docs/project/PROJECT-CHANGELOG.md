@@ -3,6 +3,13 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-17 (جلسة `7dcd85cf`) — فحص الصفحات في المتصفح + قياس PP-015
+
+- commit `7c341636` (PP-014/016) مرفوع إلى `origin/V2` بطلب المالك.
+- `.env` (PP-010/011): رُفض التعديل مرتين من نظام الصلاحيات — يجريه المالك.
+- فحص حي: قاعدة مؤقتة `sis_e2e_speed` (migrate + `sis:e2e-seed`) + `php -S 127.0.0.1:8124` (SAPI `cli-server` ⇒ الاتصال الدائم فعّال فعلاً) + Chrome بلا رأس عبر CDP بجلسة مصنوعة: 15 صفحة (`/dashboard`، `/students`، `/teachers`، `/teachers/cards`، `/students/cards`، `/enrollments`، `/id-codes`، `/attendance`، `/leave`، `/exams/gradebook`، `/exams/results`، `/exams/schemes`، `/timetable`، `/curriculum`، `/results`) — كلها حُمّلت، 0 أخطاء JavaScript، بلا تحويل للدخول. لقطتا شاشة رُوجعتا (البطاقات: الأعمدة ثابتة وشريط الصفحات أسفل؛ سجل الدرجات فارغ لأن بيانات الاختبار بلا مخططات). القاعدة حُذفت والخادم أُوقف وملفات الجلسة حُذفت.
+- PP-015: قياس A/B (انظر PROJECT-DECISIONS) — لم يُنفَّذ، التوصية لا.
+
 ## 2026-12-17 (جلسة `7dcd85cf`) — PP-014 اتصالات دائمة، PP-016 ربط المدرسة، قياس PP-015 (بلا commit)
 
 - PP-014: `app/Infrastructure/Database/ResettingPostgresConnector.php` + `config/database.php` (`persistent` = `DB_PERSISTENT`، الافتراضي `web`) + ربط `db.connector.pgsql` في `AppServiceProvider`. القياس (اتصال جديد لكل طلب كما في الخادم): الطلاب 141–460 → 46–49 ms، الدرجات 160–173 → 62–83، الجدول 183–188 → 84.

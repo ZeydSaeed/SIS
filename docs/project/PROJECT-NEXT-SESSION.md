@@ -7,7 +7,8 @@
 - **ينتظر المالك (PP-010/011):** تعديل ثلاثة أسطر في `.env` بنفسه (`CACHE_STORE=file`، `SESSION_DRIVER=file`، `APP_DEBUG=false`) — ممنوع على Claude — ثم يُشغَّل `php artisan optimize`. بعدها: تحقّق أن `php artisan about` يُظهر Config/Routes/Events CACHED وأن اختبار PostgreSQL صغير ما زال على قاعدته المعزولة (حماية `APP_CONFIG_CACHE`)، ثم أعد القياس. تسجيل الخروج مرة واحدة لكل المستخدمين متوقع (الجلسات القديمة في قاعدة البيانات).
 - **بعدها (بلا commit):** بنود بقية PP-013: `/leave` بلا ربطي `users` (~105→60 ms)، المستخدم المسجَّل يُعاد استعماله في الدرجات، ذاكرة السنة لطلبات HTTP فقط؛ الترجمة لم تُقسَّم (مكسب مقيس ≤ 25 ms مرة واحدة)؛ CSS → PP-015. المجموعة الكاملة: لا فشل جديد. ملفات غير محفوظة: `AcademicYearContextResolver.php`، `PermissionCatalogGradingAuthority.php`، `EloquentLeaveReadRepository.php` + ملفات الحالة.
 - **بعدها (بلا commit):** PP-014 و PP-016 منفّذان ومختبران (930 اختباراً: لا فشل جديد). ملفات غير محفوظة إضافية: `app/Infrastructure/Database/*.php`، `AppServiceProvider.php`، `config/database.php`، `.cursor/rules/18-page-speed.mdc`، اختباران جديدان.
-- **ينتظر المالك:** `.env` (PP-010/011) ثم `php artisan optimize`؛ قرار commit/رفع؛ PP-015 وحدة مستقلة (متصفح مسجَّل + نسخة قاعدة للمقارنة البصرية).
+- **بعدها:** commit `7c341636` مرفوع؛ 15 صفحة فُحصت في Chrome على قاعدة مؤقتة (0 أخطاء)؛ PP-015 قيس ولم يُنفَّذ (مكسب ≤ 20% من إدراج نافذة، ~11–25 ms).
+- **ينتظر المالك:** `.env` (PP-010/011: `CACHE_STORE=file`، `SESSION_DRIVER=file`، `APP_DEBUG=false`) ثم `php artisan optimize` — ممنوع على Claude.
 - **لا تفعل:** لا تحذف أسطر `APP_*_CACHE` من `phpunit*.xml`؛ لا تتخطَّ تسجيل التدقيق للتحميل المسبق.
 
 ## ▶ أحدث نقطة توقف — 2026-12-17 ~00:20، جلسة `7dcd85cf` («الأرقام التعريفية» + تمرير البطاقات)
