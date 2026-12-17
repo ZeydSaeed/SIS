@@ -10,6 +10,8 @@ use App\Application\Admission\Commands\UpdateApplicationPeriodCommand;
 use App\Application\Admission\Commands\UpdateApplicationPeriodHandler;
 use App\Application\Enrollment\Commands\BulkEnrollStudentsCommand;
 use App\Application\Enrollment\Commands\BulkEnrollStudentsHandler;
+use App\Application\Enrollment\Commands\CreateSectionCommand;
+use App\Application\Enrollment\Commands\CreateSectionHandler;
 use App\Application\Enrollment\Commands\UpdateClassCommand;
 use App\Application\Enrollment\Commands\UpdateClassHandler;
 use App\Application\Enrollment\Commands\UpdateSectionCommand;
@@ -20,6 +22,7 @@ use App\Application\Teachers\Commands\RegisterTeacherCommand;
 use App\Application\Teachers\Commands\RegisterTeacherHandler;
 use App\Database\ProtectedDatabaseGuard;
 use App\Database\SchemaHelper;
+use App\Domain\Enrollment\Services\EnrollmentStructureGuard;
 use App\Infrastructure\Jobs\ProcessOutboxJob;
 use App\Infrastructure\Persistence\Outbox\EloquentOutboxRepository;
 use App\Security\Context\SchoolContext;
@@ -48,7 +51,8 @@ final class QaScaleCommand extends Command
                             {--teachers=100 : Target number of teachers}
                             {--rooms=20 : Target number of rooms}
                             {--school=1 : School id}
-                            {--section-capacity= : Raise every section below this capacity to it first (through the section handler) — the seeded school holds 322 seats}';
+                            {--section-capacity= : Raise every section below this capacity to it first (through the section handler) — the seeded school holds 322 seats}
+                            {--sections-per-class= : Add sections (D, E, …) through the section handler until every class has this many — realistic seats instead of oversized sections}';
 
     protected $description = 'Top an isolated sis_e2e* database up to the QA load-stage sizes (students, teachers, rooms) through the real handlers';
 
@@ -78,6 +82,9 @@ final class QaScaleCommand extends Command
         DB::statement("SELECT set_config('app.current_school_id', ?, false)", [(string) $school]);
 
         $before = $this->counts();
+        if ($this->option('sections-per-class') !== null) {
+            $this->addSections($school, $year, (int) $this->option('sections-per-class'), (int) ($this->option('section-capacity') ?? 40));
+        }
         if ($this->option('section-capacity') !== null) {
             $this->sectionCapacity($school, $year, (int) $this->option('section-capacity'));
         }
@@ -162,6 +169,12 @@ final class QaScaleCommand extends Command
             $groups[$seq % count($placements)][] = (int) $result->studentId;
         }
 
+        // Every active section of a class can take its students — also sections that hold nobody yet (e.g. made by
+        // --sections-per-class): the curriculum follows the class and department, not the section.
+        $sectionsByClass = DB::table(SchemaHelper::qualified('enrollment', 'sections'))
+            ->whereIn('class_id', array_values(array_unique(array_map(static fn (object $p): int => (int) $p->class_id, $placements))))
+            ->where('status', 1)->orderBy('id')->get(['id', 'class_id'])->groupBy('class_id');
+
         $enrolled = 0;
         $codes = [];
         $unplaced = 0;
@@ -170,6 +183,12 @@ final class QaScaleCommand extends Command
             // registered for that class / grade); never to another class.
             $home = $placements[$index];
             $candidates = array_values(array_filter($placements, static fn (object $p): bool => (int) $p->class_id === (int) $home->class_id && (int) $p->department_id === (int) $home->department_id));
+            $known = array_map(static fn (object $p): int => (int) $p->section_id, $candidates);
+            foreach ($sectionsByClass->get($home->class_id, collect()) as $section) {
+                if (! in_array((int) $section->id, $known, true)) {
+                    $candidates[] = (object) ['class_id' => $home->class_id, 'section_id' => (int) $section->id, 'branch_id' => $home->branch_id, 'department_id' => $home->department_id];
+                }
+            }
             usort($candidates, static fn (object $a, object $b): int => [(int) $a->section_id !== (int) $home->section_id, $a->section_id] <=> [(int) $b->section_id !== (int) $home->section_id, $b->section_id]);
             foreach ($candidates as $try => $p) {
                 if ($studentIds === []) {
@@ -247,6 +266,38 @@ final class QaScaleCommand extends Command
         return $id;
     }
 
+    /**
+     * Opt-in: the sections a load stage needs, as a school would open them — new sections (D, E, …) of every class through
+     * the section handler, each with `$capacity` seats. Existing sections are kept; a second run adds nothing.
+     */
+    private function addSections(int $school, int $year, int $perClass, int $capacity): void
+    {
+        $classes = DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('school_id', $school)->where('academic_year_id', $year)->orderBy('id')->get(['id', 'name']);
+        $added = 0;
+        foreach ($classes as $c) {
+            $names = DB::table(SchemaHelper::qualified('enrollment', 'sections'))->where('class_id', $c->id)->pluck('name')->all();
+            for ($i = 0; count($names) < $perClass && $i < 26; $i++) {
+                $name = chr(ord('A') + $i);
+                if (in_array($name, $names, true)) {
+                    continue;
+                }
+                $result = app(CreateSectionHandler::class)->handle(new CreateSectionCommand(
+                    schoolId: $school, classId: (int) $c->id, name: $name, capacity: $capacity, homeroomTeacherId: null,
+                    idempotencyKey: 'qa-scale-section-'.$c->id.'-'.$name,
+                ));
+                if (! $result->success) {
+                    $this->warn("class {$c->name} section {$name}: refused ".json_encode($result->errors));
+
+                    break;
+                }
+                $names[] = $name;
+                $added++;
+            }
+        }
+        $this->line("sections: {$added} added (up to {$perClass} per class, {$capacity} seats each)");
+    }
+
     /** Opt-in: the seeded structure (3 classes × 3 sections × 40) cannot seat a load stage; capacity is an admin setting. */
     private function sectionCapacity(int $school, int $year, int $capacity): void
     {
@@ -272,7 +323,13 @@ final class QaScaleCommand extends Command
             ->where('c.school_id', $school)->where('c.academic_year_id', $year)
             ->get(['c.id', 'c.grade_level_id', 'c.name', 'c.capacity', 'c.status']);
         foreach ($classes as $c) {
-            $seats = $capacity * (int) DB::table(SchemaHelper::qualified('enrollment', 'sections'))->where('class_id', $c->id)->count();
+            $wanted = $capacity * (int) DB::table(SchemaHelper::qualified('enrollment', 'sections'))->where('class_id', $c->id)->count();
+            // A class holds at most EnrollmentStructureGuard::MAX_CAPACITY seats (a domain rule): never ask the handler
+            // for more — it refuses the whole change («class_capacity_invalid») and the class stays at its old size.
+            $seats = min($wanted, EnrollmentStructureGuard::MAX_CAPACITY);
+            if ($seats < $wanted) {
+                $this->warn("class {$c->name}: {$wanted} seats wanted, capped at the domain maximum ".EnrollmentStructureGuard::MAX_CAPACITY);
+            }
             if ($c->capacity !== null && (int) $c->capacity >= $seats) {
                 continue;
             }

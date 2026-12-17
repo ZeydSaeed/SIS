@@ -80,13 +80,14 @@ final class OpsWorkspaceBootstrap
         $userRolesTable = SchemaHelper::qualified('security', 'user_roles');
 
         try {
-            if ((int) DB::table($schoolsTable)->count() === 0) {
+            // exists(), not count(): stops at the first row (18-page-speed.mdc — this runs on every Inertia request).
+            if (! DB::table($schoolsTable)->exists()) {
                 return true;
             }
-            if ((int) DB::table($yearsTable)->count() === 0) {
+            if (! DB::table($yearsTable)->exists()) {
                 return true;
             }
-            if ((int) DB::table($userRolesTable)->where('user_id', $user->id)->whereNotNull('school_id')->count() === 0) {
+            if (! DB::table($userRolesTable)->where('user_id', $user->id)->whereNotNull('school_id')->exists()) {
                 return true;
             }
         } catch (\Throwable) {

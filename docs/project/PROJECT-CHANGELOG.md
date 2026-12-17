@@ -3,6 +3,28 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-17 (جلسة `7dcd85cf`) — PP-021 (ADR-027) و PP-022 (كلفة PHP) و PP-023 مخطَّط (بلا commit)
+
+- PP-022: `scripts/perf-probe.php` خيار `PROBE_PROPS=1` (كلفة كل خاصية عبر إعادة تحميل جزئي بـ `X-Inertia-Partial-Data`؛ الفروق لكل خاصية ضمن الضجيج، أما الخط الأساسي فثابت: الطلاب 40 من 62 ms، الدرجات 62 من 61 ms و44 من 48 استعلاماً ⇒ المتحكمات تحسب مسبقاً). الوسطاء بالإعدادات المستهدفة (نسخة `sis-load`): 7 استعلامات/~3 ms. `OpsWorkspaceBootstrap::isNeeded`: `exists()` بدل `count()`؛ `HandleInertiaRequests`: `opsBootstrap` كسولة. اختبارات: `OpsWorkflowPagesSmoke|NoAcademicYearPages|AcademicYearsPage` 8/8 (قاعدة معزولة). `HandleInertiaRequests.php` كان يفشل pint قبل التعديل (دين سابق، لم يُعَد تنسيقه).
+- PP-021: **ADR-027** (بيئة الإنتاج: فصل القاعدة، PHP-FPM متعدد العمّال، Redis، إعدادات PostgreSQL وPHP، حجوم ابتدائية) + سطره في `adr/README.md` (الفهرس ينقصه ADR-023..026 — دين سابق).
+- PP-023: مخطَّط كوحدة مستقلة (انظر PROJECT-DECISIONS).
+
+## 2026-12-17 (جلسة `7dcd85cf`) — اختبار الضغط الأول (Run 1) + إصلاحات أدواته (بلا commit)
+
+- PP-017: OPcache في `php84/php.ini` (256 MB، 32 MB نصوص، 32531 ملفاً؛ `validate_timestamps` كما هو)، Herd أُعيد تشغيله. PP-018: إعدادات PostgreSQL قُرئت (افتراضية).
+- PP-019: `D:\Projects\sis-load` (worktree) + موقع Herd `sis-load.test` على `sis_e2e_load`، `optimize` فيه فقط.
+- **خلل مُصلَح في `sis:qa-scale`:** طلب سعة صف 750 > الحد 500 (`EnrollmentStructureGuard::MAX_CAPACITY`) فرُفض التغيير كله وبقي الصف 120 ⇒ 1,841 طالباً بلا شعبة. الآن: السعة تُقصّ عند 500 مع تنبيه، خيار `--sections-per-class` ينشئ الشعب عبر `CreateSectionHandler`، والطلاب يدخلون أي شعبة فعّالة من صفهم وقسمهم. بعده: 1,280 مسجَّلاً و1,280 مُدرجاً، 0 بلا شعبة. `QaScaleCommandTest` 2/2.
+- **خلل في السيناريو لا في النظام:** أول تشغيل فشل 28% = 403 صحيحة (حسابات بلا صلاحيات بعض الصفحات) ⇒ `make-sessions.php`: `LOAD_USERS` + دعم جلسات الملفات؛ `authenticated-pages.js`: `RESOLVE` لاسم موقع Herd.
+- النتائج (load-test-results.md): 10 مستخدمين P95 406 ms ✅؛ 25 → 2.98 ث، 50 → 7.4 ث، 100 → 11.6 ث ❌؛ 0 أخطاء حتى 100؛ السقف ~7 طلبات/ث (معالج 4 خيوط) ⇒ PP-021..PP-023.
+
+## 2026-12-17 (جلسة `7dcd85cf`) — مراجعة إعدادات التشغيل + أدوات اختبار الضغط (بلا commit)
+
+- `.env`: لم يُعدَّل بعد (Debug مفعّل، الكاش والجلسات في القاعدة) ⇒ `optimize` مؤجَّل (كان سيثبّت القيم الحالية).
+- OPcache/عمليات PHP/PostgreSQL: انظر PP-017..PP-018 (قراءة إعدادات PostgreSQL المباشرة رُفضت؛ `db:show`: 18.2، 10.75 MB، 14 اتصالاً).
+- **خلل مُصلَح في `scripts/perf-probe.php`:** Inertia 3 يضع الصفحة في `<script data-page="app" type="application/json">` لا في سمة ⇒ لم يُلتقط الإصدار وكانت مرحلة «inertia» تحميلاً كاملاً للصفحة. كل أرقام «inertia» السابقة في هذا السجل = **تحميل كامل** (أثقل قليلاً من زيارة داخل التطبيق؛ المقارنات قبل/بعد تبقى صحيحة). الآن تُعلَّم الزيارة غير الحقيقية `FULL!`. بعد الإصلاح: الطلاب 47.6→37.3 KB، الدرجات 24→13.6 KB لكل زيارة.
+- أدوات جديدة: `tests/load/make-sessions.php` (جلسات لكل مستخدم افتراضي، يرفض غير `sis_e2e*`) و`tests/load/authenticated-pages.js` (k6: زيارات Inertia مسجّلة لثماني صفحات، عتبات من PERFORMANCE-BUDGET). خلل الاستخراج نفسه أُصلح فيه. تجربة دخان: 2 مستخدمين 20 ث على `sis_e2e_load` + `php -S`: 33 طلباً، 0 فشل، كل الفحوص نجحت. `.gitignore`: `/tests/load/sessions*.json`.
+- `sis:qa-scale`: 1,000 طالب + 50 مدرساً في 158 ث؛ 880 طالباً بلا شعبة **ليس خللاً** (المقاعد 322 — الخيار `--section-capacity` موثّق). القاعدتان المؤقتتان حُذفتا.
+
 ## 2026-12-17 (جلسة `7dcd85cf`) — فحص الصفحات في المتصفح + قياس PP-015
 
 - commit `7c341636` (PP-014/016) مرفوع إلى `origin/V2` بطلب المالك.

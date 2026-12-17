@@ -26,5 +26,6 @@ final class QaScaleCommandTest extends TestCase
         $definition = $this->app->make(Kernel::class)->all()['sis:qa-scale']->getDefinition();
 
         $this->assertNull($definition->getOption('section-capacity')->getDefault());
+        $this->assertNull($definition->getOption('sections-per-class')->getDefault());
     }
 }

@@ -56,7 +56,8 @@ class HandleInertiaRequests extends Middleware
             'schoolContext' => fn () => $this->schoolContextPayload($request),
             'academicYears' => fn () => $this->academicYearsPayload(),
             'academicYearId' => $this->currentAcademicYearId($request),
-            'opsBootstrap' => $this->opsBootstrapPayload($request),
+            // Lazy (18-page-speed.mdc): a partial reload that does not ask for it skips the three existence checks.
+            'opsBootstrap' => fn () => $this->opsBootstrapPayload($request),
             // Attendance pages: the fixed side calendar + day card + rail share one server payload.
             'attendanceShell' => fn () => $request->is('attendance', 'attendance/*') ? app(\App\Http\Support\AttendanceShellData::class)->build($request) : null,
             // Leave pages: the side calendar + day card + leave-rate card share one server payload.

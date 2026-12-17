@@ -26,6 +26,7 @@
 | [ADR-020](./ADR-020-phase-1-database-architecture.md) | Phase 1 DB architecture decision lock (D1–D6) | Accepted |
 | [ADR-021](./ADR-021-timetable-solver-port.md) | Timetable solver port + PHP heuristic solver | Accepted |
 | [ADR-022](./ADR-022-timetable-versioning-approval.md) | Timetable versions as snapshots, workflow approval | Accepted |
+| [ADR-027](./ADR-027-production-runtime-capacity.md) | Production runtime for 45K: multi-worker PHP-FPM, separate DB host, Redis, sizing | Accepted |
 
 ## When to Create New ADR
 

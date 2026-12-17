@@ -39,6 +39,7 @@ node_modules/
 /playwright/.auth/
 /tests/load/summary.json
 /tests/load/report.html
+/tests/load/sessions*.json
 
 # Database dumps and backups never belong in the repository (they may hold personal data).
 *.sql
