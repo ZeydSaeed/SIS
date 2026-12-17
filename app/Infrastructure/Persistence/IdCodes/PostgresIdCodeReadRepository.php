@@ -19,21 +19,73 @@ final class PostgresIdCodeReadRepository implements IdCodeReadRepositoryInterfac
      * The holders of a kind in the school, with the columns every row shares (id, name, record_code, detail,
      * holder_status) — plus, for duties, the duty's own. Constant SQL; the page's choices are parameters.
      */
+    /*
+     * The placement filters (2026-12-17): one row of the year and the chosen ids, each an array (empty = any).
+     * A section's letter is shown only when its class has more than one active section (PD-029).
+     */
+    private const PLACEMENT_FILTER = '
+        CROSS JOIN (SELECT CAST(:year AS bigint) AS year, CAST(:fb AS bigint[]) AS b, CAST(:fd AS bigint[]) AS d,
+                           CAST(:fc AS bigint[]) AS c, CAST(:fs AS bigint[]) AS s) f';
+
+    private const SECTION_COUNTS = '(SELECT class_id, COUNT(*) AS n FROM enrollment.sections WHERE status = 1 GROUP BY class_id)';
+
     private const BASE_STUDENTS = '
         SELECT s.id, s.full_name AS name, s.student_code AS record_code, s.status AS holder_status,
-               NULL::varchar AS detail, NULL::bigint AS category_id, NULL::date AS effective_from, NULL::date AS effective_to
-        FROM students.students s WHERE s.school_id = :school';
+               NULL::varchar AS detail, NULL::bigint AS category_id, NULL::date AS effective_from, NULL::date AS effective_to,
+               pb.name AS branch_name, pd.name AS department_name, pc.name AS class_name,
+               CASE WHEN sc.n > 1 THEN ps.name END AS section_name
+        FROM students.students s'.self::PLACEMENT_FILTER.'
+        LEFT JOIN LATERAL (
+            SELECT COALESCE(e.branch_id, s.branch_id) AS branch_id, COALESCE(e.department_id, s.department_id) AS department_id,
+                   e.class_id, e.section_id
+            FROM enrollment.enrollments e
+            WHERE e.student_id = s.id AND e.academic_year_id = f.year AND e.status = 1 AND e.effective_to IS NULL
+            ORDER BY e.effective_from DESC, e.id DESC
+            LIMIT 1
+        ) pe ON true
+        LEFT JOIN organization.branches pb ON pb.id = pe.branch_id
+        LEFT JOIN organization.departments pd ON pd.id = pe.department_id
+        LEFT JOIN enrollment.classes pc ON pc.id = pe.class_id
+        LEFT JOIN enrollment.sections ps ON ps.id = pe.section_id
+        LEFT JOIN '.self::SECTION_COUNTS.' sc ON sc.class_id = pe.class_id
+        WHERE s.school_id = :school
+          AND (cardinality(f.b) = 0 OR pe.branch_id = ANY(f.b))
+          AND (cardinality(f.d) = 0 OR pe.department_id = ANY(f.d))
+          AND (cardinality(f.c) = 0 OR pe.class_id = ANY(f.c))
+          AND (cardinality(f.s) = 0 OR pe.section_id = ANY(f.s))';
 
+    /* A teacher's placement = the year's active teaching assignments; a filter matches when one assignment fits all. */
     private const BASE_TEACHERS = '
         SELECT t.id, t.full_name AS name, t.employee_code AS record_code, t.status AS holder_status,
-               t.specialization_field AS detail, NULL::bigint AS category_id, NULL::date AS effective_from, NULL::date AS effective_to
-        FROM teachers.teachers t
-        WHERE EXISTS (SELECT 1 FROM teachers.teacher_schools ts WHERE ts.teacher_id = t.id AND ts.school_id = :school AND ts.left_at IS NULL)';
+               t.specialization_field AS detail, NULL::bigint AS category_id, NULL::date AS effective_from, NULL::date AS effective_to,
+               ta.branches AS branch_name, ta.departments AS department_name, ta.classes AS class_name, ta.sections AS section_name
+        FROM teachers.teachers t'.self::PLACEMENT_FILTER."
+        LEFT JOIN LATERAL (
+            SELECT string_agg(DISTINCT ab.name, '، ') AS branches,
+                   string_agg(DISTINCT ad.name, '، ') AS departments,
+                   string_agg(DISTINCT ac.name, '، ') AS classes,
+                   string_agg(DISTINCT CASE WHEN sc.n > 1 THEN asec.name END, '، ') AS sections,
+                   bool_or((cardinality(f.b) = 0 OR a.branch_id = ANY(f.b))
+                       AND (cardinality(f.d) = 0 OR a.department_id = ANY(f.d))
+                       AND (cardinality(f.c) = 0 OR a.class_id = ANY(f.c))
+                       AND (cardinality(f.s) = 0 OR a.section_id = ANY(f.s))) AS matches
+            FROM teachers.teaching_assignments a
+            LEFT JOIN organization.branches ab ON ab.id = a.branch_id
+            LEFT JOIN organization.departments ad ON ad.id = a.department_id
+            LEFT JOIN enrollment.classes ac ON ac.id = a.class_id
+            LEFT JOIN enrollment.sections asec ON asec.id = a.section_id
+            LEFT JOIN ".self::SECTION_COUNTS.' sc ON sc.class_id = a.class_id
+            WHERE a.teacher_id = t.id AND a.school_id = :school2 AND a.academic_year_id = f.year
+              AND a.status = 1 AND a.effective_to IS NULL
+        ) ta ON true
+        WHERE EXISTS (SELECT 1 FROM teachers.teacher_schools ts WHERE ts.teacher_id = t.id AND ts.school_id = :school AND ts.left_at IS NULL)
+          AND (cardinality(f.b) + cardinality(f.d) + cardinality(f.c) + cardinality(f.s) = 0 OR ta.matches IS TRUE)';
 
     private const BASE_DUTIES = "
         SELECT d.id, COALESCE(t.full_name, e.full_name, u.name, '') AS name, NULL::varchar AS record_code,
                CASE WHEN d.effective_to IS NULL THEN 1 ELSE 2 END AS holder_status,
-               COALESCE(d.title, cat.name) AS detail, d.category_id, d.effective_from, d.effective_to
+               COALESCE(d.title, cat.name) AS detail, d.category_id, d.effective_from, d.effective_to,
+               NULL::varchar AS branch_name, NULL::varchar AS department_name, NULL::varchar AS class_name, NULL::varchar AS section_name
         FROM security.staff_duties d
         JOIN security.id_code_categories cat ON cat.id = d.category_id
         LEFT JOIN teachers.teachers t ON t.id = d.teacher_id
@@ -112,12 +164,25 @@ final class PostgresIdCodeReadRepository implements IdCodeReadRepositoryInterfac
         ], $rows);
     }
 
-    public function holders(int $schoolId, int $kind, string $state, string $search, int $page, int $perPage, string $today): array
+    public function holders(int $schoolId, int $kind, string $state, string $search, int $page, int $perPage, string $today, array $placement = []): array
     {
         $this->bindSchool($schoolId);
         $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search).'%';
         $common = ['school' => $schoolId, 'kind' => $kind, 'kind2' => $kind, 'today' => $today, 'search' => $search, 'like' => $like, 'like2' => $like, 'like3' => $like];
         $holderKind = IdCodeKind::from($kind);
+        if ($holderKind !== IdCodeKind::Duty) {
+            $ids = static fn (string $key): string => '{'.implode(',', array_map('intval', $placement[$key] ?? [])).'}';
+            $common += [
+                'year' => $placement['year'] ?? null,
+                'fb' => $ids('branch'),
+                'fd' => $ids('department'),
+                'fc' => $ids('class'),
+                'fs' => $ids('section'),
+            ];
+            if ($holderKind === IdCodeKind::Teacher) {
+                $common['school2'] = $schoolId;
+            }
+        }
 
         $counts = ['current' => 0, 'expired' => 0, 'ended' => 0, 'legacy' => 0, 'none' => 0];
         foreach (DB::select(match ($holderKind) {
@@ -210,6 +275,10 @@ final class PostgresIdCodeReadRepository implements IdCodeReadRepositoryInterfac
             'category_id' => $r->category_id !== null ? (int) $r->category_id : null,
             'effective_from' => $r->effective_from !== null ? (string) $r->effective_from : null,
             'effective_to' => $r->effective_to !== null ? (string) $r->effective_to : null,
+            'branch_name' => $r->branch_name !== null ? (string) $r->branch_name : null,
+            'department_name' => $r->department_name !== null ? (string) $r->department_name : null,
+            'class_name' => $r->class_name !== null ? (string) $r->class_name : null,
+            'section_name' => $r->section_name !== null ? (string) $r->section_name : null,
         ];
     }
 

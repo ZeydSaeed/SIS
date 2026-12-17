@@ -20,5 +20,15 @@ final readonly class GetIdCodesWorkspaceQuery implements Query
         public int $page,
         public int $perPage,
         public string $today,
+        /** The year whose placement is shown and filtered (students: enrollment; teachers: teaching assignments). */
+        public ?int $academicYearId = null,
+        /** @var list<int> */
+        public array $branchIds = [],
+        /** @var list<int> */
+        public array $departmentIds = [],
+        /** @var list<int> */
+        public array $classIds = [],
+        /** @var list<int> */
+        public array $sectionIds = [],
     ) {}
 }

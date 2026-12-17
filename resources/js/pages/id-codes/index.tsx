@@ -48,10 +48,19 @@ import {
     toggleTableRowChecked,
     toggleTableSelectAll,
 } from '@/components/sis/table-row-selection';
+import type { EnrollmentFilterOptions } from '@/components/enrollments/enrollment-types';
 import { useAutoFitTableColumns } from '@/hooks/use-auto-fit-table-columns';
 import { useFitTablePageSize } from '@/hooks/use-fit-table-page-size';
 import { t } from '@/i18n';
 import AppLayout from '@/layouts/app-layout';
+import { encodeIds } from '@/lib/filter-values';
+import {
+    resolveSisClassIds,
+    resolveSisSectionCode,
+    sisClassFilterKey,
+    sisClassSelectOptions,
+    sisSectionSelectOptions,
+} from '@/lib/sis-class-section-options';
 import { clipRowsToFitPageSize, fitAwareLastPage, useDebouncedFitPageSync } from '@/lib/sis-ribbon-layout';
 import type { BreadcrumbItem } from '@/types';
 
@@ -71,7 +80,14 @@ type Holder = {
     category_id: number | null;
     effective_from: string | null;
     effective_to: string | null;
+    /** The year's placement: a student's enrollment, a teacher's teaching assignments (names joined). */
+    branch_name: string | null;
+    department_name: string | null;
+    class_name: string | null;
+    section_name: string | null;
 };
+
+type PlacementFilters = { branch_id: number[]; department_id: number[]; class_id: number[]; section_id: number[] };
 
 type Props = {
     tab: string;
@@ -83,7 +99,9 @@ type Props = {
     per_page: number;
     people: IdCodePerson[];
     letters: string[];
-    filters: { state: string; search: string };
+    filters: { state: string; search: string } & Partial<PlacementFilters>;
+    /** The students / teachers tabs only. */
+    filterOptions: Pick<EnrollmentFilterOptions, 'branches' | 'departments' | 'classes' | 'sections'> | null;
     inline_limit: number;
     history?: IdCodeHistoryRow[];
     authorization: { can_manage: boolean };
@@ -124,12 +142,22 @@ export default function IdCodes(props: Props) {
  * each category's first letter and validity.
  */
 function IdCodesPage(props: Props) {
-    const { tab, categories, holders, counts, total, page, per_page: perPage, people, letters, filters, inline_limit: inlineLimit, history, authorization } = props;
+    const { tab, categories, holders, counts, total, page, per_page: perPage, people, letters, filters, filterOptions, inline_limit: inlineLimit, history, authorization } = props;
     const i18n = t();
     const c = i18n.idCodes;
+    const e = i18n.enrollments;
     const canManage = authorization.can_manage;
     const isSettings = tab === 'settings';
     const kind = KIND_OF_TAB[tab] ?? 1;
+    // Branch / department / class / section: the students and teachers tabs (owner's request, 2026-12-17).
+    const placed = !isSettings && kind !== 3 && filterOptions !== null;
+    const placement: PlacementFilters = {
+        branch_id: filters.branch_id ?? [],
+        department_id: filters.department_id ?? [],
+        class_id: filters.class_id ?? [],
+        section_id: filters.section_id ?? [],
+    };
+    const placementActive = Object.values(placement).some((ids) => ids.length > 0);
     const request = useRegistryRequest(RELOAD);
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [checkedIds, setCheckedIds] = useState<number[]>([]);
@@ -166,8 +194,8 @@ function IdCodesPage(props: Props) {
     const kindCategory = categories.find((item) => item.kind === kind && item.active) ?? null;
 
     useAutoFitTableColumns(tableRef, scrollerRef, {
-        storageKey: `id-codes.${tab}.v1`,
-        columnSignature: `id-codes:${tab}:${canManage ? 'select' : 'readonly'}:v1`,
+        storageKey: `id-codes.${tab}.v2`,
+        columnSignature: `id-codes:${tab}:${canManage ? 'select' : 'readonly'}:${placed ? 'placed' : 'plain'}:v2`,
         rowsKey: rowIds.join(','),
         enabled: true,
     });
@@ -199,15 +227,20 @@ function IdCodesPage(props: Props) {
         setSelectedId(next.selectedId);
     };
 
-    const visit = (patch: { tab?: string; state?: string; search?: string; page?: number; per_page?: number }) => {
-        const next = { tab, state: filters.state, search: filters.search, page: 1, per_page: fitPageSizeRef.current, ...patch };
+    const visit = (patch: { tab?: string; state?: string; search?: string; page?: number; per_page?: number } & Partial<PlacementFilters>) => {
+        const next = { tab, state: filters.state, search: filters.search, page: 1, per_page: fitPageSizeRef.current, ...placement, ...patch };
         const tabChanged = next.tab !== tab;
+        const ids = (values: number[]) => (tabChanged ? undefined : encodeIds(values));
         router.get(
             BASE,
             {
                 tab: next.tab,
                 state: tabChanged || next.state === 'all' ? undefined : next.state,
                 search: tabChanged ? undefined : next.search || undefined,
+                branch_id: ids(next.branch_id),
+                department_id: ids(next.department_id),
+                class_id: ids(next.class_id),
+                section_id: ids(next.section_id),
                 page: next.page > 1 ? next.page : undefined,
                 per_page: next.tab === 'settings' ? undefined : next.per_page,
             },
@@ -364,7 +397,7 @@ function IdCodesPage(props: Props) {
     }, [i18n, targets, selected, selectedCategory, canManage, saving, tab, kindCategory]);
     useRegisterPageRibbon('edit', ribbon);
 
-    const filterSpecs = useMemo(
+    const stateSpec = useMemo(
         (): FilterSpec[] =>
             isSettings
                 ? []
@@ -381,6 +414,70 @@ function IdCodesPage(props: Props) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [i18n, filters, counts, isSettings],
     );
+    /** The same four filters as «التسجيل» (one behaviour): a class = every class of that grade, a section letter = that
+     * section of every chosen class; the server intersects them with the branch / department. */
+    const placementSpecs = useMemo((): FilterSpec[] => {
+        if (!placed || filterOptions === null) {
+            return [];
+        }
+        const branchIds = placement.branch_id.map(String);
+        const departments = filterOptions.departments.filter(
+            (item) => branchIds.length === 0 || item.branch_id === null || branchIds.includes(String(item.branch_id)),
+        );
+        const classKeys = [...new Set(placement.class_id.map((id) => sisClassFilterKey(id, filterOptions.classes)).filter((key) => key !== ''))];
+        const sectionCodes = [...new Set(placement.section_id.map((id) => resolveSisSectionCode(id, filterOptions.sections)).filter((code) => code !== ''))];
+
+        return [
+            {
+                key: 'branch',
+                type: 'multi',
+                label: e.filterByBranch,
+                allLabel: e.allBranches,
+                values: branchIds,
+                options: filterOptions.branches.map((item) => ({ value: String(item.id), label: item.name })),
+                onChange: (values) => visit({ branch_id: values.map(Number), department_id: [] }),
+            },
+            {
+                key: 'department',
+                type: 'multi',
+                label: e.filterByDepartment,
+                allLabel: e.allDepartments,
+                values: placement.department_id.map(String),
+                options: departments.map((item) => ({ value: String(item.id), label: item.name })),
+                onChange: (values) => visit({ department_id: values.map(Number) }),
+            },
+            {
+                key: 'class',
+                type: 'multi',
+                label: e.filterByClass,
+                allLabel: e.allClasses,
+                values: classKeys,
+                options: sisClassSelectOptions(),
+                onChange: (values) =>
+                    visit({ class_id: values.flatMap((key) => resolveSisClassIds(key, filterOptions.classes)), section_id: [] }),
+            },
+            {
+                key: 'section',
+                type: 'multi',
+                label: e.filterBySection,
+                allLabel: e.allSections,
+                values: sectionCodes,
+                options: sisSectionSelectOptions(),
+                onChange: (codes) =>
+                    visit({
+                        section_id: filterOptions.sections
+                            .filter(
+                                (section) =>
+                                    codes.includes(resolveSisSectionCode(section.id, filterOptions.sections))
+                                    && (placement.class_id.length === 0 || placement.class_id.includes(section.class_id)),
+                            )
+                            .map((section) => section.id),
+                    }),
+            },
+        ];
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [i18n, filters, filterOptions, placed]);
+    const filterSpecs = useMemo(() => [...stateSpec, ...placementSpecs], [stateSpec, placementSpecs]);
     const homeRibbon = useMemo(
         (): PageRibbonGroup[] =>
             filterSpecs.length === 0
@@ -430,7 +527,7 @@ function IdCodesPage(props: Props) {
     const detailLabel = kind === 1 ? c.columns.studentDetail : kind === 2 ? c.columns.teacherDetail : c.columns.dutyDetail;
     const lastPage = fitAwareLastPage(total, fitPageSize, Math.max(1, Math.ceil(total / perPage)));
     const issueCount = confirmIssue === 'selected' ? targets.length : null;
-    const colCount = (isSettings ? 7 : kind === 3 ? 8 : 6) + (canManage ? 2 : 1);
+    const colCount = (isSettings ? 7 : kind === 3 ? 8 : 6) + (placed ? 4 : 0) + (canManage ? 2 : 1);
 
     return (
         <>
@@ -438,7 +535,20 @@ function IdCodesPage(props: Props) {
             <div className={sisListPageClass({ hiddenScroll: true, flush: true, extra: 'sis-id-codes-page' })} dir="rtl" lang="ar">
                 {canManage ? null : <p className="sis-branches-page__notice">{c.readOnly}</p>}
                 <div className="sis-admission-page-body">
-                    <PageSystemShell railLabel={c.title} rail={railItems} current={tab} filters={filterSpecs}>
+                    <PageSystemShell
+                        railLabel={c.title}
+                        rail={railItems}
+                        current={tab}
+                        filters={filterSpecs}
+                        clear={
+                            isSettings
+                                ? undefined
+                                : {
+                                      active: filters.state !== 'all' || placementActive,
+                                      onClear: () => visit({ state: 'all', branch_id: [], department_id: [], class_id: [], section_id: [] }),
+                                  }
+                        }
+                    >
                         <section aria-label={c.tableCaption} className="flex min-h-0 flex-1 flex-col">
                             <div className="sis-admission-periods-table sis-admission-drafts-table">
                                 <div className="sis-admission-drafts-table__scroller" ref={scrollerRef}>
@@ -466,6 +576,14 @@ function IdCodesPage(props: Props) {
                                                     <>
                                                         <th>{c.columns.name}</th>
                                                         <th>{detailLabel}</th>
+                                                        {placed ? (
+                                                            <>
+                                                                <th>{e.branchName}</th>
+                                                                <th>{e.departmentName}</th>
+                                                                <th>{e.className}</th>
+                                                                <th>{e.sectionName}</th>
+                                                            </>
+                                                        ) : null}
                                                         <th>{c.columns.code}</th>
                                                         <th>{c.columns.state}</th>
                                                         <th>{c.columns.validUntil}</th>
@@ -568,6 +686,15 @@ function IdCodesPage(props: Props) {
                                                               <td className="sis-admission-drafts-table__text">
                                                                   <div className="sis-students-table__cell-scroll">{holder.detail ?? '—'}</div>
                                                               </td>
+                                                              {placed ? (
+                                                                  <>
+                                                                      {[holder.branch_name, holder.department_name, holder.class_name, holder.section_name].map((value, cell) => (
+                                                                          <td key={cell} className="sis-admission-drafts-table__text">
+                                                                              <div className="sis-students-table__cell-scroll">{value ?? '—'}</div>
+                                                                          </td>
+                                                                      ))}
+                                                                  </>
+                                                              ) : null}
                                                               <td className="sis-admission-drafts-table__text sis-students-table__nowrap">
                                                                   <bdi dir="ltr">{holder.code ?? '—'}</bdi>
                                                               </td>

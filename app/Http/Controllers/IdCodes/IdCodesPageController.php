@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\IdCodes;
 
+use App\Application\Enrollment\Contracts\EnrollmentReadRepositoryInterface;
 use App\Application\IdCodes\Commands\AddStaffDutyCommand;
 use App\Application\IdCodes\Commands\AddStaffDutyHandler;
 use App\Application\IdCodes\Commands\EndStaffDutyCommand;
@@ -21,6 +22,7 @@ use App\Domain\IdCodes\ValueObjects\IdCodeKind;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IdCodes\ManageIdCodesRequest;
 use App\Http\Support\AcademicYearContextResolver;
+use App\Http\Support\QueryIdList;
 use App\Models\User;
 use App\Security\Audit\Contracts\SecurityAuditLoggerInterface;
 use App\Security\Audit\SecurityEventType;
@@ -49,8 +51,12 @@ final class IdCodesPageController extends Controller
         private readonly SecurityAuditLoggerInterface $securityAudit,
     ) {}
 
-    public function index(Request $request, GetIdCodesWorkspaceHandler $workspace, GetIdCodeHistoryHandler $history): Response
-    {
+    public function index(
+        Request $request,
+        GetIdCodesWorkspaceHandler $workspace,
+        GetIdCodeHistoryHandler $history,
+        EnrollmentReadRepositoryInterface $enrollmentReads,
+    ): Response {
         $user = $request->user();
         abort_unless($user instanceof User && $user->can('viewIdCodes'), 403);
         $schoolId = $this->school->requireId();
@@ -60,7 +66,30 @@ final class IdCodesPageController extends Controller
         $search = mb_substr(trim((string) $request->query('search', '')), 0, 100);
         $page = max(1, $request->integer('page', 1));
         $perPage = max(5, min(100, $request->integer('per_page', self::PER_PAGE)));
-        $data = $workspace->handle(new GetIdCodesWorkspaceQuery($schoolId, $kind->value, $state, $search, $page, $perPage, now()->format('Y-m-d')));
+        // The placement filters of the students / teachers tabs (2026-12-17): the year's branch, department, class, section.
+        $placed = $kind !== IdCodeKind::Duty && $tab !== 'settings';
+        $yearId = $placed ? $this->academicYears->resolve(null, $request) : null;
+        $placement = [
+            'branch_id' => $placed ? QueryIdList::from($request, 'branch_id') : [],
+            'department_id' => $placed ? QueryIdList::from($request, 'department_id') : [],
+            'class_id' => $placed ? QueryIdList::from($request, 'class_id') : [],
+            'section_id' => $placed ? QueryIdList::from($request, 'section_id') : [],
+        ];
+        $data = $workspace->handle(new GetIdCodesWorkspaceQuery(
+            $schoolId,
+            $kind->value,
+            $state,
+            $search,
+            $page,
+            $perPage,
+            now()->format('Y-m-d'),
+            $yearId,
+            $placement['branch_id'],
+            $placement['department_id'],
+            $placement['class_id'],
+            $placement['section_id'],
+        ));
+        $options = $placed ? $enrollmentReads->listFilterOptions($schoolId, $yearId) : null;
 
         return Inertia::render('id-codes/index', [
             'tab' => $tab,
@@ -72,7 +101,13 @@ final class IdCodesPageController extends Controller
             'per_page' => $perPage,
             'people' => $data['people'],
             'letters' => $data['letters'],
-            'filters' => ['state' => in_array($state, GetIdCodesWorkspaceQuery::STATES, true) ? $state : 'all', 'search' => $search],
+            'filters' => ['state' => in_array($state, GetIdCodesWorkspaceQuery::STATES, true) ? $state : 'all', 'search' => $search] + $placement,
+            'filterOptions' => $options === null ? null : [
+                'branches' => $options['branches'],
+                'departments' => $options['departments'],
+                'classes' => $options['classes'],
+                'sections' => $options['sections'],
+            ],
             'inline_limit' => IssueIdCodesHandler::INLINE_LIMIT,
             // «السجل» of one holder, loaded only on request (Inertia partial reload).
             'history' => Inertia::optional(fn (): array => $history->handle(new GetIdCodeHistoryQuery(

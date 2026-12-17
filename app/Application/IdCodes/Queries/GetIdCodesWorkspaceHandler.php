@@ -24,7 +24,13 @@ final class GetIdCodesWorkspaceHandler implements QueryHandler
 
         return [
             'categories' => $this->reads->categories($query->schoolId),
-            'holders' => $this->reads->holders($query->schoolId, $query->kind, $state, $query->search, max(1, $query->page), $query->perPage, $query->today),
+            'holders' => $this->reads->holders($query->schoolId, $query->kind, $state, $query->search, max(1, $query->page), $query->perPage, $query->today, [
+                'year' => $query->academicYearId,
+                'branch' => $query->branchIds,
+                'department' => $query->departmentIds,
+                'class' => $query->classIds,
+                'section' => $query->sectionIds,
+            ]),
             'people' => $query->kind === IdCodeKind::Duty->value ? $this->reads->people($query->schoolId) : [],
             'letters' => str_split(IdCodeGenerator::LETTERS),
         ];

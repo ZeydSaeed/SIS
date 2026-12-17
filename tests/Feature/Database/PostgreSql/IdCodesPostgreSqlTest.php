@@ -186,6 +186,74 @@ final class IdCodesPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
+    public function students_and_teachers_show_and_filter_by_branch_department_class_and_section(): void
+    {
+        $this->manager();
+        $now = ['created_at' => now(), 'updated_at' => now()];
+        $branch = (int) DB::table('organization.branches')->insertGetId(['school_id' => $this->schoolId, 'code' => 'BR-T', 'name' => 'الصناعي'] + $now);
+        $dep = fn (string $code, string $name): int => (int) DB::table('organization.departments')->insertGetId([
+            'school_id' => $this->schoolId, 'branch_id' => $branch, 'code' => $code, 'name' => $name, 'department_type' => 1,
+        ] + $now);
+        $electric = $dep('DEP-E', 'الكهرباء');
+        $mechanic = $dep('DEP-M', 'الميكانيك');
+        $grade = (int) (DB::table('academic.grade_levels')->where('code', 'G1')->value('id')
+            ?? DB::table('academic.grade_levels')->insertGetId(['code' => 'G1', 'name' => 'الأول', 'level_order' => 1, 'education_stage' => 3]));
+        // Each department has its own «الأول»: the mechanics one with two sections, the electricity one with one.
+        $class = fn (int $department, string $code): int => (int) DB::table('enrollment.classes')->insertGetId([
+            'school_id' => $this->schoolId, 'academic_year_id' => $this->yearId, 'grade_level_id' => $grade, 'code' => $code,
+            'name' => 'الأول', 'branch_id' => $branch, 'department_id' => $department,
+        ] + $now);
+        $section = fn (int $classId, string $letter): int => (int) DB::table('enrollment.sections')->insertGetId(['class_id' => $classId, 'code' => 'SEC-'.$letter, 'name' => $letter] + $now);
+        $electricClass = $class($electric, 'CLS-E1');
+        $mechanicClass = $class($mechanic, 'CLS-M1');
+        $electricA = $section($electricClass, 'A');
+        $mechanicA = $section($mechanicClass, 'A');
+        $mechanicB = $section($mechanicClass, 'B');
+        $enroll = function (int $student, int $classId, int $sectionId, int $department) use ($branch, $now): void {
+            DB::table('enrollment.enrollments')->insert([
+                'student_id' => $student, 'academic_year_id' => $this->yearId, 'school_id' => $this->schoolId, 'class_id' => $classId,
+                'section_id' => $sectionId, 'effective_from' => now()->toDateString(), 'branch_id' => $branch, 'department_id' => $department,
+            ] + $now);
+        };
+        $enroll($this->student('E-1'), $electricClass, $electricA, $electric);
+        $enroll($this->student('M-A'), $mechanicClass, $mechanicA, $mechanic);
+        $enroll($this->student('M-B'), $mechanicClass, $mechanicB, $mechanic);
+        $this->student('NONE');
+
+        $this->get('/id-codes?tab=students')->assertOk()->assertInertia(fn ($page) => $page
+            ->where('total', 4)
+            ->has('filterOptions.classes', 2)
+            ->where('holders', fn ($rows): bool => collect($rows)->contains(fn ($row): bool => $row['name'] === 'طالب M-B'
+                && $row['branch_name'] === 'الصناعي' && $row['department_name'] === 'الميكانيك'
+                && $row['class_name'] === 'الأول' && $row['section_name'] === 'B')
+                // A class with one section shows no letter (PD-029).
+                && collect($rows)->contains(fn ($row): bool => $row['name'] === 'طالب E-1' && $row['section_name'] === null)));
+        // «الأول» = both departments' classes; the department narrows it.
+        $this->get("/id-codes?tab=students&class_id={$electricClass},{$mechanicClass}")->assertInertia(fn ($page) => $page->where('total', 3));
+        $this->get("/id-codes?tab=students&department_id={$mechanic}&class_id={$electricClass},{$mechanicClass}")->assertInertia(fn ($page) => $page->where('total', 2));
+        $this->get("/id-codes?tab=students&section_id={$mechanicB}")->assertInertia(fn ($page) => $page->where('total', 1)->where('holders.0.name', 'طالب M-B'));
+
+        // A teacher matches when one of the year's assignments fits; the columns list every one.
+        $teacher = $this->teacher('T-1');
+        $this->teacher('T-2');
+        $subject = (int) DB::table('curriculum.subjects')->insertGetId(['code' => 'SUB-T', 'name' => 'مادة', 'subject_type' => 1] + $now);
+        foreach ([[$electric, $electricClass, $electricA], [$mechanic, $mechanicClass, $mechanicB]] as [$department, $classId, $sectionId]) {
+            DB::table('teachers.teaching_assignments')->insert([
+                'teacher_id' => $teacher, 'school_id' => $this->schoolId, 'academic_year_id' => $this->yearId, 'subject_id' => $subject,
+                'branch_id' => $branch, 'department_id' => $department, 'class_id' => $classId, 'section_id' => $sectionId,
+                'effective_from' => now()->toDateString(),
+            ] + $now);
+        }
+        $this->get("/id-codes?tab=teachers&department_id={$electric}")->assertInertia(fn ($page) => $page
+            ->where('total', 1)
+            ->where('holders.0.department_name', fn ($names): bool => str_contains((string) $names, 'الكهرباء') && str_contains((string) $names, 'الميكانيك'))
+            ->where('holders.0.section_name', 'B'));
+        // Electricity + section B: no single assignment has both.
+        $this->get("/id-codes?tab=teachers&department_id={$electric}&section_id={$mechanicB}")->assertInertia(fn ($page) => $page->where('total', 0));
+        $this->get('/id-codes?tab=duties')->assertInertia(fn ($page) => $page->where('filterOptions', null));
+    }
+
+    #[Test]
     public function issuing_for_those_without_a_code_skips_teachers_holding_an_older_code(): void
     {
         $this->manager();

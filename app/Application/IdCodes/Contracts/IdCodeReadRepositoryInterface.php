@@ -9,11 +9,13 @@ interface IdCodeReadRepositoryInterface
     public function categories(int $schoolId): array;
 
     /**
-     * One page of holders of a kind with their code state.
+     * One page of holders of a kind with their code state and placement (branch / department / class / section of
+     * the year: a student's enrollment, a teacher's teaching assignments; none for duties).
      *
+     * @param  array{year?: int|null, branch?: list<int>, department?: list<int>, class?: list<int>, section?: list<int>}  $placement
      * @return array{rows: list<array<string, mixed>>, total: int, counts: array<string, int>}
      */
-    public function holders(int $schoolId, int $kind, string $state, string $search, int $page, int $perPage, string $today): array;
+    public function holders(int $schoolId, int $kind, string $state, string $search, int $page, int $perPage, string $today, array $placement = []): array;
 
     /** @return list<array{type: string, id: int, name: string}> people a duty may be given to */
     public function people(int $schoolId): array;
