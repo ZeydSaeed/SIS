@@ -43,7 +43,7 @@ final class PermissionCatalogGradingAuthority implements GradingAuthorityPort
         if ($this->schoolContext->id() !== $schoolId) {
             throw GradingException::forbidden();
         }
-        $user = User::query()->find($userId);
+        $user = $this->user($userId);
         if ($user === null || ! in_array($schoolId, $this->schoolScope->allowedSchoolIds($user), true)) {
             throw GradingException::forbidden();
         }
@@ -56,7 +56,7 @@ final class PermissionCatalogGradingAuthority implements GradingAuthorityPort
 
     public function abilities(int $userId, int $schoolId): array
     {
-        $user = User::query()->find($userId);
+        $user = $this->user($userId);
         if ($user === null || $this->schoolContext->id() !== $schoolId
             || ! in_array($schoolId, $this->schoolScope->allowedSchoolIds($user), true)) {
             return [...array_fill_keys(array_keys(self::MAP), false), GradingAbility::ApproveOwn->value => false];
@@ -75,6 +75,17 @@ final class PermissionCatalogGradingAuthority implements GradingAuthorityPort
     }
 
     /** An active «مدير النظام» role of the user, for every school or for this one. */
+    /**
+     * The signed-in user is already loaded by the guard — reuse it rather than read `users` again on every check
+     * (3–4 reads per «نظام الدرجات» request, 18-page-speed.mdc). Anyone else is read as before.
+     */
+    private function user(int $userId): ?User
+    {
+        $current = auth()->user();
+
+        return $current instanceof User && $current->id === $userId ? $current : User::query()->find($userId);
+    }
+
     private function isSystemAdministrator(int $userId, int $schoolId): bool
     {
         $today = now()->toDateString();

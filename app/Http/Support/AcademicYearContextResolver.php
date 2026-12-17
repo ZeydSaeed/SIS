@@ -21,6 +21,10 @@ final class AcademicYearContextResolver
     public function resolve(?int $requestedId, ?Request $request = null): ?int
     {
         $current = $request ?? request();
+        // Only a routed HTTP request holds the memo: a queue worker's placeholder request lives across jobs.
+        if ($current instanceof Request && $current->route() === null) {
+            return $this->resolveUncached($requestedId, $request);
+        }
         $memoKey = $requestedId !== null && $requestedId >= 1 ? $requestedId : 0;
         /** @var array<int, int|null> $memo */
         $memo = $current instanceof Request ? (array) $current->attributes->get(self::MEMO, []) : [];

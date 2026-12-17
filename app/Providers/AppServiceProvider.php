@@ -3,9 +3,12 @@
 namespace App\Providers;
 
 use App\Database\ProtectedDatabaseGuard;
+use App\Infrastructure\Database\ResettingPostgresConnector;
+use App\Infrastructure\Database\SisPostgresConnection;
 use App\Security\Validation\RobustValidator;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -29,6 +32,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ProtectedDatabaseGuard::class);
+        // PP-014: persistent PostgreSQL connections for the web server, wiped before each request.
+        $this->app->bind('db.connector.pgsql', static fn (): ResettingPostgresConnector => new ResettingPostgresConnector);
+        // PP-016: the school's transaction-local RLS binding is not re-sent when it cannot change anything.
+        Connection::resolverFor('pgsql', static fn ($pdo, string $database, string $prefix, array $config): SisPostgresConnection => new SisPostgresConnection($pdo, $database, $prefix, $config));
     }
 
     public function boot(): void

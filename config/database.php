@@ -103,6 +103,9 @@ return [
             // The session speaks the application's time zone: Laravel writes timestamps without an offset, so a server
             // running in another zone (local: Asia/Baghdad) stored every app-written TIMESTAMPTZ hours off.
             'timezone' => env('DB_TIMEZONE', 'UTC'),
+            // PP-014 (18-page-speed.mdc): `web` = persistent connections for the web server only, wiped before each
+            // request (App\Infrastructure\Database\ResettingPostgresConnector); `always` / `never`.
+            'persistent' => env('DB_PERSISTENT', 'web'),
         ],
 
         'sqlsrv' => [

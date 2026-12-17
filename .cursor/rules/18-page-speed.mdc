@@ -40,6 +40,14 @@ stays ≤ 100 KB (larger → server pagination, `optional`/deferred props). The 
 5. **Writes:** one transaction in the handler; batch inserts/updates (`insert([...rows])`, `upsert`), never a query per
    row; after a write, redirect back and let the page reload only what changed.
 6. **Heavy secondary data** (statistics, history, side summaries) goes in deferred / optional props, not the first paint.
+7. **Connections (PP-014):** the web server keeps persistent PostgreSQL connections (`ResettingPostgresConnector`,
+   `DB_PERSISTENT=web|always|never`); every reuse is wiped first (`ROLLBACK` + `DISCARD ALL`) — never remove the wipe
+   (`PersistentConnectionIsolationPostgreSqlTest` fails without it). Session state belongs to one request only.
+8. **School binding (PP-016):** `SisPostgresConnection` skips `set_config('app.current_school_id', ?, true)` when it
+   cannot change anything (no open transaction, or the same school already bound in this transaction). Keep binding
+   with exactly that statement through `DB::statement`; `SchoolBindingDedupePostgreSqlTest` covers savepoints.
+9. **Query planning counts:** on a fresh connection the first plan of a join can cost 20+ ms. Join only what the
+   screen shows (e.g. `EloquentLeaveReadRepository::base($schoolId, withActors: false)`).
 
 ## 3. Navigation and browsing rules
 
