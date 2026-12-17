@@ -138,6 +138,46 @@ export function resolveSisClassId(classKey: string, classes: SisClassRef[]): num
     return sorted[index]?.id ?? null;
 }
 
+/**
+ * For filters: every class of the year with the key's grade, across all branches and departments (2026-12-17 —
+ * the school now has one «الثاني» per department; the server intersects these with the chosen branch/department).
+ */
+export function resolveSisClassIds(classKey: string, classes: SisClassRef[]): number[] {
+    const label = sisClassLabel(classKey);
+    if (label === '') {
+        return [];
+    }
+    const ids = classes.filter((item) => item.name.trim() === label || item.name.includes(label)).map((item) => item.id);
+    if (ids.length > 0) {
+        return ids;
+    }
+    const single = resolveSisClassId(classKey, classes);
+
+    return single === null ? [] : [single];
+}
+
+/**
+ * For placing students: the one class of the key's grade in a department (each department has its own «الثاني»).
+ * Without a department, or for classes the server sent without one, it falls back to `resolveSisClassId`.
+ */
+export function resolveSisClassIdInDepartment(
+    classKey: string,
+    classes: Array<SisClassRef & { department_id?: number | null }>,
+    departmentId: number | null,
+): number | null {
+    if (departmentId === null) {
+        return resolveSisClassId(classKey, classes);
+    }
+    const ids = resolveSisClassIds(classKey, classes);
+
+    return classes.find((item) => ids.includes(item.id) && item.department_id === departmentId)?.id ?? null;
+}
+
+/** The filter key (1 / 2 / 3) of any class id — the reverse of `resolveSisClassIds`. */
+export function sisClassFilterKey(classId: number, classes: SisClassRef[]): string {
+    return SIS_CLASS_OPTIONS.find((option) => resolveSisClassIds(option.value, classes).includes(classId))?.value ?? '';
+}
+
 /** Map a persisted class row back to the shared UI key (1 / 2 / 3). */
 export function resolveSisClassKey(
     classId: number | null | undefined,

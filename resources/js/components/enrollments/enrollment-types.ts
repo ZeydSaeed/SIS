@@ -40,7 +40,7 @@ export type EnrollmentListItem = {
 
 export type EnrollmentFilterOptions = {
     branches: Array<{ id: number; code: string; name: string }>;
-    classes: Array<{ id: number; code: string; name: string; grade_level_id?: number }>;
+    classes: Array<{ id: number; code: string; name: string; grade_level_id?: number; branch_id?: number | null; department_id?: number | null }>;
     sections: Array<{ id: number; class_id: number; code: string; name: string }>;
     departments: Array<{ id: number; branch_id: number | null; code: string; name: string }>;
     specializations: Array<{

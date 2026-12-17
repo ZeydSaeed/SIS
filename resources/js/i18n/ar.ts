@@ -1087,6 +1087,7 @@ export const ar = {
         noSearchResult: 'لا توجد صفوف مطابقة للبحث.',
         noSections: 'لا توجد شعب في هذا الصف بعد.',
         selectClass: 'اختر صفاً لعرض بياناته وشعبه.',
+        selectDepartment: 'اختر الفرع والاختصاص لعرض الصفوف.',
         noYear: 'لا توجد سنة دراسية حالية — اختر سنة من شريط «تحرير».',
         readOnly: 'عرض فقط — لا تملك صلاحية تعديل الصفوف والشعب.',
         addClass: 'إضافة صف جديد',
@@ -2657,6 +2658,9 @@ export const ar = {
         handoffClear: 'إلغاء التسليم',
         handoffNeedsPlacement:
             'اختر الصف والشعبة من شريط الفلاتر لتسجيل الطلاب المحددين.',
+        placementNeedsDepartment: 'اختر الاختصاص أولاً، ثم الصف.',
+        placementClassNotInDepartment: 'لا يوجد هذا الصف في اختصاص الطلاب المحددين.',
+        placementMixedDepartments: 'الطلاب المحددون في صفوف أو اختصاصات مختلفة — حدّد طلاب اختصاص واحد لتغيير الصف، أو صف واحد لتغيير الشعبة.',
         placementDialogTitle: 'توزيع الطلاب',
         placementDialogHint:
             'حدّد الفرع والاختصاص والصف والشعبة من شريط الفلاتر. اختيار «الكل» لا يغيّر التوزيع.',

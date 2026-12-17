@@ -3,6 +3,21 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-17 (جلسة `850f97b8`) — تصفية «الصف» وإسناده مع صفوف لكل اختصاص (بلا commit)
+
+- **السبب:** بعد إضافة صفوف الفرع الصناعي صار لكل اختصاص «الأول/الثاني/الثالث» خاصّ به، و`resolveSisClassId` يعيد أول صف بالاسم في المدرسة (الأمن السبراني) — فرغت قائمة `/enrollments` عند اختيار اختصاص صناعي مع صف.
+- **التصفية (`/enrollments` العمود الجانبي والشريط، و«المناهج»):** الصف = كل صفوف المرحلة (`resolveSisClassIds`، `sisClassFilterKey`)، والخادم يقاطعها مع الفرع/الاختصاص.
+- **الإسناد (وضع التعديل الجماعي والتسليم):** الصف يُحدَّد داخل اختصاص الطلاب المحددين/المختار (`resolveSisClassIdInDepartment`)؛ الشعبة داخل صف الطلاب المحددين نفسه؛ تحديد مختلط → تنبيه بدل التخمين؛ تغيير الاختصاص في التسليم يُفرغ الصف والشعبة. الخادم يرسل `branch_id`/`department_id` لكل صف في `listFilterOptions` (إضافة فقط).
+- **الملفات:** `sis-class-section-options.ts`، `enrollment-list.tsx`، `enrollment-types.ts`، `curriculum-workspace.tsx`، `ar.ts` (3 رسائل)، `EloquentEnrollmentReadRepository.php`، `EnrollmentReadRepositoryInterface.php` (docblock؛ تنبيه Pint `phpdoc_align` سابق).
+- **الاختبارات:** `types:check` 0؛ PostgreSQL على قاعدة معزولة (حُذفت) `EnrollmentUiTest|PhaseUiCurCurriculumPage|CurriculumScopeTeachers|EnrollStudentApi|UpdateEnrollmentApi` 14/14؛ build 17:06 PASS؛ المتصفح NOT RUN.
+
+## 2026-12-17 (جلسة `850f97b8`) — استيراد 654 طالباً للفرع الصناعي إلى `sis` (PD-033، لا تغيير في الكود)
+
+- **المصدر:** 5 ملفات xlsx في `docs/خاص بالمدرسة/` (الإعلام، التكييف، الكهرباء، المعادن، الميكانيك)، 16 ورقة، 654 اسماً بلا تكرار، 27 «انتساب».
+- **الطريقة:** نسخة قبلها `D:\Projects\sis-db-backups\sis-before-industrial-students-2026-12-17.dump` (1.58MB، 205 جدول بيانات)؛ تمرين كامل على `sis_import_rehearsal` (حُذفت) مع إعادة تشغيل ثانية = 0 جديد (idempotent)؛ ثم `sis` عبر `CreateStudent` + `EnrollStudent` بمفاتيح idempotency ثابتة وتخطي من هو مسجّل بالاسم نفسه في الصف نفسه. تقسيم الاسم: «عبد/ابو/ذو + التالي» و«اسم + الـ…» (مثل «زين العابدين») اسم واحد، ثم الاسم/الأب/الجد/الباقي لقب؛ `full_name` مطابق للقائمة حرفياً.
+- **النتيجة على `sis` (تحقق آلي مقابل الملفات):** 654/654، 0 مفقود، 0 اختلاف (الاسم وأجزاؤه، الفرع/الاختصاص/المرحلة على الطالب والتسجيل، الشعبة، الجنس، التاريخ، الملاحظة)؛ الطلاب 782؛ الرموز `STU-000129..STU-000782` بلا تكرار؛ تسجيلات الأمن السبراني الـ128 كما هي. الأعداد: كهرباء 46/41/56، معادن 53/34/25، ميكانيك 33+34/31/29، إعلام 47/30/45، تكييف 55/55/40.
+- **تنبيه متوقع:** `no_curriculum_for_placement` للـ654 (لا منهج للاختصاصات الصناعية بعد). المتصفح: NOT RUN.
+
 ## 2026-12-17 (جلسة `7dcd85cf`) — PP-021 (ADR-027) و PP-022 (كلفة PHP) و PP-023 مخطَّط (بلا commit)
 
 - PP-022: `scripts/perf-probe.php` خيار `PROBE_PROPS=1` (كلفة كل خاصية عبر إعادة تحميل جزئي بـ `X-Inertia-Partial-Data`؛ الفروق لكل خاصية ضمن الضجيج، أما الخط الأساسي فثابت: الطلاب 40 من 62 ms، الدرجات 62 من 61 ms و44 من 48 استعلاماً ⇒ المتحكمات تحسب مسبقاً). الوسطاء بالإعدادات المستهدفة (نسخة `sis-load`): 7 استعلامات/~3 ms. `OpsWorkspaceBootstrap::isNeeded`: `exists()` بدل `count()`؛ `HandleInertiaRequests`: `opsBootstrap` كسولة. اختبارات: `OpsWorkflowPagesSmoke|NoAcademicYearPages|AcademicYearsPage` 8/8 (قاعدة معزولة). `HandleInertiaRequests.php` كان يفشل pint قبل التعديل (دين سابق، لم يُعَد تنسيقه).

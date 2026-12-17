@@ -52,7 +52,7 @@ interface EnrollmentReadRepositoryInterface
     /**
      * @return array{
      *   branches: list<array{id:int,code:string,name:string}>,
-     *   classes: list<array{id:int,code:string,name:string}>,
+     *   classes: list<array{id:int,code:string,name:string,grade_level_id:int,branch_id:int|null,department_id:int|null}>,
      *   sections: list<array{id:int,class_id:int,code:string,name:string}>,
      *   departments: list<array{id:int,branch_id:int|null,code:string,name:string}>,
      *   specializations: list<array{id:int,department_id:int|null,code:string,name:string}>

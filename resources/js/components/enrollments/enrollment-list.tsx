@@ -52,10 +52,11 @@ import type { YearRow } from '@/components/grading/grading-chrome';
 import { encodeIds, sameIds } from '@/lib/filter-values';
 import { SisListSelect } from '@/components/sis/sis-list-select';
 import {
-    resolveSisClassId,
-    resolveSisClassKey,
+    resolveSisClassIdInDepartment,
+    resolveSisClassIds,
     resolveSisSectionCode,
     resolveSisSectionId,
+    sisClassFilterKey,
     sisClassSelectOptions,
     sisSectionSelectOptions,
 } from '@/lib/sis-class-section-options';
@@ -307,11 +308,10 @@ export function EnrollmentList({
               : i18n.enrollments.gender;
     // Several choices per filter: the class keys / section codes (A, B, C) the chosen ids stand for. The first one
     // stays the «current» value for the single-choice modes (placement edit, hand-off) and the cascades.
-    const classKeys = [...new Set(filters.class_id.map((id) => resolveSisClassKey(id, filterOptions.classes)).filter((key) => key !== ''))];
+    const classKeys = [...new Set(filters.class_id.map((id) => sisClassFilterKey(id, filterOptions.classes)).filter((key) => key !== ''))];
     const sectionCodes = [...new Set(filters.section_id.map((id) => resolveSisSectionCode(id, filterOptions.sections)).filter((code) => code !== ''))];
     const branchValues = filters.branch_id.map(String);
     const departmentValues = filters.department_id.map(String);
-    const classValue = classKeys[0] ?? '';
     const sectionValue = sectionCodes[0] ?? '';
     const branchValue = branchValues[0] ?? '';
     const departmentIdValue = departmentValues[0] ?? '';
@@ -891,6 +891,22 @@ export function EnrollmentList({
         ],
     );
 
+    /**
+     * The department and class the selected rows share (2026-12-17): a class or section is picked by grade / letter,
+     * and each department has its own «الثاني», so it is resolved inside theirs. `undefined` = they differ.
+     */
+    const selectedPlacement = useCallback((): { departmentId: number | null | undefined; classId: number | null | undefined } => {
+        const ids = new Set(resolveActionIds().map(Number));
+        const picked = rows.filter((row) => ids.has(Number(row.id)));
+        const departments = new Set(picked.map((row) => row.department_id ?? null));
+        const classes = new Set(picked.map((row) => row.class_id));
+
+        return {
+            departmentId: departments.size === 1 ? [...departments][0] : departments.size === 0 ? null : undefined,
+            classId: classes.size === 1 ? [...classes][0] : classes.size === 0 ? null : undefined,
+        };
+    }, [resolveActionIds, rows]);
+
     const applyPlacementPatch = useCallback(
         (payload: {
             class_id?: number;
@@ -1055,6 +1071,12 @@ export function EnrollmentList({
 
                 if ('department_id' in patch && patch.department_id !== current.department_id) {
                     next.specialization_id = '';
+                }
+
+                // Each department has its own classes (2026-12-17): a new branch/department drops the chosen class.
+                if (next.department_id !== current.department_id && !('class_id' in patch)) {
+                    next.class_id = '';
+                    next.section_id = '';
                 }
 
                 if (next.class_id !== '' && next.section_id !== '') {
@@ -1286,9 +1308,7 @@ export function EnrollmentList({
                 options: sisClassSelectOptions(),
                 onChange: (values) =>
                     visitList({
-                        class_id: values
-                            .map((key) => resolveSisClassId(key, filterOptions.classes))
-                            .filter((id): id is number => id !== null),
+                        class_id: values.flatMap((key) => resolveSisClassIds(key, filterOptions.classes)),
                         section_id: [],
                     }),
             },
@@ -1517,18 +1537,33 @@ export function EnrollmentList({
                                               type: 'single',
                                               label: i18n.enrollments.filterByClass,
                                               disabled: filtersBusy,
-                                              value: isHandoffMode
-                                                  ? resolveSisClassKey(
-                                                        handoffDraft.class_id === '' ? null : Number(handoffDraft.class_id),
-                                                        filterOptions.classes,
-                                                    )
+                                              value: isHandoffMode && handoffDraft.class_id !== ''
+                                                  ? sisClassFilterKey(Number(handoffDraft.class_id), filterOptions.classes)
                                                   : '',
                                               options: [{ value: '', label: i18n.enrollments.allClasses }, ...sisClassSelectOptions()],
                                               onChange: (next) => {
                                                   if (filtersBusy) {
                                                       return;
                                                   }
-                                                  const classId = next === '' ? null : resolveSisClassId(next, filterOptions.classes);
+                                                  const departmentId = isHandoffMode
+                                                      ? (handoffDraft.department_id === '' ? null : Number(handoffDraft.department_id))
+                                                      : selectedPlacement().departmentId;
+                                                  if (departmentId === undefined) {
+                                                      showWarning(i18n.enrollments.placementMixedDepartments);
+
+                                                      return;
+                                                  }
+                                                  if (next !== '' && departmentId === null && resolveSisClassIds(next, filterOptions.classes).length > 1) {
+                                                      showWarning(i18n.enrollments.placementNeedsDepartment);
+
+                                                      return;
+                                                  }
+                                                  const classId = next === '' ? null : resolveSisClassIdInDepartment(next, filterOptions.classes, departmentId);
+                                                  if (next !== '' && classId === null) {
+                                                      showWarning(i18n.enrollments.placementClassNotInDepartment);
+
+                                                      return;
+                                                  }
                                                   if (isHandoffMode) {
                                                       patchHandoffDraft({
                                                           class_id: classId === null ? '' : String(classId),
@@ -1566,13 +1601,17 @@ export function EnrollmentList({
                                                   if (filtersBusy || next === '') {
                                                       return;
                                                   }
+                                                  // In the edit mode the section belongs to the selected rows' own class.
                                                   const classId = isHandoffMode
                                                       ? handoffDraft.class_id === ''
                                                           ? null
                                                           : Number(handoffDraft.class_id)
-                                                      : classValue === ''
-                                                        ? null
-                                                        : resolveSisClassId(classValue, filterOptions.classes);
+                                                      : selectedPlacement().classId;
+                                                  if (classId === undefined) {
+                                                      showWarning(i18n.enrollments.placementMixedDepartments);
+
+                                                      return;
+                                                  }
                                                   if (classId === null) {
                                                       showWarning(i18n.enrollments.handoffNeedsPlacement);
 
@@ -1615,7 +1654,7 @@ export function EnrollmentList({
         applyPlacementPatch,
         listFilterSpecs,
         branchValue,
-        classValue,
+        selectedPlacement,
         clearStructureFilters,
         departmentIdValue,
         filterDepartments,

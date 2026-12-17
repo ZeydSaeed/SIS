@@ -134,7 +134,7 @@ final class EloquentEnrollmentReadRepository implements EnrollmentReadRepository
             ->where('school_id', $schoolId)
             ->where('status', 1)
             ->orderBy('id')
-            ->select(['id', 'code', 'name', 'grade_level_id']);
+            ->select(['id', 'code', 'name', 'grade_level_id', 'branch_id', 'department_id']);
         if ($academicYearId !== null) {
             $classesQuery->where('academic_year_id', $academicYearId);
         }
@@ -144,6 +144,8 @@ final class EloquentEnrollmentReadRepository implements EnrollmentReadRepository
                 'code' => (string) $row->code,
                 'name' => (string) $row->name,
                 'grade_level_id' => (int) $row->grade_level_id,
+                'branch_id' => $row->branch_id !== null ? (int) $row->branch_id : null,
+                'department_id' => $row->department_id !== null ? (int) $row->department_id : null,
             ])
             ->values()
             ->all();

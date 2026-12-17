@@ -82,8 +82,8 @@ import {
     writeStoredListPage,
 } from '@/lib/sis-list-page-storage';
 import {
-    resolveSisClassId,
-    resolveSisClassKey,
+    resolveSisClassIds,
+    sisClassFilterKey,
     sisClassLabel,
     sisClassSelectOptions,
 } from '@/lib/sis-class-section-options';
@@ -797,7 +797,7 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
         }
 
         return joinSelection(
-            filters.class_id.map((id) => resolveSisClassKey(id, filterOptions.classes)).filter((key) => key !== ''),
+            [...new Set(filters.class_id.map((id) => sisClassFilterKey(id, filterOptions.classes)).filter((key) => key !== ''))],
         );
     });
     const branchSel = splitSelection(selectedBranch);
@@ -911,8 +911,7 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
         }
 
         const classIds = splitSelection(stored.classKey)
-            .map((key) => resolveSisClassId(key, filterOptions.classes))
-            .filter((id): id is number => id !== null);
+            .flatMap((key) => resolveSisClassIds(key, filterOptions.classes));
         const yearId =
             stored.year !== ''
                 ? Number(stored.year)
@@ -1091,8 +1090,7 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
                     setSelectedClass(joinSelection(values));
                     visitIndex({
                         class_id: values
-                            .map((key) => resolveSisClassId(key, filterOptions.classes))
-                            .filter((id): id is number => id !== null),
+                            .flatMap((key) => resolveSisClassIds(key, filterOptions.classes)),
                         grade_level_id: [],
                         all_curricula: false,
                     });
