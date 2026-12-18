@@ -249,6 +249,7 @@ type RibbonGroup = {
     items?: RibbonItem[];
     custom?: ReactNode;
     folded?: boolean;
+    center?: boolean;
 };
 
 const FILE_RIBBON_GROUPS: RibbonGroup[] = [
@@ -805,12 +806,13 @@ export function TitleBarRibbon({
                               (group) =>
                                   !(isTimetablePage && group.id === 'style'),
                           );
-    const groups: RibbonGroup[] = [
+    const listed: RibbonGroup[] = [
         ...pageGroups.map((group): RibbonGroup => ({
             id: group.id,
             label: group.label,
             custom: group.custom,
             folded: group.folded,
+            center: group.center,
             items: group.custom
                 ? undefined
                 : group.commands.map((command) => ({
@@ -828,6 +830,11 @@ export function TitleBarRibbon({
         })),
         ...staticGroups,
     ];
+    // A group marked `center` sits in the middle of the tab's groups (owner's request, 2026-12-18: «الترويسة»).
+    const centered = listed.filter((group) => group.center);
+    const others = listed.filter((group) => !group.center);
+    const middle = Math.ceil(others.length / 2);
+    const groups: RibbonGroup[] = centered.length === 0 ? listed : [...others.slice(0, middle), ...centered, ...others.slice(middle)];
     const isEnrollmentsRibbon = groups.some((group) =>
         group.id.startsWith('enrollment-'),
     );

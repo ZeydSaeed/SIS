@@ -432,6 +432,9 @@ class ArchitectureServiceProvider extends ServiceProvider
             $app->make(StudentImportProfile::class),
         ]));
         $this->app->bind(OrganizationAppearanceRepositoryInterface::class, EloquentOrganizationAppearanceRepository::class);
+        // «ترويسة الصفحات»: scoped — the heading is read once per request (shared prop + any page), never across requests.
+        $this->app->scoped(\App\Application\Organization\Contracts\PageHeadingStorePort::class, \App\Infrastructure\Persistence\Organization\EloquentPageHeadingStore::class);
+        $this->app->bind(\App\Application\Organization\Contracts\PageHeadingAuthorityPort::class, \App\Infrastructure\Organization\PermissionPageHeadingAuthority::class);
         $this->app->bind(BranchRepositoryInterface::class, EloquentBranchRepository::class);
         $this->app->bind(BranchStructureRepositoryInterface::class, EloquentBranchStructureRepository::class);
         $this->app->bind(DepartmentRepositoryInterface::class, EloquentDepartmentRepository::class);

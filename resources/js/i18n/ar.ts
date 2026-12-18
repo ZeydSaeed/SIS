@@ -6,6 +6,7 @@ import { arCommittee } from '@/i18n/ar-committee';
 import { arUsers } from '@/i18n/ar-users';
 import { arIdCodes } from '@/i18n/ar-id-codes';
 import { arIdCards } from '@/i18n/ar-id-cards';
+import { arPageHeading } from '@/i18n/ar-page-heading';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -15,6 +16,7 @@ import { arIdCards } from '@/i18n/ar-id-cards';
  */
 export const ar = {
     grading: arGrading,
+    pageHeading: arPageHeading,
     users: arUsers,
     committee: arCommittee,
     idCodes: arIdCodes,
@@ -390,6 +392,11 @@ export const ar = {
         },
         appearance: {
             updated: 'تم حفظ الاختصار واللون.',
+        },
+        page_heading: {
+            saved: 'حُفظت ترويسة الصفحات.',
+            invalid: 'لم تُحفظ الترويسة: قيمة خارج حدودها.',
+            forbidden: 'لا تملك صلاحية تحرير ترويسة الصفحات.',
         },
     },
     imports: {

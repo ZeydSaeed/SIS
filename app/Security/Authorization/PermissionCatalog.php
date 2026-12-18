@@ -17,6 +17,9 @@ namespace App\Security\Authorization;
  */
 final class PermissionCatalog
 {
+    /** «ترويسة الصفحات» (owner's request, 2026-12-18): edit the school's one heading that every page shows. */
+    public const PAGE_HEADING_MANAGE = 'organization.heading.manage';
+
     /**
      * module => [Arabic name, English name, icon key, parents (a code, or a prefix ending in "."), base permission].
      *
@@ -108,6 +111,7 @@ final class PermissionCatalog
             ],
             'المظهر' => [
                 'organization.appearance.manage' => 'ألوان الهيكل ومظهره',
+                self::PAGE_HEADING_MANAGE => 'تحرير ترويسة الصفحات (لكل صفحات المدرسة)',
             ],
         ],
         'academic' => [
@@ -483,6 +487,17 @@ final class PermissionCatalog
         'curriculum.plans.apply' => ['enrollment.'],
     ];
 
+    /**
+     * Fine permissions given ONLY to the roles holding one of these (instead of every holder of the module's parents):
+     * the page heading changes every page of the school, so it goes to whoever configured the gradebook's heading
+     * before (`exam.type.manage`) and to the school managers — not to every enrollment or timetable role.
+     *
+     * @var array<string, list<string>>
+     */
+    private const ONLY_PARENTS = [
+        self::PAGE_HEADING_MANAGE => [Permission::EXAM_TYPE_MANAGE, Permission::ORGANIZATION_SCHOOLS_MANAGE],
+    ];
+
     /** Permissions that change official records or access — the users page marks them. */
     public const SENSITIVE = [
         'security.users.password', 'security.users.roles', 'security.users.status', 'security.roles.permissions', 'security.manage_users',
@@ -539,6 +554,7 @@ final class PermissionCatalog
         'organization.classes-sections.index' => 'organization.classes.view',
         'organization.classes-sections.appearance' => 'organization.appearance.manage',
         'organization.appearance.update' => 'organization.appearance.manage',
+        'organization.page-heading.*' => self::PAGE_HEADING_MANAGE,
         'organization.classes.delete' => 'organization.classes.delete',
         'organization.sections.delete' => 'organization.classes.delete',
         'organization.classes.deactivate' => 'organization.classes.status',
@@ -693,7 +709,6 @@ final class PermissionCatalog
         'exams.gradebook.export' => 'grading.gradebook.export',
         'exams.results.export' => 'grading.gradebook.export',
         'exams.transcript.export' => 'grading.gradebook.export',
-        'exams.gradebook.heading' => 'grading.gradebook.format',
         'exams.format.save' => 'grading.gradebook.format',
         'exams.gradebook.transition' => 'grading.sheets.transition',
         'exams.review' => 'grading.review.view',
@@ -909,7 +924,7 @@ final class PermissionCatalog
             if (! $def['fine']) {
                 continue;
             }
-            foreach ([...self::MODULES[$def['module']][3], ...(self::EXTRA_PARENTS[$def['code']] ?? [])] as $parent) {
+            foreach (self::ONLY_PARENTS[$def['code']] ?? [...self::MODULES[$def['module']][3], ...(self::EXTRA_PARENTS[$def['code']] ?? [])] as $parent) {
                 $hit = str_ends_with($parent, '.')
                     ? array_filter($base, static fn (string $c): bool => str_starts_with($c, $parent)) !== []
                     : in_array($parent, $base, true);

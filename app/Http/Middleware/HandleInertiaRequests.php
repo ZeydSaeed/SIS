@@ -82,6 +82,7 @@ class HandleInertiaRequests extends Middleware
                 : [],
             // EXAMIS U-02: the «نتائجي» sidebar entry (name only since its page was removed, 2026-12-13) only for viewers the portal results gate admits.
             // R-09: a portal-only account (student / guardian) sees no staff modules in the sidebar.
+            ...$this->pageHeadingProps($request),
             'portalNav' => fn () => [
                 'results' => $request->user()?->can('viewPortalOfficial') ?? false,
                 'portalOnly' => $request->user() !== null && app(\App\Security\Authorization\PortalPartyAccessService::class)->isPortalOnly($request->user()),
@@ -101,6 +102,33 @@ class HandleInertiaRequests extends Middleware
                 // «المستخدمون»: the temporary passwords of the last reset, shown once (2026-12-09).
                 'usersSecrets' => fn () => $request->session()->get('usersSecrets'),
             ],
+        ];
+    }
+
+    /**
+     * «ترويسة الصفحات» (owner's request, 2026-12-18): the school's one heading for every page (single source:
+     * organization.page_settings). Sent once — the browser keeps it under `page-heading:{school}:{version}` and the
+     * server resends it only when the version (or the school) changes; a partial reload skips it entirely (the page
+     * keeps the one it has). Cost on a full visit: one indexed read, memoised for the request.
+     *
+     * @return array<string, mixed>
+     */
+    private function pageHeadingProps(Request $request): array
+    {
+        if ($request->user() === null || $request->header(\Inertia\Support\Header::PARTIAL_COMPONENT) !== null) {
+            return [];
+        }
+        $schoolId = app(SchoolContext::class)->id();
+        if ($schoolId === null) {
+            return ['pageHeading' => null, 'pageHeadingCanEdit' => false];
+        }
+        $stored = app(\App\Application\Organization\Contracts\PageHeadingStorePort::class)->find($schoolId);
+        $version = $stored['version'] ?? 0;
+
+        return [
+            'pageHeading' => \Inertia\Inertia::once(static fn (): array => ['version' => $version, 'template' => $stored['settings'] ?? null])
+                ->as("page-heading:{$schoolId}:{$version}"),
+            'pageHeadingCanEdit' => fn (): bool => app(\App\Application\Organization\Contracts\PageHeadingAuthorityPort::class)->canEdit((int) $request->user()?->id, $schoolId),
         ];
     }
 

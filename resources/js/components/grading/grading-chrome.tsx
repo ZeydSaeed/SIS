@@ -81,6 +81,7 @@ import {
 } from '@/components/sis/shell-panels';
 import { SystemRail, SystemShellLayout } from '@/components/sis/system-shell';
 import { t } from '@/i18n';
+import { headingForPrint } from '@/lib/print-page-data';
 
 /** The «نظام الدرجات» sections, in the rail's order — each with its own icon and colour (system tones only). */
 export type GradingSection =
@@ -458,6 +459,12 @@ function printPage(title: string): void {
     const landscape = widest > 718;
     const room = landscape ? 1040 : 712;
     const scale = widest > room ? room / widest : 1;
+    // «ترويسة الصفحات» (when shown) on top of the printed copy, whole and fitted to the paper.
+    copy.querySelectorAll('[data-page-heading]').forEach((el) => el.remove());
+    const heading = headingForPrint(room, scale);
+    if (heading !== null) {
+        copy.prepend(heading);
+    }
     const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((el) => el.outerHTML).join('');
     const css = `
         @page { size: A4 ${landscape ? 'landscape' : 'portrait'}; margin: 10mm; }

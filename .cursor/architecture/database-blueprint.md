@@ -145,6 +145,22 @@
 
 Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مختبر كهرباء، مختبر كيمياء، ورشة، ورشة صناعية، قاعة، غرفة أخرى. Hard DELETE rejected (`organization.reject_room_types_delete`). A type in use by active rooms cannot be retired.
 
+### `organization.page_settings` (2026-12-18, migration `2026_12_18_120000_create_organization_page_settings`)
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK (identity) |
+| school_id | BIGINT | NOT NULL, FK → schools (RESTRICT) |
+| key | VARCHAR(40) | NOT NULL — `page_heading` |
+| settings | JSONB | NOT NULL DEFAULT '{}', CHECK object |
+| version | INT | NOT NULL DEFAULT 1, CHECK ≥ 1 — +1 on every save |
+| updated_by | BIGINT | nullable (users.id, no FK — as `grading.page_settings`) |
+| created_at / updated_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() |
+
+**Indexes:** `UNIQUE(school_id, key)` (the only read: one row by school + key). ENABLE + FORCE RLS on `school_id` (`org_page_settings_school_isolation`); DELETE rejected (`organization.reject_page_settings_delete`, ENABLE ALWAYS) — rows are replaced (upsert, version + 1).
+
+«ترويسة الصفحات» (owner's request, 2026-12-18; PD-036): the school's ONE heading shown on every page (single source). Rules: `App\Application\Organization\Support\PageHeadingTemplate`; written by `SavePageHeadingHandler` (`organization.heading.manage`); read once per request by `EloquentPageHeadingStore` (scoped) into the shared Inertia prop `pageHeading` (once-prop keyed by school + version; skipped on partial reloads). The migration copied each school's latest `grading.page_settings.register_heading` (any year); those grading rows are no longer read.
+
 **Display attributes (2026-10-08, same migration):** `abbreviation VARCHAR(20)` + `color_hue SMALLINT CHECK 0–359` (both nullable; NULL = default) also on `organization.branches`, `organization.departments`, `curriculum.subjects`, `teachers.teachers`, `enrollment.classes`, `enrollment.sections`. Written only by the owning page (UpdateSubject fields, UpdateTeacherAppearance, UpdateOrganizationAppearance, UpdateStructureAppearance); the timetable reads them (`displayCatalog`) and never copies them.
 
 ---
@@ -1571,7 +1587,7 @@ Queued report files (CSV / PDF) built by `GenerateAttendanceReportExportJob`; th
 
 ### `grading.page_settings` (2026-12-04, migration `2026_12_05_120000_create_grading_page_settings`)
 
-> Settings of the «نظام الدرجات» pages: `school_id`, `academic_year_id`, `key` (`format` = the marks' colour rules), `settings JSONB` (object), `version`, `updated_by`, timestamps; UNIQUE (school, year, key); FORCE RLS; DELETE rejected.
+> Settings of the «نظام الدرجات» pages: `school_id`, `academic_year_id`, `key` (`format` = the marks' colour rules), `settings JSONB` (object), `version`, `updated_by`, timestamps; UNIQUE (school, year, key); FORCE RLS; DELETE rejected. Key `register_heading` (the gradebook's heading per year) is superseded on 2026-12-18 by `organization.page_settings.page_heading` (one per school, every page); its rows stay (no delete) and are not read.
 
 ### `grading.item_types` (2026-12-04, migration `2026_12_05_100000_grading_item_functions_and_types`)
 

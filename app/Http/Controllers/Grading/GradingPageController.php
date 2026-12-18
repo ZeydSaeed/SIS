@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers\Grading;
 
-use App\Application\Grading\Commands\SaveRegisterHeadingHandler;
-use App\Application\Grading\Contracts\GradingSettingsStorePort;
 use App\Application\Grading\Contracts\GradingStatusStore;
 use App\Application\Grading\Contracts\SectionEntryReadPort;
 use App\Application\Grading\Queries\GetStudentProfileHandler;
@@ -112,8 +110,6 @@ final class GradingPageController extends GradingController
             'register' => $register,
             'registers' => $registers,
             'subject_ids' => $subjectIds,
-            // «ترويسة سجل الدرجات»: the school's edited heading for the year (null = the default layout).
-            'registerHeading' => app(GradingSettingsStorePort::class)->find($this->schoolId(), $yearId, SaveRegisterHeadingHandler::KEY)['settings'] ?? null,
             'sheet' => $sheet,
             'sheetError' => $sheetError,
             'rowErrors' => $request->session()->get('grading_errors', []),

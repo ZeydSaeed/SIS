@@ -39,6 +39,8 @@ export type PageRibbonGroup = {
     custom?: ReactNode;
     /** Always shown folded: one button (icon, label, arrow) that opens the group's commands under it. */
     folded?: boolean;
+    /** Placed in the middle of its tab's groups, whatever the page adds around it (e.g. «الترويسة» in «تحرير»). */
+    center?: boolean;
 };
 
 export type PageRibbonRegistration = {
@@ -326,19 +328,10 @@ export function useRegisterPageRibbon(tab: PageRibbonTab, groups: PageRibbonGrou
     const ownerId = useId();
     const setOwner = useContext(PageRibbonContext)?.setOwner;
 
+    // Updated in place (the owner keeps its place in the strip, so a group no longer jumps when one of its buttons
+    // changes, 2026-12-18); removed only when the registering component goes away.
     useLayoutEffect(() => {
-        if (!setOwner) {
-            return;
-        }
-
-        if (groups.length === 0) {
-            setOwner(ownerId, null);
-
-            return () => setOwner(ownerId, null);
-        }
-
-        setOwner(ownerId, { tab, groups });
-
-        return () => setOwner(ownerId, null);
+        setOwner?.(ownerId, groups.length === 0 ? null : { tab, groups });
     }, [tab, groups, ownerId, setOwner]);
+    useLayoutEffect(() => () => setOwner?.(ownerId, null), [ownerId, setOwner]);
 }

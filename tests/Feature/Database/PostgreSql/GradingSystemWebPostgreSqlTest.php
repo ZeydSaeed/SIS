@@ -4,6 +4,7 @@ namespace Tests\Feature\Database\PostgreSql;
 
 use App\Database\SchemaHelper;
 use App\Database\StudentGradesPartitionManager;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use Database\Seeders\SecurityPermissionSeeder;
 use Illuminate\Database\Query\Builder;
@@ -197,34 +198,96 @@ final class GradingSystemWebPostgreSqlTest extends PostgreSqlIntegrationTestCase
     }
 
     #[Test]
-    public function the_register_heading_is_saved_as_clean_data_by_whoever_configures_grading(): void
+    public function the_page_heading_is_one_per_school_shown_on_every_page_and_saved_by_its_editors(): void
     {
         $s = $this->scene();
         $box = ['id' => 'title', 'text' => 'سجل درجات الطلبة {السنة}', 'x' => 30, 'y' => 0, 'w' => 40, 'font' => 'Tahoma', 'size' => 22, 'bold' => true, 'italic' => false, 'underline' => true, 'align' => 'center', 'color' => '#1B263B'];
         $template = ['height' => 120, 'border' => true, 'margins' => ['top' => 10, 'right' => 18, 'bottom' => 10, 'left' => 18], 'boxes' => [$box]];
-        $post = fn (User $as, array $tpl, string $key) => $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->from('/exams/gradebook')
-            ->post('/exams/gradebook/heading', ['academic_year_id' => $s['year'], 'template' => $tpl], ['X-Idempotency-Key' => $key]);
-        $stored = fn () => DB::table('grading.page_settings')->where('school_id', $s['school'])->where('academic_year_id', $s['year'])->where('key', 'register_heading')->value('settings');
+        $put = fn (User $as, array $tpl, string $key) => $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->from('/exams/gradebook')
+            ->put('/organization/page-heading', ['template' => $tpl], ['X-Idempotency-Key' => $key]);
+        $row = fn () => DB::table('organization.page_settings')->where('school_id', $s['school'])->where('key', 'page_heading')->first(['settings', 'version']);
+        $stored = fn () => json_decode((string) $row()?->settings, true);
 
-        // A teacher may not change the school's heading.
-        $post($this->user('GradesTeacher', $s['school']), $template, 'head-t')->assertSessionHas('error');
-        $this->assertNull($stored());
+        // A teacher may not change the school's heading: the route's permission stops it (the handler checks it again).
+        $teacher = $this->user('GradesTeacher', $s['school']);
+        $put($teacher, $template, 'head-t')->assertForbidden();
+        $this->assertNull($row());
 
+        // Whoever configured the gradebook's heading before (exam.type.manage → organization.heading.manage) edits it.
         $manager = $this->user('GradesManager', $s['school']);
-        $post($manager, $template, 'head-1')->assertSessionHas('success');
-        $saved = json_decode((string) $stored(), true);
+        $put($manager, $template, 'head-1')->assertSessionHas('success', 'flash.page_heading.saved');
+        $saved = $stored();
+        $this->assertSame(1, (int) $row()->version);
         $this->assertSame('سجل درجات الطلبة {السنة}', $saved['boxes'][0]['text']);
         $this->assertSame('#1b263b', $saved['boxes'][0]['color']);
         $this->assertSame('Tahoma', $saved['boxes'][0]['font']);
+        // A template saved without the shape settings keeps its look: white fill, Oxford frame 1.5 px solid.
+        $this->assertSame('#ffffff', $saved['fill']);
+        $this->assertSame('#1b263b', $saved['borderColor']);
+        $this->assertEquals(1.5, $saved['borderWidth']);
+        $this->assertSame('solid', $saved['borderStyle']);
+        // The same key again is a replay: nothing changes.
+        $put($manager, [...$template, 'height' => 200], 'head-1')->assertSessionHas('success');
+        $this->assertSame(1, (int) $row()->version);
+        $this->assertSame(120, $stored()['height']);
 
-        // A font outside the school's set or a markup-like id is refused; nothing changes.
-        $post($manager, [...$template, 'boxes' => [[...$box, 'font' => 'Comic Sans']]], 'head-2')->assertSessionHasErrors('template.boxes.0.font');
-        $post($manager, [...$template, 'boxes' => [[...$box, 'id' => '<b>x</b>']]], 'head-3')->assertSessionHasErrors('template.boxes.0.id');
-        $this->assertSame('Tahoma', json_decode((string) $stored(), true)['boxes'][0]['font']);
+        // «تنسيق الشكل»: no fill (null), a frame colour, thickness and kind are kept; each save is a new version.
+        $put($manager, [...$template, 'fill' => null, 'borderColor' => '#415A77', 'borderWidth' => 3, 'borderStyle' => 'double'], 'head-s1')->assertSessionHas('success');
+        $shaped = $stored();
+        $this->assertSame(2, (int) $row()->version);
+        $this->assertArrayHasKey('fill', $shaped);
+        $this->assertNull($shaped['fill']);
+        $this->assertSame('#415a77', $shaped['borderColor']);
+        $this->assertEquals(3, $shaped['borderWidth']);
+        $this->assertSame('double', $shaped['borderStyle']);
 
-        // The page hands the stored heading to the register.
-        $this->actingAs($manager)->withSession(['current_school_id' => $s['school']])->get('/exams/gradebook?academic_year_id='.$s['year'].'&subject_id='.$s['subject'].'&section_id='.$s['section'])
-            ->assertOk()->assertInertia(fn ($a) => $a->where('registerHeading.boxes.0.id', 'title'));
+        // Out of the rules: refused by the request, nothing changes.
+        $put($manager, [...$template, 'borderStyle' => 'groove'], 'head-w2')->assertSessionHasErrors('template.borderStyle');
+        $put($manager, [...$template, 'borderWidth' => 40], 'head-w3')->assertSessionHasErrors('template.borderWidth');
+        $put($manager, [...$template, 'fill' => 'red; x:url(y)'], 'head-s2')->assertSessionHasErrors('template.fill');
+        $put($manager, [...$template, 'borderColor' => 'blue'], 'head-s3')->assertSessionHasErrors('template.borderColor');
+        $put($manager, [...$template, 'boxes' => [[...$box, 'font' => 'Comic Sans']]], 'head-2')->assertSessionHasErrors('template.boxes.0.font');
+        $put($manager, [...$template, 'boxes' => [[...$box, 'id' => '<b>x</b>']]], 'head-3')->assertSessionHasErrors('template.boxes.0.id');
+        $put($manager, $template, '')->assertSessionHasErrors('X-Idempotency-Key');
+        $this->assertSame(2, (int) $row()->version);
+        $this->assertNull($stored()['fill']);
+
+        // Rows are replaced, never deleted.
+        try {
+            // A savepoint: the refused statement must not abort the test's own transaction.
+            DB::transaction(fn () => DB::table('organization.page_settings')->where('school_id', $s['school'])->delete());
+            $this->fail('A page heading row was deleted.');
+        } catch (QueryException $e) {
+            $this->assertStringContainsString('never deleted', $e->getMessage());
+        }
+
+        // Every page gets the one heading (any page — here the gradebook and the review) and who may edit it.
+        $visit = fn (User $as, string $url, array $headers = []) => $this->actingAs($as)->withSession(['current_school_id' => $s['school']])->get($url, $headers);
+        foreach (['/exams/gradebook?academic_year_id='.$s['year'].'&subject_id='.$s['subject'].'&section_id='.$s['section'], '/exams/review?academic_year_id='.$s['year']] as $url) {
+            $visit($manager, $url)->assertOk()->assertInertia(fn ($a) => $a
+                ->where('pageHeading.version', 2)
+                ->where('pageHeading.template.boxes.0.id', 'title')
+                ->where('pageHeading.template.borderStyle', 'double')
+                ->where('pageHeadingCanEdit', true));
+        }
+        $visit($teacher, '/exams/gradebook?academic_year_id='.$s['year'])->assertOk()->assertInertia(fn ($a) => $a
+            ->where('pageHeading.version', 2)->where('pageHeadingCanEdit', false));
+
+        // Sent once: a browser that already holds this version is not sent the template again; a new version is.
+        $inertia = ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request())];
+        $once = 'page-heading:'.$s['school'].':2';
+        $fresh = $visit($manager, '/exams/review?academic_year_id='.$s['year'], $inertia)->assertOk()->json();
+        $this->assertSame(2, $fresh['props']['pageHeading']['version'] ?? null);
+        $this->assertArrayHasKey($once, $fresh['onceProps'] ?? []);
+        $kept = $visit($manager, '/exams/review?academic_year_id='.$s['year'], [...$inertia, 'X-Inertia-Except-Once-Props' => $once])->assertOk()->json();
+        $this->assertArrayNotHasKey('pageHeading', $kept['props']);
+        $this->assertArrayHasKey('pageHeadingCanEdit', $kept['props']);
+        $put($manager, $template, 'head-v3')->assertSessionHas('success');
+        $next = $visit($manager, '/exams/review?academic_year_id='.$s['year'], [...$inertia, 'X-Inertia-Except-Once-Props' => $once])->assertOk()->json();
+        $this->assertSame(3, $next['props']['pageHeading']['version'] ?? null);
+        // A partial reload does not read it at all (the page keeps the one it has).
+        $partial = $visit($manager, '/exams/review?academic_year_id='.$s['year'], [...$inertia, 'X-Inertia-Partial-Component' => $fresh['component'], 'X-Inertia-Partial-Data' => 'flash'])->assertOk()->json();
+        $this->assertArrayNotHasKey('pageHeading', $partial['props']);
     }
 
     #[Test]

@@ -218,6 +218,40 @@ export function copyShownData(root: HTMLElement): HTMLElement {
     return copy;
 }
 
+/**
+ * «ترويسة الصفحات» for a printed copy, when it is shown on the screen (owner's request, 2026-12-18): the whole
+ * heading as it looks — kept at its screen width and height (its boxes are placed in % and px of that box, so a
+ * narrower paper would wrap and cut them), then scaled as one piece to the paper's width, never split over pages.
+ * `room` = the paper's width in CSS px; `pageScale` = the zoom the printed page already applies.
+ */
+export function headingForPrint(room: number, pageScale: number): HTMLElement | null {
+    const live = document.querySelector<HTMLElement>('.sis-page-surface [data-page-heading]');
+    const sheet = live?.querySelector<HTMLElement>('.sis-reg-head');
+    if (!live || !sheet || notShown(live)) {
+        return null;
+    }
+    const width = sheet.getBoundingClientRect().width;
+    const height = sheet.getBoundingClientRect().height;
+    if (width <= 0 || height <= 0) {
+        return null;
+    }
+    const copy = live.cloneNode(true) as HTMLElement;
+    copy.removeAttribute('data-page-heading');
+    copy.setAttribute('data-print-heading', '');
+    const fit = Math.min(1, room / width);
+    copy.style.setProperty('padding', '0', 'important');
+    copy.style.setProperty('margin', '0 0 4mm', 'important');
+    copy.style.setProperty('zoom', String(fit / (pageScale || 1)), 'important');
+    copy.style.setProperty('break-inside', 'avoid', 'important');
+    const sheetCopy = copy.querySelector<HTMLElement>('.sis-reg-head');
+    sheetCopy?.style.setProperty('width', `${width}px`, 'important');
+    sheetCopy?.style.setProperty('height', `${height}px`, 'important');
+    copy.querySelector<HTMLElement>('.sis-reg-head__area')?.style.setProperty('height', '100%', 'important');
+    copy.querySelector<HTMLElement>('.sis-reg-head-wrap')?.style.setProperty('margin', '0', 'important');
+
+    return copy;
+}
+
 function printHtml(html: string): void {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
@@ -262,6 +296,12 @@ function printShown(root: HTMLElement, title: string): void {
     const landscape = widest > 718;
     const room = landscape ? 1040 : 712;
     const scale = widest > room ? room / widest : 1;
+    // «ترويسة الصفحات» on top, whole (also when the copied root holds it: that copy is replaced).
+    copy.querySelectorAll('[data-page-heading]').forEach((el) => el.remove());
+    const heading = headingForPrint(room, scale);
+    if (heading !== null) {
+        copy.prepend(heading);
+    }
     const dir = document.documentElement.dir || 'rtl';
     const lang = document.documentElement.lang || 'ar';
     const styles = [
@@ -283,6 +323,18 @@ function printShown(root: HTMLElement, title: string): void {
     const html = `<!doctype html><html dir="${escapeHtml(dir)}" lang="${escapeHtml(lang)}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>${styles}<style>${css}</style></head><body><div class="sis-print-page ${escapeHtml(root.className)}">${copy.innerHTML}</div></body></html>`;
 
     printHtml(html);
+}
+
+/**
+ * Ctrl+P (⌘P) = «ملف» › «طباعة البيانات» (owner's request, 2026-12-18): the page's data with its heading, not the
+ * screen. Matched on the key's place (`KeyP`), so it works with the Arabic layout too (ح).
+ */
+export function printShortcut(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.code === 'KeyP') {
+        event.preventDefault();
+        event.stopPropagation();
+        printPageData();
+    }
 }
 
 /** «ملف» › «طباعة»: the data the page shows, as it shows it. */
