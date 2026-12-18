@@ -13,6 +13,7 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import { setSidebarSelection, useSidebarScroll } from '@/hooks/use-sidebar-selection';
 import { getSisModuleNavItems } from '@/nav/sis-module-nav';
 import { t } from '@/i18n';
 import { dashboard } from '@/routes';
@@ -21,6 +22,13 @@ import type { NavItem } from '@/types';
 export function AppSidebar() {
     const i18n = t();
     const { isCurrentUrl } = useCurrentUrl();
+    // The list keeps its scroll position from page to page (owner's request, 2026-12-18).
+    const listRef = useSidebarScroll<HTMLDivElement>();
+    const onDashboard = isCurrentUrl(dashboard.url());
+    if (onDashboard) {
+        // The dashboard is the start: no module icon stays selected there.
+        setSidebarSelection(null);
+    }
     // EXAMIS U-02: computed on the server (gate viewPortalOfficial); the page re-checks.
     const portalNav = usePage<{ portalNav?: { results: boolean; portalOnly?: boolean } }>().props.portalNav;
     // R-09: a portal-only account (student / guardian) gets no staff modules.
@@ -60,7 +68,7 @@ export function AppSidebar() {
                     <SidebarMenuItem>
                         <SidebarMenuButton
                             asChild
-                            isActive={isCurrentUrl(dashboard.url())}
+                            isActive={onDashboard}
                             tooltip={{ children: i18n.modules.dashboard }}
                         >
                             <Link href={dashboard()} prefetch>
@@ -72,7 +80,7 @@ export function AppSidebar() {
                 </SidebarMenu>
             </SidebarHeader>
 
-            <SidebarContent className="sis-scroll-hidden min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-x-none overscroll-contain group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto">
+            <SidebarContent ref={listRef} className="sis-scroll-hidden min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-x-none overscroll-contain group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto">
                 <NavMain items={mainNavItems} />
             </SidebarContent>
 

@@ -53,6 +53,7 @@ export default function EnrollmentsIndex({
                     listPath="/enrollments"
                     cards={enrollmentsOverviewCards(enrollments, i18n)}
                     allLabel={i18n.overview.allEnrollments}
+                    launch
                 />
             ) : (
                 <>

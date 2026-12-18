@@ -1,30 +1,40 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ScrollText } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import AppLayout from '@/layouts/app-layout';
+import { sisListPageClass } from '@/components/sis/page-theme';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import { getSisModuleNavItems, type SisModuleNavItem } from '@/nav/sis-module-nav';
 import { t } from '@/i18n';
 
-/** One icon fill color per dashboard row (5 columns). */
-const ROW_ICON_COLORS = [
-    '#809BCE',
-    '#95B8D1',
-    '#B8E0D2',
-    '#D6EADF',
-    '#EAC4D5',
+/**
+ * «لوحة التحكم» (owner's request, 2026-12-18): laid out like a module's overview («/students/overview») — same page
+ * shell, same cards, five to a row, scrolling with a hidden scrollbar — and each card drawn as «/exams» draws its
+ * sections: the bare icon in the card's own colour, which also tints the card and its edge. The colours are the
+ * «/exams» cards' tokens, one per card in turn.
+ */
+const CARD_COLORS = [
+    'var(--sis-admission-status-0)',
+    'var(--sis-admission-status-4)',
+    'var(--sis-admission-status-5)',
+    'var(--sis-admission-status-1)',
+    'var(--sis-admission-status-6)',
+    'var(--sis-admission-status-7)',
+    'var(--sis-curriculum-chrome)',
+    'var(--sis-steel)',
 ] as const;
 
-const GRID_COLUMNS = 5;
+/** The overview's tone classes (its defaults under the card's own colour), in turn — as «/exams». */
+const CARD_TONES = ['submitted', 'interview', 'waitlisted', 'transfer', 'under-review', 'vocational', 'rejected'] as const;
 
-/**
- * Card background rotates from icon colors:
- * last row icon color → first row card, first → second, …
- */
-function cardBackgroundForRow(row: number): string {
-    const n = ROW_ICON_COLORS.length;
-    return ROW_ICON_COLORS[(row - 1 + n) % n];
-}
+/** The «/exams» bare icon: no filled circle, the icon alone in the card's colour. */
+const BARE_ICON: CSSProperties = {
+    background: 'transparent',
+    boxShadow: 'none',
+    color: 'var(--card-hue, var(--follow-up-tone))',
+    width: '3rem',
+    height: '3rem',
+};
 
 function normalizeSearch(value: string): string {
     return value.trim().toLocaleLowerCase('ar');
@@ -37,10 +47,7 @@ function tileMatchesQuery(item: SisModuleNavItem, query: string): boolean {
 
     const needle = normalizeSearch(query);
 
-    return (
-        normalizeSearch(item.title).includes(needle) ||
-        normalizeSearch(item.href).includes(needle)
-    );
+    return normalizeSearch(item.title).includes(needle) || normalizeSearch(item.href).includes(needle);
 }
 
 /** Must render inside AppLayout so titlebar search context is an ancestor. */
@@ -74,67 +81,58 @@ function DashboardWorkspace() {
 
     useRegisterPageTitlebarSearch(titlebarSearch);
 
-    const tiles = useMemo(
-        () => allTiles.filter((item) => tileMatchesQuery(item, searchQuery)),
-        [allTiles, searchQuery],
-    );
+    const tiles = useMemo(() => allTiles.filter((item) => tileMatchesQuery(item, searchQuery)), [allTiles, searchQuery]);
 
     return (
-        <div className="sis-dashboard sis-dashboard-launch" lang="ar" dir="rtl">
-            {tiles.length === 0 ? (
-                <p className="sis-dashboard-launch__empty" role="status">
-                    {i18n.dashboard.emptySearch}
-                </p>
-            ) : (
-                <ul className="sis-dashboard-launch__grid" aria-label="وحدات النظام">
-                    {tiles.map((item, index) => {
-                        const Icon = item.icon;
-                        const row = Math.floor(index / GRID_COLUMNS);
-                        const iconFill =
-                            ROW_ICON_COLORS[row % ROW_ICON_COLORS.length];
-                        const cardFill = cardBackgroundForRow(row);
+        <div className={sisListPageClass({ extra: 'sis-follow-up-page sis-dashboard-overview', hiddenScroll: true })} dir="rtl" lang="ar">
+            <div className="sis-follow-up-overview">
+                <h1 className="sr-only">{i18n.dashboard.searchAria}</h1>
+                <section aria-label="وحدات النظام" className="sis-follow-up-overview__stage">
+                    <div className="sis-follow-up-overview__inner">
+                        {tiles.length === 0 ? (
+                            <p className="sis-dashboard-launch__empty" role="status">
+                                {i18n.dashboard.emptySearch}
+                            </p>
+                        ) : (
+                            <div className="sis-follow-up-cards">
+                                {tiles.map((item, index) => {
+                                    const Icon = item.icon;
+                                    const color = CARD_COLORS[index % CARD_COLORS.length];
+                                    const className = `sis-follow-up-card sis-follow-up-tone--${CARD_TONES[index % CARD_TONES.length]}`;
+                                    // Its own colour feeds the card's background, edge and icon (the overview's --card-* rules).
+                                    const style = { '--card-hue': color, '--card-fill': color } as CSSProperties;
+                                    const body = (
+                                        <>
+                                            <span className="sis-follow-up-card__avatar" aria-hidden style={BARE_ICON}>
+                                                <Icon className="size-10" strokeWidth={1.75} />
+                                            </span>
+                                            <span className="sis-follow-up-card__label">{item.title}</span>
+                                        </>
+                                    );
 
-                        const content = (
-                            <>
-                                <span
-                                    className="sis-dashboard-launch__icon"
-                                    style={{ backgroundColor: iconFill }}
-                                    aria-hidden
-                                >
-                                    <Icon className="size-7" strokeWidth={1.75} />
-                                </span>
-                                <span className="sis-dashboard-launch__label">
-                                    {item.title}
-                                </span>
-                            </>
-                        );
-
-                        return (
-                            <li key={item.href}>
-                                {item.disabled ? (
-                                    // Name and icon only: the module's page was removed, so the tile opens nothing.
-                                    <span
-                                        className="sis-dashboard-launch__tile"
-                                        style={{ backgroundColor: cardFill, cursor: 'default' }}
-                                        aria-disabled="true"
-                                    >
-                                        {content}
-                                    </span>
-                                ) : (
-                                    <Link
-                                        href={item.href}
-                                        prefetch
-                                        className="sis-dashboard-launch__tile"
-                                        style={{ backgroundColor: cardFill }}
-                                    >
-                                        {content}
-                                    </Link>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+                                    // Name and icon only when the module's page was removed: the card opens nothing.
+                                    return item.disabled ? (
+                                        <div
+                                            key={item.href}
+                                            className={className}
+                                            style={{ ...style, cursor: 'default' }}
+                                            role="group"
+                                            aria-label={item.title}
+                                            aria-disabled="true"
+                                        >
+                                            {body}
+                                        </div>
+                                    ) : (
+                                        <Link key={item.href} href={item.href} prefetch className={className} style={style}>
+                                            {body}
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </section>
+            </div>
         </div>
     );
 }

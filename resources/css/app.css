@@ -21608,6 +21608,17 @@ td.sis-admission-periods-table__num {
     line-height: 1.375;
 }
 
+/* «لوحة التحكم» (owner's request, 2026-12-18): the overview cards, five to a row on wide screens. */
+@media (min-width: 40rem) {
+    .sis-dashboard-overview .sis-follow-up-overview__inner {
+        max-width: 64rem;
+    }
+
+    .sis-dashboard-overview .sis-follow-up-card {
+        width: calc(20% - 0.6rem);
+    }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
    SIS TABLE THEME — the single source of truth for list tables (EXAMIS look).
    Opt in by adding `sis-table-theme` to the page wrapper (next to `sis-students-page`); the table keeps the usual

@@ -3,6 +3,20 @@
 سجل موجز بالأحدث أولًا. تاريخ الكود الكامل في `git log`؛ تغييرات EXAMIS في `docs/examis/EXAMIS-CHANGELOG.md`؛ تقارير الوحدات في `docs/SIS-CHANGE-REPORT-*.md`.
 يُسجَّل ما نُفّذ فعلًا فقط، مع نتيجة الاختبار أو `NOT RUN`.
 
+## 2026-12-18 — الشريط الجانبي: اسم المستخدم واضح + الاختيار يبقى ثابتاً (بلا commit)
+
+- **طلب المالك:** اسم المستخدم أسفل الشريط الجانبي بلون واضح (لون hover الشريط)؛ الأيقونة المختارة تبقى مختارة والشريط لا يتحرك حتى يُغيَّر الاختيار.
+- **التنفيذ:** `nav-user.tsx`: النص `text-sidebar-accent` (= `--sis-hover`) والقائمة المفتوحة بنص داكن. `hooks/use-sidebar-selection.ts` (جديد): آخر عنصر مضغوط وموضع تمرير القائمة في `sessionStorage` (`sis.sidebar.selected` / `sis.sidebar.scroll`)، لأن كل صفحة تركّب التخطيط من جديد. `nav-main.tsx`: العنصر المختار يبقى ما دامت الصفحة له أو لا تخص عنصراً آخر؛ صفحة تخص عنصراً آخر تختاره. `app-sidebar.tsx`: يستعيد التمرير، والـ dashboard يمسح الاختيار.
+- **الاختبارات:** `tsc --noEmit` 0؛ build PASS (بموافقة المالك)؛ الفحص في المتصفح NOT RUN.
+
+## 2026-12-18 — لوحة التحكم بتنسيق «نظرة عامة» للطلاب + تمرير بشريط مخفي (بلا commit)
+
+- **طلب المالك:** صفحة `/dashboard` بنفس نسق وتنظيم `/students/overview`، مع تمرير بسكرول مخفي.
+- **التنفيذ:** `pages/dashboard.tsx` فقط: غلاف `sisListPageClass({ extra: 'sis-follow-up-page sis-dashboard-overview', hiddenScroll: true })` + `sis-follow-up-overview` / `__stage` / `__inner` / `sis-follow-up-cards`، وكل وحدة بطاقة `sis-follow-up-card` بأيقونة في `__avatar` واسمها في `__label`، والألوان تدور على نغمات `sis-follow-up-tone--*` السبع. بحث شريط العنوان (تصفية البطاقات) والبطاقة المعطّلة وبطاقة «نتائجي» للبوابة كما كانت. لم يُغيَّر `app.css` (قواعد `sis-dashboard-launch__*` القديمة باقية، و`__empty` ما زالت مستخدمة).
+- **الاختبارات:** `tsc --noEmit` 0؛ build PASS (بموافقة المالك)؛ الفحص البصري NOT RUN.
+- **ثم (طلب المالك):** خمس بطاقات في الصف (`app.css`: `.sis-dashboard-overview` عرض 20% و`max-width: 64rem` من 40rem فأعلى) وأيقونات بنمط «/exams» (أيقونة مجرّدة `size-10` بلون البطاقة، والبطاقة تأخذ لونها عبر `--card-hue/--card-fill` من رموز ألوان «/exams»). أُعيدت كتابة الملف بنمط المشروع (prettier بلا إعداد كان قد حوّله لعلامات تنصيص مزدوجة).
+- **ونفس الآلية على 6 صفحات نظرة عامة:** خاصية `launch` جديدة في `ModuleOverview` (أيقونات مجرّدة بلون نغمة البطاقة، 5 أعمدة، تمرير بشريط مخفي) مفعّلة في students، enrollments، teachers، organization/rooms، attendance/overview، leave/overview. بقية مستخدمي `ModuleOverview` (exams، results، committee، users، curriculum) بلا تغيير. `tsc --noEmit` 0؛ build PASS (بموافقة المالك، شمل تعديلات CSS غير مكتملة لجلسة أخرى على الترويسة)؛ الفحص البصري NOT RUN.
+
 ## 2026-12-18 — الشريط الجانبي الأيمن قابل للتحجيم بالسحب
 
 - **طلب المالك:** تكبير/تصغير عرض الشريط الجانبي بمقبض سحب يمين/يسار، بسلاسة عالية.

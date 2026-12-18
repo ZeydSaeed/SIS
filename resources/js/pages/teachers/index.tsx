@@ -635,6 +635,7 @@ export default function TeachersIndex(props: Props) {
                     listPath="/teachers"
                     cards={teachersOverviewCards(props.teachers)}
                     allLabel={t().overview.allTeachers}
+                    launch
                 />
             ) : (
                 <TeachersPage {...props} />

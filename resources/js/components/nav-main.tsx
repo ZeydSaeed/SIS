@@ -8,6 +8,7 @@ import {
 import { OVERVIEW_SUFFIX } from '@/components/sis/module-overview';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useNavOrder } from '@/hooks/use-nav-order';
+import { getSidebarSelection, setSidebarSelection } from '@/hooks/use-sidebar-selection';
 import type { NavItem } from '@/types';
 
 const itemKey = (item: NavItem): string => item.href.toString();
@@ -52,6 +53,18 @@ export function NavMain({ items = [] }: { items: NavItem[] }) {
         });
     };
 
+    // The icon last pressed stays selected (owner's request, 2026-12-18) while the page still belongs to it or to no
+    // other item (e.g. settings, or a page another module opens); a page that belongs to another item selects that one.
+    const fromUrl = items.filter((item) => !item.disabled && isActive(item.href.toString())).map(itemKey);
+    const stored = getSidebarSelection();
+    const selected =
+        stored !== null && items.some((item) => itemKey(item) === stored) && (fromUrl.length === 0 || fromUrl.includes(stored))
+            ? stored
+            : (fromUrl[0] ?? null);
+    if (selected !== null && selected !== stored) {
+        setSidebarSelection(selected);
+    }
+
     return (
         <SidebarGroup className="px-2 py-0">
             <SidebarMenu>
@@ -65,7 +78,7 @@ export function NavMain({ items = [] }: { items: NavItem[] }) {
                         <SidebarMenuItem key={item.href.toString()}>
                             <SidebarMenuButton
                                 asChild
-                                isActive={item.disabled ? false : isActive(item.href.toString())}
+                                isActive={!item.disabled && itemKey(item) === selected}
                                 tooltip={{ children: item.title }}
                             >
                                 {item.disabled ? (
@@ -75,7 +88,7 @@ export function NavMain({ items = [] }: { items: NavItem[] }) {
                                         <span>{item.title}</span>
                                     </span>
                                 ) : (
-                                    <Link href={item.href} prefetch {...orderProps}>
+                                    <Link href={item.href} prefetch {...orderProps} onClick={() => setSidebarSelection(itemKey(item))}>
                                         {item.icon ? <item.icon /> : null}
                                         <span>{item.title}</span>
                                     </Link>

@@ -71,6 +71,7 @@ export function ModuleOverview({
     withBar = true,
     segments,
     openLabel,
+    launch = false,
 }: {
     title: string;
     /** The module's list page: «all» and the search open it. */
@@ -86,10 +87,15 @@ export function ModuleOverview({
     segments?: Array<{ key: string; label: string; count: number; tone: string; share?: number; color?: string }>;
     /** What pressing a card does, for screen readers (default «عرض القائمة»). */
     openLabel?: string;
+    /**
+     * The «لوحة التحكم» look (owner's request, 2026-12-18): every card's icon bare in the card's colour (as «/exams»),
+     * five cards to a row, and the page scrolls with a hidden scrollbar.
+     */
+    launch?: boolean;
 }) {
     const text = t().overview;
     const all = cards.find((card) => card.key === 'all');
-    const drawn = cards.filter((card) => card.key !== 'all');
+    const drawn = cards.filter((card) => card.key !== 'all').map((card) => (launch ? { ...card, bareIcon: true } : card));
     const parts = (
         segments ??
         drawn.map((card) => ({ key: card.key, label: card.label, count: card.count, tone: card.tone, share: undefined, color: card.color }))
@@ -125,7 +131,10 @@ export function ModuleOverview({
         <>
             <Head title={title} />
             <div
-                className={sisListPageClass({ extra: 'sis-follow-up-page' })}
+                className={sisListPageClass({
+                    extra: launch ? 'sis-follow-up-page sis-dashboard-overview' : 'sis-follow-up-page',
+                    hiddenScroll: launch,
+                })}
                 dir="rtl"
                 lang="ar"
             >

@@ -46,6 +46,7 @@ export default function StudentsIndex({
                     listPath="/students"
                     cards={studentsOverviewCards(students, i18n)}
                     allLabel={i18n.overview.allStudents}
+                    launch
                 />
             ) : (
                 <>

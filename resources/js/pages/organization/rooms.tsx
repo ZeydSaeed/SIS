@@ -212,6 +212,7 @@ export default function OrganizationRooms(props: Props) {
                     listPath="/organization/rooms"
                     cards={roomsOverviewCards(props.stats)}
                     allLabel={t().overview.allRooms}
+                    launch
                 />
             ) : (
                 <RoomsPage {...props} />

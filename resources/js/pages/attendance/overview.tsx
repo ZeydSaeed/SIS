@@ -69,6 +69,7 @@ export default function AttendanceOverview() {
                 cards={cards}
                 allLabel={t().attendanceSystem.nav.sessions}
                 segments={segments}
+                launch
             />
         </AppLayout>
     );

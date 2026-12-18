@@ -33,6 +33,7 @@ export default function LeaveOverview({ badges, dashboard, today, filters, abili
                 cards={cards}
                 allLabel={l.requests}
                 segments={segments}
+                launch
             />
         </AppLayout>
     );
