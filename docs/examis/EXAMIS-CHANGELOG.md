@@ -2,6 +2,34 @@
 
 التغييرات السابقة لهذا البروتوكول (U1–U15، A1–A3، B، C، إرجاع الصفحات) مسجلة في تاريخ Git (`bc4de38` … `4472454`) و`docs/sis/exams/SIS-EXAM-REQUIREMENTS-TRACEABILITY.md`.
 
+## 2026-12-19 (126) — المرحلة 5: مكتب اللجنة الامتحانية بالرقم التعريفي (DEC-088)
+
+- `PortalKind::Committee` (+`holderType()`)، `PortalDirectoryPort::committeeMemberships/admits/committeeMemberCount/holderInScopeNow`، `PortalGate` يفحص العضوية كل طلب، `CommitteeDeskAbilities` (Domain)، `PortalCommitteeController` (تدقيق/اعتماد/تبليغ/تمديد) + `PortalCommitteeRequest`، `PortalHomeController::desk`، `CommitteeChairPort`/`DbCommitteeChairGate` + `asCommitteeChair` في الانتقال، `components/portal/committee-desk.tsx`، نصوص في `ar-portal-teacher.ts`/`ar-portal.ts`، بطاقة اللجنة في `/portals`. T-0261.
+
+## 2026-12-18 (125) — 4ب: أوضاع المدرس والشعبة مفروضة + الاطلاع على مواد أخرى (DEC-087)
+
+- `ResultsEntryPolicy::forTeacher`، `ResultsEntryGatePort::teacherSettings` (`teacher-permissions`)، `GradebookService::teacherPolicy/openAssignments/entryState`، `TeacherAssignment` (+`id`, `teacherId`)، `GradingQueries` (الشعب المحجوبة مخفية، `entry` في السجل). صفحة «صلاحيات المدرسين»: قسم «الاطلاع على مواد أخرى» (`subjects` من نفس قائمة المعلمين). البوابة: المواد الممنوحة للقراءة بعد الاعتماد فقط، ولا قراءة لغير مواده/الممنوحة. T-0260.
+
+## 2026-12-18 (124) — بوابة المدرس: البذر، زر «تجهيز المدرسين»، حالة الإدخال قبل الكتابة، فحص المتصفح
+
+- `sis`: نسخة احتياطية ثم بذر الصلاحيات (دور `portal_teacher`). صفحة `/portals`: زر «تجهيز المدرسين للإدخال» في الشريط وفي لوحة الروابط مع «X من Y مُجهَّزون» (`GetPortalLinksWorkspaceHandler` + `PortalDirectoryPort::teacherReadiness`). صفحة المدرس تقرأ قواعد الإدخال مسبقاً (`teaching.entry`) فتُقفل السجل المغلق برسالة بدل رفض ما كُتب. T-0259.
+
+## 2026-12-18 (123) — بوابة المدرس: إدخال درجات مواده بالرقم التعريفي (4أ، DEC-086)
+
+- `/p/{رمز المدرسة}/teacher/home` قسم «موادي»: الشعبة ← المادة ← الفترة (مواده فقط)، بطاقة لكل طالب بخانة لكل بند، «حفظ الدرجات» (المتغيّر فقط)، «إرسال للاعتماد». المسارات `POST …/teacher/marks` و`…/teacher/submit` (`PortalTeacherController`) تمرّر إلى `SaveGradebookMarksHandler`/`TransitionGradebookSheetHandler` القائمة بالحساب الداخلي؛ القراءة `GradingQueries::picker`/`gradebook` (في `PortalHomeController`). لا تعديل في نواة الدرجات.
+- الحساب الداخلي: `POST /portals/teachers/prepare` (`PortalTeacherAccountsController`، `idcodes.portals` + `security.users.create`) ← `PrepareTeacherPortalAccountsHandler` (Users) عبر `TeacherAccounts::create` (أُضيف وسيط الحالة، الافتراضي غير فعّال كما كان) + دور جديد `portal_teacher` في `PermissionCatalog::JOB_ROLES`؛ `DbUserAccountRepository::codedTeachersWithoutAccount`/`codedTeacherReadiness`.
+- واجهة: `components/portal/teacher-entry.tsx`، نصوص `i18n/ar-portal-teacher.ts` (منفصلة عن `ar-portal.ts` الذي تحرّره جلسة أخرى). زر «تجهيز المدرسين» في صفحة الروابط **لم يُضف** (الصفحة قيد التحرير في جلسة أخرى). T-0258.
+
+## 2026-12-18 (122) — بوابة الطالب: build + فحص المتصفح + إصلاح سطور الفترة
+
+- بطلب المالك: `npm run build` ثم فحص Chrome على نسخة مؤقتة من `sis` (نشر حقيقي على النسخة فقط). وُجد ويُصلح: سطور فترة منشورة كانت تُعرض «غير مكتمل» لأن الحالة قُرئت من المادة كلها؛ الآن الفترة ناقصة فقط إن لم تكن لها درجة. وإزالة تسمية مخفية مكررة للسنة. T-0257.
+
+## 2026-12-18 (121) — بوابة الطالب تعرض نتائجه المنشورة فقط («البوابات الأكاديمية» المرحلة 3، PD-038)
+
+- `/p/{رمز المدرسة}/student/home` (يُفتح بالرقم التعريفي وحده) يعرض نتائج الطالب **المنشورة رسمياً** عبر القارئ القائم `GetPortalPublishedResultsHandler` (U-02، DEC-077): لقطة نشر فعّالة، والنتيجة ما زالت الحالية؛ لا مسودة ولا مسحوب ولا ما أُعيد احتسابه بعد النشر. الطالب من البوابة المفتوحة فقط، لا من الرابط. كل عرض يُسجَّل في التدقيق (`SEC_RESULTS_DATA_ACCESS`، بلا درجات).
+- إضافة غير كاسرة في `EloquentPortalPublishedResultsReadRepository::publishedGrading`: `max` من اللقطة و`status` المجمّد (للنتيجة النهائية فقط). واجهة: بطاقة لكل فترة منشورة (المادة، الدرجة / العظمى، الحالة، الراسب بالأحمر)، طباعة، المعدل السنوي/التراكمي إن نُشرا.
+- اختبار: `ResultsSheetMarksPostgreSqlTest::the_student_portal_shows_only_the_students_own_published_results` (T-0256). بلا migration؛ `sis` لم تُمس؛ لا build.
+
 ## 2026-12-18 (120) — ترويسة «سجل الدرجات» صارت «ترويسة الصفحات» (PD-036)
 
 - الترويسة لم تعد للدرجات: نُقلت إلى `organization.page_settings` (واحدة لكل مدرسة، كل الصفحات). أُزيل `POST /exams/gradebook/heading` و`SaveRegisterHeading*` و`RegisterHeadingTemplate/Request` وprop `registerHeading` ومجموعة «الترويسة» الخاصة بالصفحة؛ «سجل الدرجات» يمرّر قيم حقوله (`usePageHeadingValues`). صلاحية التحرير `organization.heading.manage` (تُمنح لحاملي `exam.type.manage`). صفوف `register_heading` القديمة باقية غير مقروءة. التفاصيل في `docs/project/PROJECT-CHANGELOG.md`. T-0255.

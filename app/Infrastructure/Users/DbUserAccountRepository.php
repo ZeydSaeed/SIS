@@ -182,4 +182,15 @@ final class DbUserAccountRepository implements UserAccountRepositoryInterface
             ])
             ->pipe(static fn ($c): array => array_values($c->all()));
     }
+
+    public function codedTeachersWithoutAccount(int $schoolId): array
+    {
+        return array_map(static fn (object $t): array => ['id' => (int) $t->id, 'code' => (string) $t->code, 'name' => (string) $t->name], DB::select("
+            SELECT t.id, c.code, COALESCE(NULLIF(btrim(t.full_name), ''), btrim(t.first_name || ' ' || t.last_name)) AS name
+            FROM security.id_codes c
+            JOIN teachers.teachers t ON t.id = c.holder_id AND t.status = 1 AND t.user_id IS NULL
+            WHERE c.school_id = ? AND c.holder_type = 2 AND c.status = 1
+              AND EXISTS (SELECT 1 FROM teachers.teacher_schools ts WHERE ts.teacher_id = t.id AND ts.school_id = c.school_id)
+            ORDER BY t.id", [$schoolId]));
+    }
 }

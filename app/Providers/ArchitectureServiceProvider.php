@@ -435,6 +435,12 @@ class ArchitectureServiceProvider extends ServiceProvider
         // «ترويسة الصفحات»: scoped — the heading is read once per request (shared prop + any page), never across requests.
         $this->app->scoped(\App\Application\Organization\Contracts\PageHeadingStorePort::class, \App\Infrastructure\Persistence\Organization\EloquentPageHeadingStore::class);
         $this->app->bind(\App\Application\Organization\Contracts\PageHeadingAuthorityPort::class, \App\Infrastructure\Organization\PermissionPageHeadingAuthority::class);
+        // «البوابات الأكاديمية» (PD-038): settings scoped (read once per request), the registry and devices plain.
+        $this->app->scoped(\App\Application\Portal\Contracts\PortalSettingsStorePort::class, \App\Infrastructure\Persistence\Portal\PagePortalSettingsStore::class);
+        $this->app->bind(\App\Application\Portal\Contracts\PortalDirectoryPort::class, \App\Infrastructure\Persistence\Portal\PostgresPortalDirectory::class);
+        $this->app->bind(\App\Application\Portal\Contracts\PortalDeviceStorePort::class, \App\Infrastructure\Persistence\Portal\PostgresPortalDeviceStore::class);
+        // DEC-088: «as the committee's chair» on the committee desk (grading.committee_members, read each time).
+        $this->app->bind(\App\Application\Grading\Contracts\CommitteeChairPort::class, \App\Infrastructure\Committee\DbCommitteeChairGate::class);
         $this->app->bind(BranchRepositoryInterface::class, EloquentBranchRepository::class);
         $this->app->bind(BranchStructureRepositoryInterface::class, EloquentBranchStructureRepository::class);
         $this->app->bind(DepartmentRepositoryInterface::class, EloquentDepartmentRepository::class);

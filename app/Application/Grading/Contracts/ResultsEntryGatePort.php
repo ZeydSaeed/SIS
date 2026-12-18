@@ -12,6 +12,14 @@ interface ResultsEntryGatePort
 {
     public function policy(int $schoolId, int $academicYearId): ResultsEntryPolicy;
 
+    /**
+     * «صلاحيات المدرسين» (page `teacher-permissions`, DEC-087): each teacher's own setting by teacher id — mode, reason,
+     * limit, `sections` (teaching assignment id → mode, grantHours) and `view_subjects` (subjects they may read).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function teacherSettings(int $schoolId, int $academicYearId): array;
+
     /** The section's place key («branch:specialization:class:section name») — null when the section is not the school's. */
     public function placeKey(int $schoolId, int $sectionId, ?int $branchId, ?int $departmentId, int $classId): ?string;
 

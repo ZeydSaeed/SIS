@@ -25,6 +25,9 @@ import {
     RefreshCw,
     ShieldMinus,
     UserCheck,
+    Link2,
+    LogIn,
+    Smartphone,
     UsersRound,
     Layers,
     Rows3,
@@ -919,6 +922,11 @@ const SPEC_LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
     title: { icon: BadgeCheck, tone: 'violet' },
     post: { icon: School, tone: 'sky' },
     code: { icon: IdCard, tone: 'steel' },
+    // «البوابات الأكاديمية» (PD-040): which portal, signed in, remembered device, teacher prepared.
+    portal: { icon: Link2, tone: 'sky' },
+    signed: { icon: LogIn, tone: 'ok' },
+    device: { icon: Smartphone, tone: 'teal' },
+    ready: { icon: UserCheck, tone: 'gold' },
     // The timetable's teacher / room views.
     teacher: { icon: UserRound, tone: 'steel' },
     room: { icon: DoorOpen, tone: 'teal' },

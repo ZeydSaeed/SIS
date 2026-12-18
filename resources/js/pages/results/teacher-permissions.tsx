@@ -37,6 +37,7 @@ type TeacherRow = {
     active: boolean;
     sections: Array<{
         id: number;
+        subject_id?: number;
         subject: string;
         branch: string;
         department: string | null;
@@ -47,6 +48,8 @@ type TeacherRow = {
 
 type Props = {
     teachers: TeacherRow[];
+    /** DEC-087: the subjects taught this year (for «الاطلاع على مواد أخرى»). */
+    subjects?: Array<{ id: number; name: string }>;
     can_view_teachers: boolean;
     filters: { academic_year_id: number | null };
 };
@@ -61,6 +64,8 @@ type Setting = {
     until: string;
     /** section id → its own mode ("" = as the teacher) and hours allowed. */
     sections: Record<number, { mode: TeacherMode | ""; grantHours: string }>;
+    /** DEC-087 «الاطلاع على مواد أخرى»: subjects the teacher may read (approved marks) in the sections they teach. */
+    view_subjects?: number[];
 };
 
 type View = "custom" | "department" | "stopped";
@@ -76,6 +81,7 @@ const EMPTY: Setting = {
     minutes: "",
     until: "",
     sections: {},
+    view_subjects: [],
 };
 
 const setApart = (setting: Setting) =>
@@ -89,6 +95,7 @@ const isCustom = (setting: Setting) =>
     [setting.days, setting.hours, setting.minutes, setting.until].some(
         (value) => value.trim() !== "",
     ) ||
+    (setting.view_subjects ?? []).length > 0 ||
     setApart(setting) > 0;
 
 /**
@@ -114,6 +121,7 @@ export default function ResultsTeacherPermissions(props: Props) {
 
 function TeacherPermissionsContent({
     teachers,
+    subjects = [],
     can_view_teachers: canView,
     filters,
 }: Props) {
@@ -565,6 +573,45 @@ function TeacherPermissionsContent({
                                 </>
                             ),
                         },
+                        ...(subjects.length > 0
+                            ? [
+                                  {
+                                      id: "results-tp-view",
+                                      title: t().portalTeacher.viewOthers.title,
+                                      content: (
+                                          <div className="flex flex-col gap-1 p-1" dir="rtl">
+                                              <p className="text-xs text-(--sis-steel)">{t().portalTeacher.viewOthers.hint}</p>
+                                              {subjects
+                                                  .filter((subject) => single === null || !single.sections.some((one) => one.subject_id === subject.id))
+                                                  .map((subject) => {
+                                                      const chosen = (edit.form.view_subjects ?? []).includes(subject.id);
+
+                                                      return (
+                                                          <label key={subject.id} className="flex items-center gap-2 text-sm">
+                                                              <input
+                                                                  type="checkbox"
+                                                                  checked={chosen}
+                                                                  onChange={() =>
+                                                                      setEdit({
+                                                                          ...edit,
+                                                                          form: {
+                                                                              ...edit.form,
+                                                                              view_subjects: chosen
+                                                                                  ? (edit.form.view_subjects ?? []).filter((id) => id !== subject.id)
+                                                                                  : [...(edit.form.view_subjects ?? []), subject.id],
+                                                                          },
+                                                                      })
+                                                                  }
+                                                              />
+                                                              {subject.name}
+                                                          </label>
+                                                      );
+                                                  })}
+                                          </div>
+                                      ),
+                                  },
+                              ]
+                            : []),
                         ...(single !== null && single.sections.length > 0
                             ? [
                                   {

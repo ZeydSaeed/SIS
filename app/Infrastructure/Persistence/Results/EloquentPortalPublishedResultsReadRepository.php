@@ -85,7 +85,7 @@ final class EloquentPortalPublishedResultsReadRepository implements PortalPublis
         $in = implode(',', array_fill(0, count($enrollmentIds), '?'));
         $sql = <<<'SQL'
             SELECT r.enrollment_id, COALESCE(i.title, '') AS period, sub.name AS subject_name, el->>'value' AS value,
-                r.id AS result_id, r.status, p.published_at
+                el->>'max' AS max_value, el->>'status' AS frozen_status, r.id AS result_id, r.status, p.assessment_item_id, p.published_at
             FROM results.result_publications p
             CROSS JOIN LATERAL jsonb_array_elements(p.published_snapshot) el
             JOIN grading.subject_results r ON r.id = (el->>'result_id')::bigint AND r.is_current
@@ -104,8 +104,14 @@ final class EloquentPortalPublishedResultsReadRepository implements PortalPublis
                 'subject_name' => (string) $r->subject_name,
                 'value' => $r->value === null ? null : (string) $r->value,
                 'version' => (int) $r->result_id,
-                'incomplete' => (int) $r->status === 4,
+                // A period's line is incomplete only when the period itself has no score; the subject's status (still
+                // «غير مكتمل» until its later periods are entered) describes the final result, not the period (T-0257).
+                'incomplete' => $r->assessment_item_id === null ? (int) $r->status === 4 : $r->value === null,
                 'published_at' => (string) $r->published_at,
+                // «البوابات الأكاديمية» (PD-038 phase 3): the snapshot's maximum, and the subject's status on the final
+                // result only, as frozen at publishing (a period's publication freezes none).
+                'max' => $r->max_value === null ? null : (string) $r->max_value,
+                'status' => $r->assessment_item_id === null && is_numeric($r->frozen_status) ? (int) $r->frozen_status : null,
             ];
         }
 

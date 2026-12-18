@@ -65,4 +65,13 @@ interface UserAccountRepositoryInterface
      * @return list<array{id: int, code: string, name: string}>
      */
     public function teachersWithoutAccount(int $schoolId, ?array $teacherIds): array;
+
+    /**
+     * «البوابات الأكاديمية» (DEC-086): the school's active teachers holding an active teacher ID code and no linked
+     * account — the code is the registry's active one.
+     *
+     * @return list<array{id: int, code: string, name: string}>
+     */
+    public function codedTeachersWithoutAccount(int $schoolId): array;
+
 }

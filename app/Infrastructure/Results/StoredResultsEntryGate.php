@@ -30,6 +30,19 @@ final class StoredResultsEntryGate implements ResultsEntryGatePort
         );
     }
 
+    public function teacherSettings(int $schoolId, int $academicYearId): array
+    {
+        $teachers = ($this->settings->find($schoolId, $academicYearId, 'teacher-permissions')['settings'] ?? [])['teachers'] ?? [];
+        $out = [];
+        foreach (is_array($teachers) ? $teachers : [] as $id => $setting) {
+            if (is_numeric($id) && is_array($setting)) {
+                $out[(int) $id] = $setting;
+            }
+        }
+
+        return $out;
+    }
+
     public function placeKey(int $schoolId, int $sectionId, ?int $branchId, ?int $departmentId, int $classId): ?string
     {
         $key = $schoolId.':'.$sectionId;

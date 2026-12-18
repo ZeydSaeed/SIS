@@ -7,6 +7,8 @@ import { arUsers } from '@/i18n/ar-users';
 import { arIdCodes } from '@/i18n/ar-id-codes';
 import { arIdCards } from '@/i18n/ar-id-cards';
 import { arPageHeading } from '@/i18n/ar-page-heading';
+import { arPortal } from '@/i18n/ar-portal';
+import { arPortalTeacher } from '@/i18n/ar-portal-teacher';
 
 /**
  * Arabic-first operational UI strings — single source of truth (SSOT) for:
@@ -21,6 +23,8 @@ export const ar = {
     committee: arCommittee,
     idCodes: arIdCodes,
     idCards: arIdCards,
+    portal: arPortal,
+    portalTeacher: arPortalTeacher,
     studentResult: arStudentResult,
     appName: 'نظام معلومات الطالب',
     brand: 'نظام معلومات الطالب',
@@ -397,6 +401,13 @@ export const ar = {
             saved: 'حُفظت ترويسة الصفحات.',
             invalid: 'لم تُحفظ الترويسة: قيمة خارج حدودها.',
             forbidden: 'لا تملك صلاحية تحرير ترويسة الصفحات.',
+        },
+        portals: {
+            saved: 'حُفظت إعدادات البوابات الأكاديمية.',
+            not_saved: 'لم تُحفظ إعدادات البوابات. أعد المحاولة.',
+            teachers_prepared: 'جُهّز المدرسون لإدخال الدرجات من بوابتهم.',
+            no_teachers_without_account: 'كل المدرسين الذين لهم رقم تعريفي مُجهَّزون.',
+            role_not_found: 'دور «مدرس البوابة» غير موجود بعد: يلزم بذر الصلاحيات.',
         },
     },
     imports: {
@@ -1285,6 +1296,7 @@ export const ar = {
         examsDesc: 'نظام الدرجات',
         users: 'المستخدمون والصلاحيات',
         idCodes: 'الأرقام التعريفية',
+        portals: 'البوابات الأكاديمية',
         usersDesc: 'الحسابات والأدوار والصلاحيات',
         committee: 'اللجنة الامتحانية',
         committeeDesc: 'المواعيد والتدقيق والاعتماد',

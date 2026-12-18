@@ -79,7 +79,8 @@ final class GradingQueries
                     }
                 }
             }
-            $mine = $this->assignments->of($userId, $schoolId, $academicYearId);
+            // A section «بلا دخول» for its teacher is hidden, as if not theirs (DEC-087).
+            $mine = $this->gradebook->openAssignments($schoolId, $academicYearId, $this->assignments->of($userId, $schoolId, $academicYearId));
             foreach ($mine as $a) {
                 $taught[$a->subjectId] = true;
             }
@@ -97,7 +98,8 @@ final class GradingQueries
                 return false;
             }));
         } elseif (! $any) {
-            $mine = $this->assignments->of($userId, $schoolId, $academicYearId);
+            // A section «بلا دخول» for its teacher is hidden, as if not theirs (DEC-087).
+            $mine = $this->gradebook->openAssignments($schoolId, $academicYearId, $this->assignments->of($userId, $schoolId, $academicYearId));
             $subjectIds = array_unique(array_map(static fn ($a): int => $a->subjectId, $mine));
             $subjects = array_values(array_filter($subjects, static fn (array $s): bool => in_array($s['id'], $subjectIds, true)));
             $sections = array_values(array_filter($sections, static function (array $s) use ($mine): bool {
@@ -215,6 +217,8 @@ final class GradingQueries
             'events' => $sheetId === null ? [] : $this->reads->sheetEvents($schoolId, $sheetId),
             'steps' => $steps,
             'can_correct' => $status->isFinal() && ($abilities['correct'] ?? false),
+            // DEC-087: the acting teacher's entry rules on this sheet, read beforehand (save and submit check them again).
+            'entry' => $this->gradebook->entryState($ctx),
             'stats' => ['students' => count($rows), 'columns' => count($columns), 'missing' => $missing],
         ];
     }

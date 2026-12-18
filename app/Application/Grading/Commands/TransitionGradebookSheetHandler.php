@@ -37,7 +37,7 @@ final class TransitionGradebookSheetHandler implements CommandHandler
                 $action ??= GradebookWorkflow::route($sheet->status, $target);
                 $ctx = $this->gradebook->context($sheet->schoolId, $sheet->academicYearId, $sheet->sectionId, $sheet->subjectId, $sheet->itemId, $command->actorUserId);
 
-                return $this->gradebook->transition($ctx, $sheet, $action, $command->note, $command->lockVersion, $command->actorUserId, $target);
+                return $this->gradebook->transition($ctx, $sheet, $action, $command->note, $command->lockVersion, $command->actorUserId, $target, $command->asCommitteeChair);
             },
         ));
     }

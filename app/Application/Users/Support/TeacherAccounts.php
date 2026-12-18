@@ -23,8 +23,11 @@ final class TeacherAccounts
     /**
      * @param  list<array{id: int, name: string, code: string}>  $teachers
      * @return list<int> the accounts created
+     *
+     * `$status`: inactive for the staff accounts (PD-015); active for the code portal's internal accounts (DEC-086),
+     * whose password stays random and unknown, so they never sign in by password.
      */
-    public function create(int $schoolId, array $teachers, int $roleId, int $actorId): array
+    public function create(int $schoolId, array $teachers, int $roleId, int $actorId, UserStatus $status = UserStatus::Inactive): array
     {
         $now = (new \DateTimeImmutable)->format('Y-m-d H:i:s');
         // One random, never-shown password for the batch: no one can sign in with it (the accounts start inactive and
@@ -45,7 +48,7 @@ final class TeacherAccounts
                 'staff_code' => $staffCode,
                 'password' => $unusable,
                 'must_change_password' => true,
-                'status' => UserStatus::Inactive->value,
+                'status' => $status->value,
                 'updated_by' => $actorId,
                 'created_at' => $now,
                 'updated_at' => $now,

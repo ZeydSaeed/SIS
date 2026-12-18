@@ -39,6 +39,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'require.school.context' => RequireSchoolContextMiddleware::class,
+            // «البوابات الأكاديمية» (PD-038): the portals opened by the ID code (routes/portal.php).
+            'portal.gate' => \App\Http\Middleware\PortalGate::class,
         ]);
 
         $middleware->web(append: [

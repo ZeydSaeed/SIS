@@ -18,6 +18,7 @@ import {
     IdCard,
     HeartPulse,
     LayoutGrid,
+    Link2,
     Library,
     ListChecks,
     MessagesSquare,
@@ -91,6 +92,7 @@ type ModuleKey =
     | 'reports'
     | 'users'
     | 'idCodes'
+    | 'portals'
     | 'committee'
     | 'committeeInbox';
 
@@ -132,6 +134,8 @@ const MODULE_DEFS: Record<
     users: { href: '/users', icon: UserCog },
     // «الأرقام التعريفية» (owner's request, 2026-12-13): a sidebar button; the dashboard tiles stay as they are.
     idCodes: { href: '/id-codes', icon: IdCard, noDashboardTile: true },
+    // «البوابات الأكاديمية» (PD-038): the portal links of the students and teachers (no dashboard tile).
+    portals: { href: '/portals', icon: Link2, noDashboardTile: true },
     committee: { href: '/committee', icon: Gavel },
     committeeInbox: { href: '/committee/inbox', icon: Inbox },
 };
@@ -225,6 +229,7 @@ export function getSisSidebarSections(): SisNavSection[] {
                 moduleItem('workflow'),
                 moduleItem('users'),
                 moduleItem('idCodes'),
+                moduleItem('portals'),
             ],
         },
     ];

@@ -2,6 +2,7 @@
 
 namespace App\Application\Grading\Support;
 
+use App\Application\Grading\Contracts\CommitteeChairPort;
 use App\Application\Grading\Contracts\EntryDeadlinePort;
 use App\Application\Grading\Contracts\GradebookStorePort;
 use App\Application\Grading\Contracts\GradingAuthorityPort;
@@ -14,6 +15,7 @@ use App\Domain\Exams\ValueObjects\PlanItemKind;
 use App\Domain\Grading\Data\Mark;
 use App\Domain\Grading\Data\SheetRecord;
 use App\Domain\Grading\Data\StudentPlace;
+use App\Domain\Grading\Data\TeacherAssignment;
 use App\Domain\Grading\Exceptions\GradingException;
 use App\Domain\Grading\Services\GradebookWorkflow;
 use App\Domain\Grading\Services\GradingCoverage;
@@ -39,6 +41,7 @@ final class GradebookService
         private readonly TeachingAssignmentsPort $assignments,
         private readonly ResultsEntryGatePort $entryGate,
         private readonly EntryDeadlinePort $deadlines,
+        private readonly CommitteeChairPort $committeeChair,
     ) {}
 
     /**
@@ -47,7 +50,73 @@ final class GradebookService
      */
     private function teacherPolicy(GradebookContext $ctx): ?ResultsEntryPolicy
     {
-        return $ctx->enterAny ? null : $this->entryGate->policy($ctx->schoolId, $ctx->academicYearId);
+        if ($ctx->enterAny) {
+            return null;
+        }
+        $policy = $this->entryGate->policy($ctx->schoolId, $ctx->academicYearId);
+        // «صلاحيات المدرسين» (DEC-087): the teacher's own setting, and the section's — the assignment that covers this
+        // sheet (a section-wide one before a class-wide one).
+        $covering = array_values(array_filter($ctx->assignments,
+            fn (TeacherAssignment $a): bool => $a->teacherId !== null && GradingCoverage::coversSection([$a], $ctx->subjectId, $ctx->sectionId, $ctx->classId)));
+        if ($covering === []) {
+            return $policy;
+        }
+        usort($covering, static fn (TeacherAssignment $x, TeacherAssignment $y): int => ($y->sectionId !== null) <=> ($x->sectionId !== null));
+        $own = $this->entryGate->teacherSettings($ctx->schoolId, $ctx->academicYearId)[$covering[0]->teacherId] ?? null;
+        $section = is_array($own) && $covering[0]->id !== null ? ($own['sections'][$covering[0]->id] ?? null) : null;
+
+        return $policy->forTeacher(is_array($own) ? $own : null, is_array($section) ? $section : null);
+    }
+
+    /**
+     * The teacher's assignments without the ones «بلا دخول» for them (DEC-087: a blocked section is hidden from its
+     * teacher, as if not theirs) — the teacher's own mode, else the section's, else the school's.
+     *
+     * @param  list<TeacherAssignment>  $assignments
+     * @return list<TeacherAssignment>
+     */
+    public function openAssignments(int $schoolId, int $academicYearId, array $assignments): array
+    {
+        if ($assignments === []) {
+            return [];
+        }
+        $policy = $this->entryGate->policy($schoolId, $academicYearId);
+        $settings = $this->entryGate->teacherSettings($schoolId, $academicYearId);
+
+        return array_values(array_filter($assignments, static function (TeacherAssignment $a) use ($policy, $settings): bool {
+            $own = $a->teacherId === null ? null : ($settings[$a->teacherId] ?? null);
+            $section = is_array($own) && $a->id !== null ? ($own['sections'][$a->id] ?? null) : null;
+
+            return ! $policy->forTeacher(is_array($own) ? $own : null, is_array($section) ? $section : null)->blocksAccess();
+        }));
+    }
+
+    /**
+     * Whether this sheet is open for the acting teacher right now (DEC-087) — the very rules save and submit apply,
+     * read beforehand so a page can show a closed sheet as closed: `blocked` (no access), `closed` (view only, or past
+     * the date), `window` (no place of the sheet open). Staff (enter any) are not bound.
+     *
+     * @return array{open: bool, reason: ?string}
+     */
+    public function entryState(GradebookContext $ctx): array
+    {
+        $policy = $this->teacherPolicy($ctx);
+        if ($policy === null) {
+            return ['open' => true, 'reason' => null];
+        }
+        if ($policy->blocksAccess()) {
+            return ['open' => false, 'reason' => 'blocked'];
+        }
+        if (! $policy->mayEnter(new DateTimeImmutable('now'))) {
+            return ['open' => false, 'reason' => 'closed'];
+        }
+        foreach ($ctx->students as $student) {
+            if ($this->placeOpen($policy, $ctx, $student)) {
+                return ['open' => true, 'reason' => null];
+            }
+        }
+
+        return ['open' => $ctx->students === [], 'reason' => $ctx->students === [] ? null : 'window'];
     }
 
     /** The student's place is open in «إدخال الدرجات» (unknown section = closed). */
@@ -234,7 +303,7 @@ final class GradebookService
      *
      * @return array<string, mixed>
      */
-    public function transition(GradebookContext $ctx, SheetRecord $sheet, SheetAction $action, ?string $note, ?int $lockVersion, int $actorUserId, ?GradebookSheetStatus $target = null): array
+    public function transition(GradebookContext $ctx, SheetRecord $sheet, SheetAction $action, ?string $note, ?int $lockVersion, int $actorUserId, ?GradebookSheetStatus $target = null, bool $asCommitteeChair = false): array
     {
         $note = $note === null ? null : trim($note);
         if ($action->needsNote() && ($note === null || $note === '')) {
@@ -243,7 +312,7 @@ final class GradebookService
         if ($lockVersion !== null && $lockVersion !== $sheet->lockVersion) {
             throw GradingException::staleSheet();
         }
-        $this->assertMayTransition($ctx, $action, $actorUserId);
+        $this->assertMayTransition($ctx, $action, $actorUserId, $asCommitteeChair);
         $to = GradebookWorkflow::next($sheet->status, $action, $target);
 
         $affected = 0;
@@ -337,8 +406,14 @@ final class GradebookService
         return $sheet;
     }
 
-    private function assertMayTransition(GradebookContext $ctx, SheetAction $action, int $actorUserId): void
+    private function assertMayTransition(GradebookContext $ctx, SheetAction $action, int $actorUserId, bool $asCommitteeChair = false): void
     {
+        // DEC-088: the committee desk's chair approves or returns as the chair — checked in the database now, never by a
+        // permission the account holds (so the teacher portal keeps seeing only the teacher's own sheets).
+        if ($asCommitteeChair && in_array($action, [SheetAction::Approved, SheetAction::Returned], true)
+            && $this->committeeChair->isActiveChair($ctx->schoolId, $ctx->academicYearId, $actorUserId)) {
+            return;
+        }
         $allowed = match ($action) {
             SheetAction::Submitted => $ctx->enterAny || ($ctx->enterOwn && GradingCoverage::coversSection($ctx->assignments, $ctx->subjectId, $ctx->sectionId, $ctx->classId)),
             SheetAction::Taken, SheetAction::Approved, SheetAction::Returned, SheetAction::Locked => $this->authority->allows($actorUserId, $ctx->schoolId, GradingAbility::Approve),

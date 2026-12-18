@@ -5,7 +5,7 @@
 > **Not counted here:** `intelligence.*` platform tables (see section at end).  
 > **PK convention:** `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` (ADR-003, ADR-020 D1)  
 > **Timestamps:** All transactional tables include `created_at TIMESTAMPTZ`, `updated_at TIMESTAMPTZ`  
-> **SSOT note:** Prior 87 reconciled 2026-09-10; +1 `gpa_results` (7.5-U01); +2 ranking snapshot tables (7.5-U05) → **90**; +1 `vocational.workshops` (TV-U12) → **91**; +3 `hr.*` (HR-U01) → **94**; +1 `vocational.workshop_equipment` (TV-U13) → **95**; +1 `admission.application_transfers` (2026-10-06) → **96**; +1 `teachers.teaching_assignments` (2026-10-06) → **97**; timetable workbench (2026-10-08/09): +1 `teachers.academic_titles`, +1 `organization.room_types`, +1 `timetable.test_marks`, +2 `documents.import_batches` / `documents.import_rows` → **102**; attendance & absence management (2026-10-11, migration `2026_10_11_100000`): +6 `attendance.policies`, `attendance.sheet_events`, `attendance.excuses`, `attendance.staff_records`, `attendance.checkin_codes`, `attendance.alerts` → **108**; attendance evidence & exports (2026-10-12, migration `2026_10_12_100000`): +1 `attendance.report_exports`; `attendance.policies` + `qr_enabled` / `nfc_enabled`; `attendance.checkin_codes` + `kind` / `label` → **109**. `results.transcripts` physicalized in 7.5-U07 (was sketch; count unchanged). · «الأرقام التعريفية» (2026-12-13, migration `2026_12_13_200000`): +3 `security.id_code_categories`, `security.staff_duties`, `security.id_codes` (see the `security` schema).
+> **SSOT note:** Prior 87 reconciled 2026-09-10; +1 `gpa_results` (7.5-U01); +2 ranking snapshot tables (7.5-U05) → **90**; +1 `vocational.workshops` (TV-U12) → **91**; +3 `hr.*` (HR-U01) → **94**; +1 `vocational.workshop_equipment` (TV-U13) → **95**; +1 `admission.application_transfers` (2026-10-06) → **96**; +1 `teachers.teaching_assignments` (2026-10-06) → **97**; timetable workbench (2026-10-08/09): +1 `teachers.academic_titles`, +1 `organization.room_types`, +1 `timetable.test_marks`, +2 `documents.import_batches` / `documents.import_rows` → **102**; attendance & absence management (2026-10-11, migration `2026_10_11_100000`): +6 `attendance.policies`, `attendance.sheet_events`, `attendance.excuses`, `attendance.staff_records`, `attendance.checkin_codes`, `attendance.alerts` → **108**; attendance evidence & exports (2026-10-12, migration `2026_10_12_100000`): +1 `attendance.report_exports`; `attendance.policies` + `qr_enabled` / `nfc_enabled`; `attendance.checkin_codes` + `kind` / `label` → **109**. `results.transcripts` physicalized in 7.5-U07 (was sketch; count unchanged). · «الأرقام التعريفية» (2026-12-13, migration `2026_12_13_200000`): +3 `security.id_code_categories`, `security.staff_duties`, `security.id_codes` (see the `security` schema). · «البوابات الأكاديمية» (2026-12-18, migration `2026_12_18_200000`, PD-038): +1 `security.portal_devices`.
 
 ---
 
@@ -151,7 +151,7 @@ Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مخ
 |--------|------|-------------|
 | id | BIGINT | PK (identity) |
 | school_id | BIGINT | NOT NULL, FK → schools (RESTRICT) |
-| key | VARCHAR(40) | NOT NULL — `page_heading` |
+| key | VARCHAR(40) | NOT NULL — `page_heading`; `portals` («البوابات الأكاديمية», PD-038) |
 | settings | JSONB | NOT NULL DEFAULT '{}', CHECK object |
 | version | INT | NOT NULL DEFAULT 1, CHECK ≥ 1 — +1 on every save |
 | updated_by | BIGINT | nullable (users.id, no FK — as `grading.page_settings`) |
@@ -160,6 +160,8 @@ Seeded system types: صف دراسي، مختبر، مختبر حاسوب، مخ
 **Indexes:** `UNIQUE(school_id, key)` (the only read: one row by school + key). ENABLE + FORCE RLS on `school_id` (`org_page_settings_school_isolation`); DELETE rejected (`organization.reject_page_settings_delete`, ENABLE ALWAYS) — rows are replaced (upsert, version + 1).
 
 «ترويسة الصفحات» (owner's request, 2026-12-18; PD-036): the school's ONE heading shown on every page (single source). Rules: `App\Application\Organization\Support\PageHeadingTemplate`; written by `SavePageHeadingHandler` (`organization.heading.manage`); read once per request by `EloquentPageHeadingStore` (scoped) into the shared Inertia prop `pageHeading` (once-prop keyed by school + version; skipped on partial reloads). The migration copied each school's latest `grading.page_settings.register_heading` (any year); those grading rows are no longer read.
+
+Key `portals` (PD-038, 2026-12-18): `{students_open, teachers_open, remember_days (0–730, default 365), attempts_per_minute (1–100, default 5), attempts_per_hour (1–1000, default 20)}` — `App\Domain\Portal\ValueObjects\PortalSettings` clamps on read; written by `SavePortalSettingsHandler` (`idcodes.portals`); read by `PagePortalSettingsStore` (scoped); defaults while no row exists.
 
 **Display attributes (2026-10-08, same migration):** `abbreviation VARCHAR(20)` + `color_hue SMALLINT CHECK 0–359` (both nullable; NULL = default) also on `organization.branches`, `organization.departments`, `curriculum.subjects`, `teachers.teachers`, `enrollment.classes`, `enrollment.sections`. Written only by the owning page (UpdateSubject fields, UpdateTeacherAppearance, UpdateOrganizationAppearance, UpdateStructureAppearance); the timetable reads them (`displayCatalog`) and never copies them.
 
@@ -2654,11 +2656,38 @@ An approver lets another user decide leave in the school between two dates. The 
 | valid_from / valid_until | DATE | valid_until nullable (no end) |
 | issued_by / ended_by | BIGINT | FK → users (SET NULL) |
 | issued_at / ended_at | TIMESTAMPTZ | ended_at NULL ⇔ status 1 (CHECK) |
+| portal_first_at / portal_last_at | TIMESTAMPTZ | nullable — first / last time this code opened its portal (code or remembered device); CHECK first ≤ last (PD-040, migration `2026_12_18_210000`) |
 | end_reason | SMALLINT | 1 replaced, 2 revoked, 3 expired, 4 promotion, 5 holder left |
 
 **Indexes:** `UNIQUE(code)` (a code is never given twice, even after it ended), partial `UNIQUE(holder_type, holder_id) WHERE status = 1`, `BTREE(school_id, holder_type, status)`.
 **Integrity:** trigger `id_codes_reject_rewrite` refuses changing `code` / holder, or the status of an ended code.
 **Expiry:** `ExpireIdCodesJob` daily 00:30 (scheduler) ends codes past `valid_until`, holders who left (mode 4), ended duties, and promoted students (`renew_on_promotion`).
+
+#### `security.portal_devices` (2026-12-18, migration `2026_12_18_200000_create_security_portal_devices`)
+
+> «البوابات الأكاديمية» (PD-038): «تذكّر هذا الجهاز» for the portals opened by the ID code alone (`/p/{school code}/student|teacher`).
+> The browser keeps `selector.validator` in an HttpOnly encrypted cookie scoped to the portal's path; only SHA-256 of the
+> validator is stored, rotated on every use (a copied cookie works at most once — a wrong validator revokes the row).
+> A row opens the portal only while unrevoked, unexpired, the school allows remembering, and `id_code_id` is still the
+> holder's active code. FORCE RLS on `school_id`; `BEFORE DELETE` reject trigger (history) — rows are revoked, never deleted.
+
+| Column | Type | Constraints |
+|--------|------|-------------|
+| id | BIGINT | PK IDENTITY |
+| school_id | BIGINT | FK → organization.schools NOT NULL (RESTRICT) |
+| holder_type | SMALLINT | NOT NULL, CHECK 1–3 — as `security.id_codes` (1 student, 2 teacher, 3 duty) |
+| holder_id | BIGINT | NOT NULL — students.students.id / teachers.teachers.id |
+| id_code_id | BIGINT | FK → security.id_codes NOT NULL (RESTRICT) — the code that opened it |
+| selector | CHAR(24) | NOT NULL, CHECK `^[a-f0-9]{24}$` |
+| validator_hash | CHAR(64) | NOT NULL, CHECK `^[a-f0-9]{64}$` — SHA-256 hex |
+| user_agent | VARCHAR(255) | nullable |
+| expires_at | TIMESTAMPTZ | NOT NULL — sign-in + the school's `remember_days` |
+| last_used_at | TIMESTAMPTZ | nullable |
+| revoked_at | TIMESTAMPTZ | nullable |
+| revoke_reason | SMALLINT | nullable, 1 signed out, 2 code changed, 3 expired / option off, 4 token mismatch, 5 forgotten by staff; CHECK (revoked_at IS NULL) = (revoke_reason IS NULL) |
+| created_at | TIMESTAMPTZ | NOT NULL DEFAULT NOW() |
+
+**Indexes:** `UNIQUE(selector)` (one lookup per visit), partial `BTREE(school_id, holder_type, holder_id) WHERE revoked_at IS NULL` (a holder's open devices; the links page's counts).
 
 ---
 

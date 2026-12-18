@@ -31,9 +31,10 @@ final class TeachingAssignmentsReader implements TeachingAssignmentsPort
             ->where('effective_from', '<=', $today)
             ->where(static fn ($q) => $q->whereNull('effective_to')->orWhere('effective_to', '>=', $today))
             ->orderBy('id')
-            ->get(['subject_id', 'branch_id', 'department_id', 'class_id', 'section_id', 'subject_type'])
+            ->get(['id', 'subject_id', 'branch_id', 'department_id', 'class_id', 'section_id', 'subject_type'])
             ->map(static fn (object $r): TeacherAssignment => new TeacherAssignment(
                 (int) $r->subject_id, (int) $r->branch_id, $int($r->department_id), $int($r->class_id), $int($r->section_id), $int($r->subject_type),
+                (int) $r->id, $teacherId,
             ))
             ->all();
     }

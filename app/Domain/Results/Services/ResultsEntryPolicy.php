@@ -50,6 +50,33 @@ final readonly class ResultsEntryPolicy
         return new self($mode, $open, $limited && $minutes > 0 ? $minutes : null, $limited ? $until : null);
     }
 
+    /**
+     * «صلاحيات المدرسين» (page `teacher-permissions`, DEC-087 — cyber_security's SectionAccess): the narrowest setting
+     * wins — the section's mode, else the teacher's, else this (the school's «وصول المدرسين»). The teacher's own time
+     * limit (days / hours / minutes and / or a last date) replaces the school's as a whole; the section's «ساعات
+     * السماح» add to the limit counted from each mark's first entry. Limits bind only the edit / timed modes, as before.
+     *
+     * @param  array<string, mixed>|null  $teacher  the teacher's stored setting
+     * @param  array<string, mixed>|null  $section  the section's (teaching assignment's) stored setting
+     */
+    public function forTeacher(?array $teacher, ?array $section): self
+    {
+        $pick = static fn (?array $s): ?string => is_string($s['mode'] ?? null) && in_array($s['mode'], self::MODES, true) ? $s['mode'] : null;
+        $mode = $pick($section) ?? $pick($teacher) ?? $this->mode;
+        $ownMinutes = self::whole($teacher['days'] ?? null) * 1440 + self::whole($teacher['hours'] ?? null) * 60 + self::whole($teacher['minutes'] ?? null);
+        $ownUntil = is_string($teacher['until'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $teacher['until']) === 1 ? $teacher['until'] : null;
+        $own = $ownMinutes > 0 || $ownUntil !== null;
+        $limited = $mode === 'edit' || $mode === 'timed';
+        $minutes = $own ? ($ownMinutes > 0 ? $ownMinutes : null) : $this->limitMinutes;
+        $until = $own ? $ownUntil : $this->until;
+        $grant = self::whole($section['grantHours'] ?? null) * 60;
+        if ($minutes !== null && $grant > 0) {
+            $minutes += $grant;
+        }
+
+        return new self($mode, $this->openPlaces, $limited ? $minutes : null, $limited ? $until : null);
+    }
+
     /** The place's key as the entry-window page stores it: «branch:specialization:class:section name». */
     public static function placeKey(?int $branchId, ?int $departmentId, int $classId, string $sectionName): string
     {

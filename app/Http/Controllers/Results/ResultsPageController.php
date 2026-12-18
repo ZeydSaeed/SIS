@@ -235,6 +235,7 @@ final class ResultsPageController extends Controller
                     'sections' => array_map(
                         static fn (array $row): array => [
                             'id' => $row['id'],
+                            'subject_id' => $row['subject_id'],
                             'subject' => $row['subject_name'],
                             'branch' => $row['branch_name'],
                             'department' => $row['department_name'] ?? null,
@@ -247,8 +248,18 @@ final class ResultsPageController extends Controller
             }
         }
 
+        // DEC-087 «الاطلاع على مواد أخرى»: the subjects the school's teachers teach this year (from the same roster).
+        $subjects = [];
+        foreach ($teachers as $teacher) {
+            foreach ($teacher['sections'] as $row) {
+                $subjects[$row['subject_id']] = ['id' => $row['subject_id'], 'name' => $row['subject']];
+            }
+        }
+        usort($subjects, static fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
         return Inertia::render('results/teacher-permissions', [
             'teachers' => $teachers,
+            'subjects' => $subjects,
             'can_view_teachers' => $canViewTeachers,
             'filters' => ['academic_year_id' => $academicYearId],
         ]);

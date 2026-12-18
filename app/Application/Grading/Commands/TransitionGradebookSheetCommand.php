@@ -17,5 +17,10 @@ final readonly class TransitionGradebookSheetCommand implements Command
         public string $idempotencyKey,
         /** The state to set (the review list): the step is chosen from the sheet's state; `action` is then ignored. */
         public ?int $target = null,
+        /**
+         * DEC-088: approve / return «as the committee's chair» (the portal's committee desk) — allowed when the server
+         * finds the actor chairing an active committee of the sheet's year today, without the approve permission.
+         */
+        public bool $asCommitteeChair = false,
     ) {}
 }

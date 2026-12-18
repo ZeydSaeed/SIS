@@ -20,6 +20,9 @@ final class PermissionCatalog
     /** «ترويسة الصفحات» (owner's request, 2026-12-18): edit the school's one heading that every page shows. */
     public const PAGE_HEADING_MANAGE = 'organization.heading.manage';
 
+    /** «البوابات الأكاديمية» (PD-038, 2026-12-18): who may open the portals by code and how long a device is remembered. */
+    public const PORTALS_MANAGE = 'idcodes.portals';
+
     /**
      * module => [Arabic name, English name, icon key, parents (a code, or a prefix ending in "."), base permission].
      *
@@ -434,6 +437,7 @@ final class PermissionCatalog
                 'idcodes.issue' => 'توليد الأرقام التعريفية وإعادة تعيينها وإلغاؤها',
                 'idcodes.duties' => 'المناصب والواجبات وأرقامها',
                 'idcodes.settings' => 'إعدادات الأرقام التعريفية (الحرف ومدة الصلاحية)',
+                'idcodes.portals' => 'البوابات الأكاديمية: فتح البوابات بالرقم وحفظ الجهاز وحدود المحاولات',
                 'idcodes.manage' => 'إدارة الأرقام التعريفية (صلاحية الوحدة)',
             ],
         ],
@@ -496,6 +500,8 @@ final class PermissionCatalog
      */
     private const ONLY_PARENTS = [
         self::PAGE_HEADING_MANAGE => [Permission::EXAM_TYPE_MANAGE, Permission::ORGANIZATION_SCHOOLS_MANAGE],
+        // «البوابات الأكاديمية» (PD-038): who opens the portals by code — the ID codes' managers, not their viewers.
+        self::PORTALS_MANAGE => ['idcodes.manage', Permission::ORGANIZATION_SCHOOLS_MANAGE],
     ];
 
     /** Permissions that change official records or access — the users page marks them. */
@@ -508,6 +514,7 @@ final class PermissionCatalog
         'grading.schemes.delete', 'grades.enter.any', 'grades.finalize', 'grades.correct', 'grades.void', 'grades.review.decide',
         'committee.manage', 'committee.approve', 'committee.extensions', 'results.finalize', 'results.rebuild', 'results.publish',
         'transfers.decide', 'finance.payments.void', 'hr.payroll.manage', 'audit.manage', 'idcodes.issue', 'idcodes.settings',
+        'idcodes.portals',
     ];
 
     /**
@@ -630,6 +637,10 @@ final class PermissionCatalog
         'id-codes.revoke' => 'idcodes.issue',
         'id-codes.duties.*' => 'idcodes.duties',
         'id-codes.categories.*' => 'idcodes.settings',
+        // البوابات الأكاديمية (PD-038)
+        'portals.index' => 'idcodes.view',
+        'portals.settings' => 'idcodes.portals',
+        'portals.teachers.prepare' => 'idcodes.portals',
         // المعلمون
         'teachers.store' => 'teachers.create',
         'api.teachers.store' => 'teachers.create',
@@ -824,6 +835,11 @@ final class PermissionCatalog
             'grades.view', 'grading.dashboard', 'grading.gradebook.view', 'grading.review.view', 'grading.results.view',
             'grading.transcript.view', 'grading.reports.view', 'grading.assignments.view', 'results.view', 'results.progress',
             'teachers.view', 'students.view', 'enrollment.view', 'organization.*.view', 'academic.years.view',
+        ]],
+        // «البوابات الأكاديمية» (DEC-086): the internal account behind a teacher's code portal — entering and sending
+        // their own marks only; no password sign-in (random, never shown), no other module.
+        'portal_teacher' => ['مدرس البوابة', 'حساب داخلي يُدخل به المدرس درجات مواده من بوابته بالرقم التعريفي', [
+            'grades.view', 'grades.create', 'grading.gradebook.view', 'grading.sheets.transition',
         ]],
     ];
 
