@@ -29,6 +29,36 @@ const SIDEBAR_WIDTH = "12rem"
 const SIDEBAR_WIDTH_MOBILE = "14rem"
 const SIDEBAR_WIDTH_ICON = "2.6rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
+/** Drag-resizable desktop width (px), kept per browser. */
+const SIDEBAR_WIDTH_STORAGE_KEY = "sis.sidebar.width"
+const SIDEBAR_WIDTH_MIN_PX = 160
+const SIDEBAR_WIDTH_MAX_PX = 480
+const SIDEBAR_WIDTH_KEY_STEP_PX = 16
+
+function clampSidebarWidth(px: number): number {
+  const viewportCap =
+    typeof window === "undefined" ? SIDEBAR_WIDTH_MAX_PX : Math.floor(window.innerWidth * 0.5)
+  const max = Math.max(SIDEBAR_WIDTH_MIN_PX, Math.min(SIDEBAR_WIDTH_MAX_PX, viewportCap))
+  return Math.round(Math.min(max, Math.max(SIDEBAR_WIDTH_MIN_PX, px)))
+}
+
+function readStoredSidebarWidth(): number | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    const px = raw === null ? NaN : Number(raw)
+    return Number.isFinite(px) ? clampSidebarWidth(px) : null
+  } catch {
+    return null
+  }
+}
+
+/** Shared with app.css (dialogs centred beside the sidebar). */
+function publishSidebarWidth(width: string) {
+  if (typeof document !== "undefined") {
+    document.documentElement.style.setProperty("--sis-sidebar-width", width)
+  }
+}
 
 type SidebarContext = {
   state: "expanded" | "collapsed"
@@ -38,6 +68,13 @@ type SidebarContext = {
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
   toggleSidebar: () => void
+  /** Current committed desktop width, CSS length. */
+  width: string
+  /** Live drag preview: writes the CSS variable only (no React render). */
+  previewWidth: (px: number) => void
+  /** Persist a width; null restores the default. */
+  commitWidth: (px: number | null) => void
+  setResizing: (resizing: boolean) => void
 }
 
 const SidebarContext = React.createContext<SidebarContext | null>(null)
@@ -66,6 +103,44 @@ function SidebarProvider({
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
+  const wrapperRef = React.useRef<HTMLDivElement>(null)
+  const [width, setWidth] = React.useState<string>(() => {
+    const stored = readStoredSidebarWidth()
+    return stored === null ? SIDEBAR_WIDTH : `${stored}px`
+  })
+
+  React.useLayoutEffect(() => {
+    publishSidebarWidth(width)
+  }, [width])
+
+  const previewWidth = React.useCallback((px: number) => {
+    wrapperRef.current?.style.setProperty("--sidebar-width", `${clampSidebarWidth(px)}px`)
+  }, [])
+
+  const commitWidth = React.useCallback((px: number | null) => {
+    const next = px === null ? SIDEBAR_WIDTH : `${clampSidebarWidth(px)}px`
+    wrapperRef.current?.style.setProperty("--sidebar-width", next)
+    try {
+      if (px === null) {
+        window.localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY)
+      } else {
+        window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(clampSidebarWidth(px)))
+      }
+    } catch {
+      // Storage unavailable: the width still applies for this page view.
+    }
+    setWidth(next)
+  }, [])
+
+  const setResizing = React.useCallback((resizing: boolean) => {
+    const el = wrapperRef.current
+    if (!el) return
+    if (resizing) {
+      el.dataset.resizing = "true"
+    } else {
+      delete el.dataset.resizing
+    }
+  }, [])
 
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
@@ -120,17 +195,22 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      width,
+      previewWidth,
+      commitWidth,
+      setResizing,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, width, previewWidth, commitWidth, setResizing]
   )
 
   return (
     <SidebarContext.Provider value={contextValue}>
       <div
+        ref={wrapperRef}
         data-slot="sidebar-wrapper"
         style={
           {
-            "--sidebar-width": SIDEBAR_WIDTH,
+            "--sidebar-width": width,
             "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
             ...style,
           } as React.CSSProperties
@@ -213,7 +293,7 @@ function Sidebar({
       {/* This is what handles the sidebar gap on desktop */}
       <div
         className={cn(
-          "relative h-svh w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
+          "relative h-svh w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear group-data-[resizing=true]/sidebar-wrapper:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -224,6 +304,7 @@ function Sidebar({
       <div
         className={cn(
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
+          "group-data-[resizing=true]/sidebar-wrapper:transition-none",
           side === "left"
             ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
             : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
@@ -241,8 +322,127 @@ function Sidebar({
         >
           {children}
         </div>
+        {state === "expanded" ? <SidebarResizeHandle side={side} /> : null}
       </div>
     </div>
+  )
+}
+
+/**
+ * Drag handle on the sidebar's inner edge. Pointer moves are coalesced to one
+ * CSS-variable write per animation frame and width transitions are off while
+ * dragging, so the edge follows the cursor 1:1. Double-click restores the default.
+ */
+function SidebarResizeHandle({ side }: { side: "left" | "right" }) {
+  const { previewWidth, commitWidth, setResizing } = useSidebar()
+  const dragRef = React.useRef<{
+    pointerId: number
+    startX: number
+    startWidth: number
+    latestX: number
+    frame: number
+  } | null>(null)
+  const handleRef = React.useRef<HTMLDivElement>(null)
+
+  const widthFor = React.useCallback(
+    (clientX: number) => {
+      const drag = dragRef.current
+      if (!drag) return 0
+      const delta = clientX - drag.startX
+      return side === "right" ? drag.startWidth - delta : drag.startWidth + delta
+    },
+    [side]
+  )
+
+  const currentWidth = () =>
+    handleRef.current?.parentElement?.getBoundingClientRect().width ?? 0
+
+  const finish = (event: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    cancelAnimationFrame(drag.frame)
+    const px = widthFor(event.clientX)
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    document.body.style.removeProperty("cursor")
+    document.body.style.removeProperty("user-select")
+    setResizing(false)
+    if (commit) {
+      commitWidth(px)
+    } else {
+      previewWidth(drag.startWidth)
+    }
+  }
+
+  const step = (px: number) => commitWidth(currentWidth() + px)
+
+  return (
+    <div
+      ref={handleRef}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      aria-valuemin={SIDEBAR_WIDTH_MIN_PX}
+      aria-valuemax={SIDEBAR_WIDTH_MAX_PX}
+      tabIndex={0}
+      data-sidebar="resize-handle"
+      data-slot="sidebar-resize-handle"
+      title="Resize sidebar"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        dragRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startWidth: currentWidth(),
+          latestX: event.clientX,
+          frame: 0,
+        }
+        document.body.style.cursor = "col-resize"
+        document.body.style.userSelect = "none"
+        setResizing(true)
+      }}
+      onPointerMove={(event) => {
+        const drag = dragRef.current
+        if (!drag || drag.pointerId !== event.pointerId) return
+        drag.latestX = event.clientX
+        if (drag.frame) return
+        drag.frame = requestAnimationFrame(() => {
+          const live = dragRef.current
+          if (!live) return
+          live.frame = 0
+          previewWidth(widthFor(live.latestX))
+        })
+      }}
+      onPointerUp={(event) => finish(event, true)}
+      onPointerCancel={(event) => finish(event, false)}
+      onLostPointerCapture={(event) => finish(event, true)}
+      onDoubleClick={() => commitWidth(null)}
+      onKeyDown={(event) => {
+        const grow = side === "right" ? "ArrowLeft" : "ArrowRight"
+        const shrink = side === "right" ? "ArrowRight" : "ArrowLeft"
+        if (event.key === grow) {
+          event.preventDefault()
+          step(SIDEBAR_WIDTH_KEY_STEP_PX)
+        } else if (event.key === shrink) {
+          event.preventDefault()
+          step(-SIDEBAR_WIDTH_KEY_STEP_PX)
+        } else if (event.key === "Home" || event.key === "Enter") {
+          event.preventDefault()
+          commitWidth(null)
+        }
+      }}
+      className={cn(
+        "group/resize absolute inset-y-0 z-20 w-3 cursor-col-resize touch-none select-none outline-none",
+        side === "right" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2",
+        "after:absolute after:inset-y-3 after:left-1/2 after:w-[2px] after:-translate-x-1/2 after:rounded-full after:bg-transparent after:transition-colors after:duration-150",
+        "hover:after:bg-sidebar-border focus-visible:after:bg-sidebar-ring",
+        "group-data-[resizing=true]/sidebar-wrapper:after:bg-sidebar-ring"
+      )}
+    />
   )
 }
 

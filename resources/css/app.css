@@ -8706,7 +8706,7 @@ ion-icon.sis-admission-drafts-home__ion {
 }
 
 body:has([data-slot='sidebar'][data-side='right'][data-state='expanded']) {
-    --sis-admission-sidebar-rail: 12rem;
+    --sis-admission-sidebar-rail: var(--sis-sidebar-width, 12rem);
 }
 
 body:has([data-slot='sidebar'][data-side='right'][data-state='collapsed'][data-collapsible='icon']) {
@@ -8714,7 +8714,7 @@ body:has([data-slot='sidebar'][data-side='right'][data-state='collapsed'][data-c
 }
 
 body:has([data-slot='sidebar'][data-side='left'][data-state='expanded']) {
-    --sis-admission-sidebar-rail: 12rem;
+    --sis-admission-sidebar-rail: var(--sis-sidebar-width, 12rem);
 }
 
 body:has([data-slot='sidebar'][data-side='left'][data-state='collapsed'][data-collapsible='icon']) {
