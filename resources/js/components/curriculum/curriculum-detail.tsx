@@ -896,7 +896,7 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                                         .filter((s) => s.status === 1 && String(s.id) !== prereqSubjectId)
                                         .map((s) => ({
                                             value: String(s.id),
-                                            label: `${s.name} (${s.code})`,
+                                            label: s.name,
                                         }))}
                                 />
                             </OpsFormField>

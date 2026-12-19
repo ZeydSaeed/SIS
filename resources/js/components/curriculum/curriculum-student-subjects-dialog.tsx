@@ -325,7 +325,7 @@ export function CurriculumStudentSubjectsDialog({
                                     )
                                     .map((subject) => ({
                                         value: String(subject.id),
-                                        label: `${subject.name} (${subject.code})`,
+                                        label: subject.name,
                                     }));
                                 const pick = picked[student.id] ?? '';
                                 const actions =
@@ -500,9 +500,6 @@ export function CurriculumStudentSubjectsDialog({
                                                                 {c.subjectName}
                                                             </th>
                                                             <th>
-                                                                {c.subjectCode}
-                                                            </th>
-                                                            <th>
                                                                 {c.subjectKind}
                                                             </th>
                                                             <th>
@@ -542,13 +539,6 @@ export function CurriculumStudentSubjectsDialog({
                                                                         <td className="sis-admission-drafts-table__name">
                                                                             {line.subject_name ??
                                                                                 line.subject_id}
-                                                                        </td>
-                                                                        <td
-                                                                            className="sis-admission-drafts-table__text"
-                                                                            dir="ltr"
-                                                                        >
-                                                                            {line.subject_code ??
-                                                                                '—'}
                                                                         </td>
                                                                         <td className="sis-admission-drafts-table__text">
                                                                             {line.is_required
@@ -664,13 +654,6 @@ export function CurriculumStudentSubjectsDialog({
                                                                     <td className="sis-admission-drafts-table__name">
                                                                         {row.subject_name ??
                                                                             row.subject_id}
-                                                                    </td>
-                                                                    <td
-                                                                        className="sis-admission-drafts-table__text"
-                                                                        dir="ltr"
-                                                                    >
-                                                                        {row.subject_code ??
-                                                                            '—'}
                                                                     </td>
                                                                     <td className="sis-admission-drafts-table__text">
                                                                         {row.is_elective
