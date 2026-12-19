@@ -9,6 +9,8 @@ use App\Application\Curriculum\Commands\CreateCurriculumWithTeachersCommand;
 use App\Application\Curriculum\Commands\CreateCurriculumWithTeachersHandler;
 use App\Application\Curriculum\Commands\UpdateCurriculumWithTeachersCommand;
 use App\Application\Curriculum\Commands\UpdateCurriculumWithTeachersHandler;
+use App\Application\Enrollment\Commands\DeactivateEnrollmentSubjectCommand;
+use App\Application\Enrollment\Commands\DeactivateEnrollmentSubjectHandler;
 use App\Http\Requests\Curriculum\UpdateCurriculumPageRequest;
 use App\Application\Curriculum\Commands\CreateSubjectCommand;
 use App\Application\Curriculum\Commands\CreateSubjectHandler;
@@ -61,6 +63,7 @@ use App\Application\Enrollment\Queries\ListEnrollmentSubjectsHandler;
 use App\Application\Enrollment\Queries\ListEnrollmentsSubjectsHandler;
 use App\Application\Enrollment\Queries\ListEnrollmentsSubjectsQuery;
 use App\Application\Enrollment\Queries\ListEnrollmentSubjectsQuery;
+use App\Http\Requests\Enrollment\DeactivateEnrollmentSubjectRequest;
 use App\Http\Support\QueryIdList;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Curriculum\AddSubjectPrerequisiteRequest;
@@ -1287,6 +1290,36 @@ final class CurriculumPageController extends Controller
         );
 
         return redirect()->back()->with('success', 'flash.curriculum.enrollmentSubjectAssigned');
+    }
+
+    /** «إلغاء» a student's subject from «المواد المسندة» (status 2; assigning it again reactivates it). */
+    public function deactivateEnrollmentSubject(
+        int $link,
+        DeactivateEnrollmentSubjectRequest $request,
+        DeactivateEnrollmentSubjectHandler $handler,
+    ): RedirectResponse {
+        $result = $handler->handle(new DeactivateEnrollmentSubjectCommand(
+            schoolId: $this->schoolContext->requireId(),
+            linkId: $link,
+            idempotencyKey: $this->idempotencyKey($request),
+        ));
+
+        if ($result->failed()) {
+            return redirect()->back()->withErrors([
+                'enrollment_subject' => $result->errors[0] ?? 'enrollment.subject_deactivate_failed',
+            ]);
+        }
+
+        $this->securityAudit->record(
+            SecurityEventType::EnrollmentDataModified,
+            'curriculum.web.enrollment_subjects.deactivate',
+            'deactivated',
+            $request->user(),
+            'enrollment_subject:'.$result->linkId,
+            ['from_idempotency' => $result->fromIdempotencyCache],
+        );
+
+        return redirect()->back()->with('success', 'flash.curriculum.enrollmentSubjectDeactivated');
     }
 
     /**

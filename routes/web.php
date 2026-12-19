@@ -443,6 +443,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/enrollments/{enrollment}/subjects', [CurriculumPageController::class, 'assignEnrollmentSubject'])
             ->whereNumber('enrollment')
             ->name('enrollment_subjects.store');
+        // «إلغاء» a subject of a student (status, never a delete; the automatic application does not bring it back).
+        Route::post('/enrollment-subjects/{link}/deactivate', [CurriculumPageController::class, 'deactivateEnrollmentSubject'])
+            ->whereNumber('link')
+            ->name('enrollment_subjects.deactivate');
     });
 
     Route::prefix('results')->name('results.')->middleware('require.school.context')->group(function (): void {

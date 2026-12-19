@@ -960,6 +960,7 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                     curriculumId={curriculum.id}
                     students={openStudents}
                     lines={activeLinkedSubjects}
+                    subjectOptions={subjectOptions}
                     studentSubjects={props.studentSubjects ?? {}}
                     canAssign={canAssign && curriculum.status === 1}
                     onClose={() => setOpenStudentIds([])}

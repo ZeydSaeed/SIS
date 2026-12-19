@@ -2,10 +2,14 @@
 
 namespace Tests\Feature\Database\PostgreSql;
 
+use App\Application\Enrollment\Commands\ApplyCurriculumToEnrollmentHandler;
 use App\Database\SchemaHelper;
+use App\Domain\Enrollment\Contracts\EnrollmentCurriculumPort;
+use App\Infrastructure\Jobs\ApplyCurriculumToEnrollmentsJob;
 use App\Infrastructure\Jobs\ProcessOutboxJob;
 use App\Infrastructure\Persistence\Outbox\EloquentOutboxRepository;
 use App\Models\User;
+use App\Security\Context\SchoolContextScope;
 use Database\Seeders\SecurityPermissionSeeder;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -153,6 +157,30 @@ final class PhaseWorkflowEnrollCurriculumAutomationPostgreSqlTest extends Postgr
             ->assertInertia(fn (Assert $page) => $page
                 ->has('studentSubjects.'.$enrollment->id, 2)
                 ->has('studentSubjects.'.$otherEnrollment->id, 0));
+
+        // «إلغاء» from the window: the link is ended by status (never deleted), and re-applying the curriculum keeps it so.
+        DB::statement("SELECT set_config('app.current_school_id', ?, true)", [(string) $schoolId]);
+        $linkId = (int) DB::table(SchemaHelper::qualified('enrollment', 'enrollment_subjects'))
+            ->where('enrollment_id', $enrollment->id)->where('subject_id', $added)->value('id');
+        $enrollmentManager = User::factory()->create();
+        app(SecurityPermissionSeeder::class)->grantEnrollmentManager($enrollmentManager, $schoolId);
+        $this->actingAs($enrollmentManager)->withSession(['current_school_id' => $schoolId])
+            ->from('/curriculum/curricula/'.$curriculumId)->withHeader('X-Idempotency-Key', 'wfa4-cancel')
+            ->post('/curriculum/enrollment-subjects/'.$linkId.'/deactivate')
+            ->assertSessionHas('success', 'flash.curriculum.enrollmentSubjectDeactivated');
+        $this->assertDatabaseHas(SchemaHelper::qualified('enrollment', 'enrollment_subjects'), ['id' => $linkId, 'status' => 2]);
+        (new ApplyCurriculumToEnrollmentsJob($schoolId, $curriculumId))->handle(
+            app(SchoolContextScope::class),
+            app(EnrollmentCurriculumPort::class),
+            app(ApplyCurriculumToEnrollmentHandler::class),
+        );
+        $this->assertDatabaseHas(SchemaHelper::qualified('enrollment', 'enrollment_subjects'), ['id' => $linkId, 'status' => 2]);
+
+        // Without the permission to change enrollments, «إلغاء» is refused.
+        $this->actingAs($manager)->withSession(['current_school_id' => $schoolId])
+            ->withHeader('X-Idempotency-Key', 'wfa4-cancel-denied')
+            ->post('/curriculum/enrollment-subjects/'.$linkId.'/deactivate')
+            ->assertForbidden();
     }
 
     #[Test]
