@@ -13,7 +13,10 @@ import { typeHourTotals } from '@/lib/subject-type-order';
 /** The subjects table with inner borders on every cell (header and body), in the page's own palette. */
 const GRID_CLASS = 'sis-curriculum-sheet-grid';
 // The table's own theme sets separate, darker edges: these local rules win (scoped to this table only).
-const GRID_STYLE = `.${GRID_CLASS} table{border-collapse:collapse!important}.${GRID_CLASS} table th,.${GRID_CLASS} table td{border:1px solid var(--sis-powder-blue)!important}.${GRID_CLASS}.${GRID_CLASS}.${GRID_CLASS}.${GRID_CLASS} table thead th{border-color:rgb(255 255 255 / 0.35)!important}`;
+// The table takes the card's width (not the drafts tables' 64rem) and sizes its columns to their text (the list theme's
+// fixed layout split it evenly); a long teacher name wraps onto a second line in its cell instead of being cut off or
+// pushing the table past the card.
+const GRID_STYLE = `.${GRID_CLASS} table{border-collapse:collapse!important;min-width:100%!important;table-layout:auto!important}.${GRID_CLASS} table td.${GRID_CLASS}__teachers{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;min-width:8rem}.${GRID_CLASS} table th,.${GRID_CLASS} table td{border:1px solid var(--sis-powder-blue)!important}.${GRID_CLASS}.${GRID_CLASS}.${GRID_CLASS}.${GRID_CLASS} table thead th{border-color:rgb(255 255 255 / 0.35)!important}.${GRID_CLASS} table thead th{white-space:normal!important;overflow-wrap:normal!important;word-break:normal!important}`;
 
 /** «نوع المادة مع الساعات» and the hour totals: the subject's own types and hours. */
 export function lineHoursSource(row: LinkedSubjectRow) {
@@ -278,7 +281,8 @@ function SubjectLinesTable({
                                 </th>
                             ) : null}
                             <th className="sis-admission-drafts-table__name-head">{c.subjectName}</th>
-                            <th className="sis-admission-drafts-table__name-head">{c.subjectNameEn}</th>
+                            {/* Sized to its text (often «—»), not the 14rem kept for the Arabic name. */}
+                            <th>{c.subjectNameEn}</th>
                             <th>{c.subjectTypeWithHours}</th>
                             <th>{c.maxGrade}</th>
                             <th>{c.passGrade}</th>
@@ -312,7 +316,7 @@ function SubjectLinesTable({
                                         {name}
                                         {row.status !== 1 || (row.subject_status ?? 1) !== 1 ? ` ${c.inactiveSuffix}` : ''}
                                     </td>
-                                    <td className="sis-admission-drafts-table__name" dir="ltr">
+                                    <td className="sis-admission-drafts-table__text" dir="ltr">
                                         {row.subject_name_en?.trim() ? row.subject_name_en : '—'}
                                     </td>
                                     <td className="sis-admission-drafts-table__text">
@@ -324,8 +328,10 @@ function SubjectLinesTable({
                                     <td className="sis-admission-drafts-table__text" dir="ltr">
                                         {row.pass_grade ?? '—'}
                                     </td>
-                                    <td className="sis-admission-drafts-table__text">{teacherCell(teachersOf(row, 1), c.noTeacher)}</td>
-                                    <td className="sis-admission-drafts-table__text">
+                                    <td className={`sis-admission-drafts-table__text ${GRID_CLASS}__teachers`}>
+                                        {teacherCell(teachersOf(row, 1), c.noTeacher)}
+                                    </td>
+                                    <td className={`sis-admission-drafts-table__text ${GRID_CLASS}__teachers`}>
                                         {teacherCell(teachersOf(row, 2), c.noAssistant)}
                                     </td>
                                 </tr>

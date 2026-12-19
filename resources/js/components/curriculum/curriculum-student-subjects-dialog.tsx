@@ -223,6 +223,12 @@ export function CurriculumStudentSubjectsDialog({
                     lang="ar"
                     onOpenAutoFocus={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => event.preventDefault()}
+                    // Esc closes an open list («إضافة مادة») first, not the whole window.
+                    onEscapeKeyDown={(event) => {
+                        if (document.querySelector('[role="listbox"]')) {
+                            event.preventDefault();
+                        }
+                    }}
                     onInteractOutside={(event) => event.preventDefault()}
                     onPointerDownOutside={(event) => event.preventDefault()}
                     onPointerDownCapture={bringToFront}

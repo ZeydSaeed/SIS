@@ -155,25 +155,48 @@ function curriculumCompletion(row: CurriculumRow): number {
 }
 
 /** The overview bar: how complete the curricula are together (12% complete → 12% of the bar). */
-/** The overview's order (by class, then name) and each curriculum's colour — the same on its card and its bar part. */
+/** The overview's order (by specialization, then class) and each curriculum's colour — the same on its card and its bar part. */
 const CURRICULUM_TONES = ['submitted', 'interview', 'waitlisted', 'transfer', 'under-review', 'vocational', 'rejected'];
 
+type CurriculumColorKey = Pick<CurriculumRow, 'id' | 'status'> &
+    Partial<Pick<CurriculumRow, 'department_id' | 'specialization_id' | 'branch_id'>>;
+
 /**
- * A curriculum's own colour, different for each one and the same on every page (its card, its bar part, its sheet on
- * «كل المناهج»): hues spread by the golden angle from its id; an inactive curriculum is grey.
+ * The colour key of a curriculum: its specialization (owner, 2026-12-19 — every curriculum of one specialization has one
+ * colour; its classes and sections differ only in their text), else its branch, else its own id.
  */
-export function curriculumColor(row: Pick<CurriculumRow, 'id' | 'status'>): string {
-    return row.status === 1 ? `hsl(${Math.round((row.id * 137.508) % 360)} 70% 45%)` : '#79716b';
+function curriculumColorKey(row: CurriculumColorKey): number {
+    return row.department_id ?? row.specialization_id ?? (row.branch_id != null ? 1000 + row.branch_id : 2000 + row.id);
 }
 
-/** A curriculum's tone class (a `sis-follow-up-tone--*` name): fixed by its id; an inactive one is greyed. */
-export function curriculumTone(row: Pick<CurriculumRow, 'id' | 'status'>): string {
-    return row.status === 1 ? (CURRICULUM_TONES[row.id % CURRICULUM_TONES.length] ?? 'submitted') : 'withdrawn';
+/** Twelve clearly different hues, neighbours far apart (consecutive specializations never look alike). */
+const CURRICULUM_HUES = [205, 275, 140, 25, 330, 85, 180, 0, 245, 50, 300, 160];
+
+/**
+ * A curriculum's colour, the same on every page (its card, its bar part, its sheet on «كل المناهج») and shared by its
+ * specialization: one of `CURRICULUM_HUES` by the specialization; an inactive curriculum is grey.
+ */
+export function curriculumColor(row: CurriculumColorKey): string {
+    return row.status === 1 ? `hsl(${CURRICULUM_HUES[curriculumColorKey(row) % CURRICULUM_HUES.length]} 70% 45%)` : '#79716b';
 }
 
+/** A curriculum's tone class (a `sis-follow-up-tone--*` name): fixed by its specialization; an inactive one is greyed. */
+export function curriculumTone(row: CurriculumColorKey): string {
+    return row.status === 1 ? (CURRICULUM_TONES[curriculumColorKey(row) % CURRICULUM_TONES.length] ?? 'submitted') : 'withdrawn';
+}
+
+/** Each specialization's curricula side by side (الأول، الثاني، الثالث), specializations by branch then name. */
 function orderedCurricula(rows: CurriculumRow[]): Array<{ row: CurriculumRow; tone: string }> {
+    const text = (value: string | null | undefined): string => value ?? '';
+
     return [...rows]
-        .sort((a, b) => a.grade_level_id - b.grade_level_id || a.name.localeCompare(b.name, 'ar'))
+        .sort(
+            (a, b) =>
+                text(a.branch_name).localeCompare(text(b.branch_name), 'ar') ||
+                text(a.department_name ?? a.specialization_name).localeCompare(text(b.department_name ?? b.specialization_name), 'ar') ||
+                a.grade_level_id - b.grade_level_id ||
+                a.name.localeCompare(b.name, 'ar'),
+        )
         .map((row) => ({ row, tone: curriculumTone(row) }));
 }
 
