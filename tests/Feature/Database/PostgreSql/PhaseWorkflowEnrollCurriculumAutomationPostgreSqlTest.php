@@ -8,6 +8,7 @@ use App\Infrastructure\Persistence\Outbox\EloquentOutboxRepository;
 use App\Models\User;
 use Database\Seeders\SecurityPermissionSeeder;
 use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\InteractsWithSecurity;
 use Tests\Support\Database\PostgreSqlIntegrationTestCase;
@@ -104,6 +105,54 @@ final class PhaseWorkflowEnrollCurriculumAutomationPostgreSqlTest extends Postgr
             'subject_id' => $kept,
             'status' => 2,
         ]);
+    }
+
+    #[Test]
+    public function a_subject_added_to_a_curriculum_reaches_its_enrolled_students_without_the_button(): void
+    {
+        // Owner, 2026-12-19: «تطبيق المنهج على الطلاب» left the page — every change of the curriculum applies it.
+        $schoolId = $this->createSchool('SCH-WFA4', 'WFA4 School');
+        $yearId = $this->createAcademicYear('AY-WFA4');
+        $student = $this->createStudentForSchool($schoolId);
+        $enrollment = $this->createActiveEnrollmentForSchool($schoolId, $yearId, $student);
+        $gradeLevelId = (int) DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('id', $enrollment->class_id)
+            ->value('grade_level_id');
+        $first = $this->createSubject('FIRST-WFA4');
+        $added = $this->createSubject('ADDED-WFA4');
+        $curriculumId = $this->createCurriculumWithSubjects($schoolId, $yearId, $gradeLevelId, [$first]);
+
+        $manager = User::factory()->create();
+        app(SecurityPermissionSeeder::class)->grantCurriculumManager($manager, $schoolId);
+        $this->actingAs($manager);
+        $this->withSession(['current_school_id' => $schoolId]);
+
+        $this->from('/curriculum/curricula/'.$curriculumId)->withHeader('X-Idempotency-Key', 'wfa4-link')
+            ->post('/curriculum/curricula/'.$curriculumId.'/subjects', ['subject_id' => $added, 'theory_hours' => 2, 'is_required' => true])
+            ->assertSessionHas('success', 'flash.curriculum.subjectLinked');
+
+        foreach ([$first, $added] as $subjectId) {
+            $this->assertDatabaseHas(SchemaHelper::qualified('enrollment', 'enrollment_subjects'), [
+                'enrollment_id' => $enrollment->id,
+                'subject_id' => $subjectId,
+                'status' => 1,
+                'is_elective' => false,
+            ]);
+        }
+
+        // «المواد المسندة» of the ticked students (one read); another school's student comes back empty.
+        $otherSchool = $this->createSchool('SCH-WFA4B', 'WFA4B School');
+        $otherEnrollment = $this->createActiveEnrollmentForSchool($otherSchool, $this->createAcademicYear('AY-WFA4B'), $this->createStudentForSchool($otherSchool));
+        DB::statement("SELECT set_config('app.current_school_id', ?, true)", [(string) $otherSchool]);
+        DB::table(SchemaHelper::qualified('enrollment', 'enrollment_subjects'))->insert([
+            'enrollment_id' => $otherEnrollment->id, 'subject_id' => $first, 'is_elective' => false, 'status' => 1, 'created_at' => now(),
+        ]);
+        $this->withSession(['current_school_id' => $schoolId])
+            ->get('/curriculum/curricula/'.$curriculumId.'?tab=students&subjects_for='.$enrollment->id.','.$otherEnrollment->id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('studentSubjects.'.$enrollment->id, 2)
+                ->has('studentSubjects.'.$otherEnrollment->id, 0));
     }
 
     #[Test]

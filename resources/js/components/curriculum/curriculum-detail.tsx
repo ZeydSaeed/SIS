@@ -1,7 +1,9 @@
 import { router, usePage } from '@inertiajs/react';
-import { BookOpen, Eye, GitBranch, ListChecks, Palette, Pencil, ScrollText, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
+import { BookOpen, CheckSquare, Eye, GitBranch, Palette, Pencil, ScrollText, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CurriculumCreateSheetDialog } from '@/components/curriculum/curriculum-create-sheet';
+import { CurriculumStudentSubjectsDialog, type StudentSubjectRow } from '@/components/curriculum/curriculum-student-subjects-dialog';
+import { CurriculumStudentsTable } from '@/components/curriculum/curriculum-students-table';
 import { useCurriculumDetailFilterSpecs, useCurriculumDetailHomeRibbon, type CurriculumPlace } from '@/components/curriculum/curriculum-detail-home-ribbon';
 import { CurriculumPlaceHeading, CurriculumPlaceStatus, CurriculumSheet } from '@/components/curriculum/curriculum-sheet';
 import {
@@ -26,7 +28,8 @@ import {
 } from '@/components/curriculum/curriculum-workspace';
 import { ConfirmDialog } from '@/components/sis/confirm-dialog';
 import { DataTable, type DataTableColumn } from '@/components/sis/data-table';
-import { OpsFormField, OpsTextInput } from '@/components/sis/ops-form-field';
+import { OpsFormField } from '@/components/sis/ops-form-field';
+import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
 import { sisListPageClass } from '@/components/sis/page-theme';
 import { PageSystemShell } from '@/components/sis/page-system-shell';
 import type { YearRow } from '@/components/grading/grading-chrome';
@@ -41,7 +44,6 @@ import {
 import { SisListSelect } from '@/components/sis/sis-list-select';
 import { Button } from '@/components/ui/button';
 import { useDragScroll } from '@/hooks/use-drag-scroll';
-import { useClassSectionText } from '@/lib/sis-class-section-options';
 import { t } from '@/i18n';
 import {
     collectInertiaErrorMessages,
@@ -62,6 +64,7 @@ export type EnrollmentListRow = {
     enrollment_number: string | null;
     student_code: string | null;
     student_full_name: string | null;
+    student_gender?: number | null;
     class_name: string | null;
     section_name: string | null;
     status: number;
@@ -91,11 +94,15 @@ export type CurriculumShowProps = {
     enrollments: { data: EnrollmentListRow[]; pagination: CurriculumPagination };
     selectedEnrollmentId: number | null;
     enrollmentSubjects: EnrollmentSubjectRow[];
+    /** «المواد المسندة» of the students asked for (`subjects_for`): enrollment id → its subjects. */
+    studentSubjects?: Record<string, StudentSubjectRow[] | undefined>;
     filterOptions: CurriculumFilterOptions;
     filters: {
         enrollment_q: string;
         enrollment_page: number;
         tab: string;
+        /** «الشعبة» chosen in the side column: only that section's table (0 = every section). */
+        section?: number;
     };
     authorization: {
         canView: boolean;
@@ -113,7 +120,6 @@ type ConfirmState =
     | { kind: 'link-reactivate'; id: number }
     | { kind: 'prereq-deactivate'; id: number }
     | { kind: 'prereq-reactivate'; id: number }
-    | { kind: 'apply-enrollments' }
     | { kind: 'teacher-remove'; lineId: number; assignmentId: number }
     | null;
 
@@ -142,18 +148,7 @@ const CONTENT_BY_CHROME: Partial<Record<ChromeTabId, CurriculumShowTab>> = {
     reports: 'students',
 };
 
-function formatPaginationSummary(
-    template: string,
-    pagination: CurriculumPagination,
-): string {
-    return template
-        .replace(':page', String(pagination.page))
-        .replace(':last', String(pagination.last_page))
-        .replace(':total', String(pagination.total));
-}
-
 export function CurriculumDetail(props: CurriculumShowProps) {
-    const classSectionText = useClassSectionText();
     const {
         curriculum,
         linkedSubjects,
@@ -199,7 +194,6 @@ export function CurriculumDetail(props: CurriculumShowProps) {
     const [prereqRequiredId, setPrereqRequiredId] = useState('');
     const [confirm, setConfirm] = useState<ConfirmState>(null);
     const [confirmPending, setConfirmPending] = useState(false);
-    const [assignPendingId, setAssignPendingId] = useState<number | null>(null);
 
     const visitShow = (overrides: Record<string, string | number | null | undefined> = {}): void => {
         const next = {
@@ -207,6 +201,9 @@ export function CurriculumDetail(props: CurriculumShowProps) {
             enrollment_q: filters.enrollment_q,
             enrollment_page: filters.enrollment_page,
             enrollment_id: selectedEnrollmentId,
+            // «الشعبة» of the side column and the students table's fitted page size stay across visits.
+            section: filters.section ? filters.section : null,
+            enrollment_per_page: new URLSearchParams(window.location.search).get('enrollment_per_page'),
             ...overrides,
         };
         const params: Record<string, string | number> = {};
@@ -269,46 +266,62 @@ export function CurriculumDetail(props: CurriculumShowProps) {
         ];
     }, [c.tabPrerequisites]);
 
+    // The curriculum reaches its class's students by itself (queued after each change), so «تقارير» has no
+    // «تطبيق المنهج على الطلاب» (owner, 2026-12-19).
     const studentsRibbonGroups = useMemo((): PageRibbonGroup[] => {
         return [
             {
                 id: 'curriculum-show-students',
                 label: c.tabStudents,
-                commands: canAssign && curriculum.status === 1
-                    ? [
-                          {
-                              id: 'apply-curriculum-to-enrollments',
-                              label: c.applyToEnrollments,
-                              title: c.applyToEnrollmentsTitle,
-                              icon: ListChecks,
-                              onSelect: () => setConfirm({ kind: 'apply-enrollments' }),
-                          },
-                      ]
-                    : [],
+                commands: [],
             },
         ];
-    }, [
-        c.applyToEnrollments,
-        c.applyToEnrollmentsTitle,
-        c.tabStudents,
-        canAssign,
-        curriculum.id,
-        curriculum.status,
-    ]);
+    }, [c.tabStudents]);
 
     // «الصفحة الرئيسية»: the curricula page's own tab (تصفية المناهج + the ribbon's clipboard / font groups).
-    useRegisterPageRibbon('home', useCurriculumDetailHomeRibbon(curriculum, props.curriculumPlaces ?? []));
-    const detailFilterSpecs = useCurriculumDetailFilterSpecs(curriculum, props.curriculumPlaces ?? []);
+    useRegisterPageRibbon('home', useCurriculumDetailHomeRibbon(curriculum, props.curriculumPlaces ?? [], filterOptions, filters.section ?? 0));
+    const detailFilterSpecs = useCurriculumDetailFilterSpecs(curriculum, props.curriculumPlaces ?? [], filterOptions, filters.section ?? 0);
     const shellYears = (usePage().props as { academicYears?: YearRow[] }).academicYears ?? [];
+    // «الطلاب»: the title bar's search, as on the students and teachers lists (the server searches; page 1).
+    const studentsSearch = useMemo(
+        () =>
+            activeTab === 'students'
+                ? {
+                      committedQuery: filters.enrollment_q,
+                      label: c.searchEnrollmentsAria,
+                      placeholder: c.searchEnrollments,
+                      onCommit: (query: string) => visitShow({ tab: 'students', enrollment_q: query, enrollment_page: 1, enrollment_id: null }),
+                  }
+                : null,
+        // visitShow reads the current filters; the search is rebuilt with them.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [activeTab, c.searchEnrollments, c.searchEnrollmentsAria, filters.enrollment_q],
+    );
+    useRegisterPageTitlebarSearch(studentsSearch);
     useRegisterPageRibbon('lists', subjectsRibbonGroups);
     useRegisterPageRibbon('tools', prerequisitesRibbonGroups);
     useRegisterPageRibbon('reports', studentsRibbonGroups);
 
-    const assignedSubjectIds = useMemo(() => {
-        return new Set(
-            enrollmentSubjects.filter((row) => row.status === 1).map((row) => row.subject_id),
-        );
-    }, [enrollmentSubjects]);
+    /** «الطلاب»: the ticked students, and those whose «المواد المسندة» window is open. */
+    const [checkedStudentIds, setCheckedStudentIds] = useState<number[]>([]);
+    const [openStudentIds, setOpenStudentIds] = useState<number[]>([]);
+    // Students no longer listed (another page, search or section) are no longer ticked.
+    useEffect(() => {
+        setCheckedStudentIds((current) => current.filter((id) => enrollments.data.some((row) => row.id === id)));
+    }, [enrollments.data]);
+    const [openStudents, setOpenStudents] = useState<EnrollmentListRow[]>([]);
+    useEffect(() => {
+        // The window keeps the students it opened with while the list behind it changes.
+        setOpenStudents((current) => {
+            const next = openStudentIds
+                .map((id) => enrollments.data.find((row) => row.id === id) ?? current.find((row) => row.id === id))
+                .filter((row): row is EnrollmentListRow => row !== undefined);
+
+            return next;
+        });
+        // Only when the asked students change.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openStudentIds]);
 
     const activeLinkedSubjects = useMemo(
         () => linkedSubjects.filter((row) => row.status === 1),
@@ -495,7 +508,43 @@ export function CurriculumDetail(props: CurriculumShowProps) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [c, i18n, canManage, curriculum.status, editFilter, linkedSubjects, selectedLines, subjectOptions]);
 
-    useRegisterPageRibbon('edit', editRibbonGroups);
+    // «تحرير» on «الطلاب»: the ticked students' «المواد المسندة» and the ticks.
+    const studentsEditRibbonGroups = useMemo((): PageRibbonGroup[] => {
+        const ticked = checkedStudentIds.length;
+
+        return [
+            {
+                id: 'curriculum-students-actions',
+                label: c.tabStudents,
+                commands: [
+                    {
+                        id: 'show-student-subjects',
+                        label: c.showStudentSubjects,
+                        title: c.showStudentSubjectsTitle,
+                        icon: BookOpen,
+                        disabled: ticked === 0,
+                        count: ticked > 0 ? ticked : undefined,
+                        onSelect: () => setOpenStudentIds(checkedStudentIds),
+                    },
+                    {
+                        id: 'select-all-students',
+                        label: c.selectAllStudents,
+                        icon: CheckSquare,
+                        disabled: enrollments.data.length === 0,
+                        onSelect: () => setCheckedStudentIds(enrollments.data.map((row) => row.id)),
+                    },
+                    {
+                        id: 'clear-student-selection',
+                        label: c.clearSelection,
+                        icon: XCircle,
+                        disabled: ticked === 0,
+                        onSelect: () => setCheckedStudentIds([]),
+                    },
+                ],
+            },
+        ];
+    }, [c, checkedStudentIds, enrollments.data]);
+    useRegisterPageRibbon('edit', activeTab === 'students' ? studentsEditRibbonGroups : editRibbonGroups);
     const prereqColumns: DataTableColumn<PrerequisiteRow>[] = [
         {
             id: 'subject',
@@ -552,46 +601,6 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                 ) : (
                     '—'
                 ),
-        },
-    ];
-
-    const enrollmentColumns: DataTableColumn<EnrollmentListRow>[] = [
-        {
-            id: 'number',
-            header: c.enrollmentNumber,
-            cell: (row) => <span dir="ltr">{row.enrollment_number}</span>,
-        },
-        {
-            id: 'student',
-            header: c.studentName,
-            cell: (row) => row.student_full_name ?? '—',
-        },
-        {
-            id: 'class',
-            header: c.classSection,
-            cell: (row) =>
-                classSectionText(row.class_name, row.section_name, { separator: ' · ', empty: '—' }),
-            hideOnMobile: true,
-        },
-        {
-            id: 'actions',
-            header: c.actions,
-            cell: (row) => (
-                <Button
-                    type="button"
-                    variant={selectedEnrollmentId === row.id ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() =>
-                        visitShow({
-                            tab: 'students',
-                            enrollment_id: row.id,
-                            enrollment_page: filters.enrollment_page,
-                        })
-                    }
-                >
-                    {selectedEnrollmentId === row.id ? i18n.common.open : c.view}
-                </Button>
-            ),
         },
     ];
 
@@ -677,13 +686,6 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                     { preserveScroll: true, headers, onFinish: done },
                 );
                 break;
-            case 'apply-enrollments':
-                router.post(
-                    `/curriculum/curricula/${curriculum.id}/apply-to-enrollments`,
-                    {},
-                    { preserveScroll: true, headers, onFinish: done },
-                );
-                break;
             case 'teacher-remove':
                 router.post(
                     `/curriculum/curriculum-subjects/${confirm.lineId}/teachers/${confirm.assignmentId}/end`,
@@ -721,28 +723,10 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                 return { title: c.deactivate, description: c.confirmDeactivatePrerequisite };
             case 'prereq-reactivate':
                 return { title: c.reactivate, description: c.confirmReactivatePrerequisite };
-            case 'apply-enrollments':
-                return { title: c.applyToEnrollments, description: c.confirmApplyToEnrollments };
             case 'teacher-remove':
                 return { title: c.removeTeacher, description: c.confirmRemoveTeacher };
         }
     }, [c, confirm, i18n.common.delete]);
-
-    const assignSubject = (subjectId: number, isElective: boolean): void => {
-        if (selectedEnrollmentId === null || !canAssign) {
-            return;
-        }
-        setAssignPendingId(subjectId);
-        router.post(
-            `/curriculum/enrollments/${selectedEnrollmentId}/subjects`,
-            { subject_id: subjectId, is_elective: isElective },
-            {
-                preserveScroll: true,
-                headers: { 'X-Idempotency-Key': newIdempotencyKey('curriculum-enroll-subject') },
-                onFinish: () => setAssignPendingId(null),
-            },
-        );
-    };
 
     const tabs: Array<{ id: CurriculumShowTab; label: string }> = [
         { id: 'plan', label: c.tabPlan },
@@ -770,7 +754,9 @@ export function CurriculumDetail(props: CurriculumShowProps) {
           <div className="sis-admission-page-body">
             <PageSystemShell
                 railLabel={c.showTitle}
-                rail={tabs.map((tab) => ({
+                // The left rail: «المواد» and «الطلاب» only (owner, 2026-12-19 — «بيانات المنهج» and «المتطلبات
+                // السابقة» left the rail; «تعديل منهج» is «تحرير ← تعديل», «حذف المنهج» is on «كل المناهج»).
+                rail={tabs.filter((tab) => tab.id === 'subjects' || tab.id === 'students').map((tab) => ({
                     key: tab.id,
                     label: tab.label,
                     icon: tabIcons[tab.id],
@@ -789,10 +775,11 @@ export function CurriculumDetail(props: CurriculumShowProps) {
             >
             {/* The subjects view holds the heading in its card; the other views show it above. */}
             {activeTab !== 'subjects' ? (
-                <>
+                // One line: الفرع · الاختصاص · الصف · الشعبة, then اكتمال المنهج · المواد · الحالة (owner, 2026-12-19).
+                <div className="flex flex-wrap items-center gap-x-8 gap-y-1">
                     <CurriculumPlaceHeading curriculum={curriculum} />
-                    <CurriculumPlaceStatus curriculum={curriculum} />
-                </>
+                    <CurriculumPlaceStatus curriculum={curriculum} inline />
+                </div>
             ) : null}
 
             <p className="sr-only" aria-live="polite">
@@ -851,6 +838,8 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                         curriculum={curriculum}
                         lines={linkedSubjects}
                         shownLines={visibleLines}
+                        sections={(filterOptions.sections ?? []).filter((section) => section.class_id === curriculum.class_id)}
+                        onlySectionId={filters.section ? filters.section : undefined}
                         selection={{
                             selectedIds: selectedLineIds,
                             onToggle: toggleLine,
@@ -940,179 +929,41 @@ export function CurriculumDetail(props: CurriculumShowProps) {
             ) : null}
 
             {activeTab === 'students' ? (
-                <section className="flex flex-col gap-3" role="tabpanel">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                        <h2 className="text-lg font-semibold">{c.enrollmentsTitle}</h2>
-                        <form
-                            className="flex flex-wrap items-end gap-2"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                const form = event.currentTarget;
-                                const q = new FormData(form).get('enrollment_q');
-                                visitShow({
-                                    tab: 'students',
-                                    enrollment_q: typeof q === 'string' ? q : '',
-                                    enrollment_page: 1,
-                                });
-                            }}
+                <section className="flex min-h-0 flex-1 flex-col gap-3" role="tabpanel">
+                    {assignErrors.length > 0 ? (
+                        <div
+                            className="rounded-md border border-[color:var(--sis-powder-blush)] bg-[color-mix(in_srgb,var(--sis-powder-blush)_12%,white)] p-3 text-sm"
+                            role="alert"
                         >
-                            <OpsFormField label={c.searchEnrollments} name="enrollment_q">
-                                <OpsTextInput
-                                    name="enrollment_q"
-                                    dir="rtl"
-                                    defaultValue={filters.enrollment_q}
-                                    placeholder={c.searchEnrollmentsAria}
-                                />
-                            </OpsFormField>
-                            <Button type="submit" variant="outline" size="sm">
-                                {i18n.common.load}
-                            </Button>
-                        </form>
-                    </div>
-                    <p className="text-muted-foreground text-sm">{c.selectEnrollmentHint}</p>
-                    <DataTable
-                        columns={enrollmentColumns}
-                        rows={enrollments.data}
-                        rowKey={(row) => row.id}
-                        emptyTitle={
-                            filters.enrollment_q.trim() !== ''
-                                ? c.emptySearch
-                                : c.enrollmentsEmptyTitle
-                        }
-                        emptyDescription={
-                            filters.enrollment_q.trim() !== ''
-                                ? undefined
-                                : c.enrollmentsEmptyDesc
-                        }
-                        caption={c.enrollmentsCaption}
-                        mobileCard={(row) => (
-                            <button
-                                type="button"
-                                className="w-full rounded-md border border-[color:var(--sis-powder-blue)] bg-[color-mix(in_srgb,var(--sis-powder-blue)_18%,white)] p-3 text-start"
-                                onClick={() =>
-                                    visitShow({
-                                        tab: 'students',
-                                        enrollment_id: row.id,
-                                    })
-                                }
-                            >
-                                <div className="font-semibold">
-                                    {row.student_full_name ?? row.enrollment_number}
-                                </div>
-                                <div className="text-sm opacity-80" dir="ltr">
-                                    {row.enrollment_number}
-                                </div>
-                            </button>
-                        )}
-                    />
-                    {enrollments.pagination.last_page > 1 ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={enrollments.pagination.page <= 1}
-                                onClick={() =>
-                                    visitShow({
-                                        tab: 'students',
-                                        enrollment_page: enrollments.pagination.page - 1,
-                                    })
-                                }
-                            >
-                                {i18n.common.previous}
-                            </Button>
-                            <span className="text-sm">
-                                {formatPaginationSummary(
-                                    c.paginationSummary,
-                                    enrollments.pagination,
-                                )}
-                            </span>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={
-                                    enrollments.pagination.page >=
-                                    enrollments.pagination.last_page
-                                }
-                                onClick={() =>
-                                    visitShow({
-                                        tab: 'students',
-                                        enrollment_page: enrollments.pagination.page + 1,
-                                    })
-                                }
-                            >
-                                {i18n.common.next}
-                            </Button>
-                        </div>
-                    ) : null}
-
-                    {selectedEnrollmentId !== null ? (
-                        <div className="flex flex-col gap-2 rounded-md border border-[color:var(--sis-powder-blue)] p-3">
-                            <h3 className="font-semibold">{c.assignedSubjectsTitle}</h3>
-                            {assignErrors.length > 0 ? (
-                                <div
-                                    className="rounded-md border border-[color:var(--sis-powder-blush)] bg-[color-mix(in_srgb,var(--sis-powder-blush)_12%,white)] p-3 text-sm"
-                                    role="alert"
-                                >
-                                    <div className="font-medium">{c.assignErrors}</div>
-                                    <ul className="mt-1 list-inside list-disc">
-                                        {assignErrors.map((message) => (
-                                            <li key={message}>{message}</li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            ) : null}
-                            <ul className="flex flex-col gap-2">
-                                {activeLinkedSubjects.map((link) => {
-                                    const assigned = assignedSubjectIds.has(link.subject_id);
-
-                                    return (
-                                        <li
-                                            key={link.id}
-                                            className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--sis-powder-blue)] py-2 last:border-b-0"
-                                        >
-                                            <label className="flex items-center gap-2 text-sm">
-                                                <input
-                                                    type="checkbox"
-                                                    className="size-4"
-                                                    checked={assigned}
-                                                    disabled={
-                                                        assigned ||
-                                                        !canAssign ||
-                                                        assignPendingId === link.subject_id
-                                                    }
-                                                    onChange={() => {
-                                                        if (!assigned) {
-                                                            assignSubject(
-                                                                link.subject_id,
-                                                                !link.is_required,
-                                                            );
-                                                        }
-                                                    }}
-                                                />
-                                                <span>
-                                                    {link.subject_name ?? link.subject_id}
-                                                    {link.subject_code ? (
-                                                        <span className="text-muted-foreground ms-2" dir="ltr">
-                                                            ({link.subject_code})
-                                                        </span>
-                                                    ) : null}
-                                                </span>
-                                            </label>
-                                            <span className="text-muted-foreground text-xs">
-                                                {assigned ? c.assignedYes : c.assignedNo}
-                                            </span>
-                                        </li>
-                                    );
-                                })}
+                            <div className="font-medium">{c.assignErrors}</div>
+                            <ul className="mt-1 list-inside list-disc">
+                                {assignErrors.map((message) => (
+                                    <li key={message}>{message}</li>
+                                ))}
                             </ul>
-                            {activeLinkedSubjects.length === 0 ? (
-                                <p className="text-muted-foreground text-sm">{c.linkedEmptyDesc}</p>
-                            ) : null}
                         </div>
                     ) : null}
+                    <CurriculumStudentsTable
+                        curriculumId={curriculum.id}
+                        rows={enrollments.data}
+                        pagination={enrollments.pagination}
+                        checkedIds={checkedStudentIds}
+                        onCheckedChange={setCheckedStudentIds}
+                        onOpen={setOpenStudentIds}
+                        searching={filters.enrollment_q.trim() !== ''}
+                    />
                 </section>
+            ) : null}
+
+            {openStudents.length > 0 ? (
+                <CurriculumStudentSubjectsDialog
+                    curriculumId={curriculum.id}
+                    students={openStudents}
+                    lines={activeLinkedSubjects}
+                    studentSubjects={props.studentSubjects ?? {}}
+                    canAssign={canAssign && curriculum.status === 1}
+                    onClose={() => setOpenStudentIds([])}
+                />
             ) : null}
 
             {subjectSheet ? (

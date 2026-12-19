@@ -130,6 +130,21 @@ final class EloquentCurriculumRepository implements CurriculumRepositoryInterfac
         return $grade === null ? null : (int) $grade;
     }
 
+    public function classFitsPlace(int $schoolId, int $classId, ?int $branchId, ?int $departmentId): bool
+    {
+        $this->bindSchool($schoolId);
+        $class = DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('id', $classId)
+            ->where('school_id', $schoolId)
+            ->first(['branch_id', 'department_id']);
+        if ($class === null) {
+            return false;
+        }
+
+        return ($class->department_id === null || (int) $class->department_id === $departmentId)
+            && ($class->branch_id === null || (int) $class->branch_id === $branchId);
+    }
+
     public function sectionActiveInClass(int $sectionId, int $classId): bool
     {
         return DB::table(SchemaHelper::qualified('enrollment', 'sections'))

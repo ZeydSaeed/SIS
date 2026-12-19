@@ -113,6 +113,25 @@ final class EloquentEnrollmentSubjectRepository implements EnrollmentSubjectRepo
         return $rows->map(fn ($row): EnrollmentSubjectSnapshot => $this->map($row))->all();
     }
 
+    public function listActiveForEnrollments(int $schoolId, array $enrollmentIds): array
+    {
+        if ($enrollmentIds === []) {
+            return [];
+        }
+        $this->bindSchool($schoolId);
+
+        $rows = DB::table(SchemaHelper::qualified('enrollment', 'enrollment_subjects').' as es')
+            ->join(SchemaHelper::qualified('enrollment', 'enrollments').' as e', 'e.id', '=', 'es.enrollment_id')
+            ->where('e.school_id', $schoolId)
+            ->whereIn('es.enrollment_id', $enrollmentIds)
+            ->where('es.status', EnrollmentSubjectStatus::Active->value)
+            ->orderBy('es.enrollment_id')
+            ->orderBy('es.id')
+            ->get(['es.id', 'es.enrollment_id', 'es.subject_id', 'es.is_elective', 'es.status']);
+
+        return $rows->map(fn ($row): EnrollmentSubjectSnapshot => $this->map($row))->all();
+    }
+
     public function deactivate(int $schoolId, int $linkId): bool
     {
         $this->bindSchool($schoolId);

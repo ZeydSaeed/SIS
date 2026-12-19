@@ -58,6 +58,8 @@ use App\Application\Enrollment\Commands\AssignEnrollmentSubjectHandler;
 use App\Application\Enrollment\Contracts\CurriculumApplicationQueue;
 use App\Application\Enrollment\Contracts\EnrollmentReadRepositoryInterface;
 use App\Application\Enrollment\Queries\ListEnrollmentSubjectsHandler;
+use App\Application\Enrollment\Queries\ListEnrollmentsSubjectsHandler;
+use App\Application\Enrollment\Queries\ListEnrollmentsSubjectsQuery;
 use App\Application\Enrollment\Queries\ListEnrollmentSubjectsQuery;
 use App\Http\Support\QueryIdList;
 use App\Http\Controllers\Controller;
@@ -379,6 +381,7 @@ final class CurriculumPageController extends Controller
     public function storeCurriculum(
         CreateCurriculumPageRequest $request,
         CreateCurriculumWithTeachersHandler $handler,
+        CurriculumApplicationQueue $applyQueue,
     ): RedirectResponse {
         $schoolId = $this->schoolContext->requireId();
         $subjectIds = $request->validated('subject_ids') ?? [];
@@ -420,6 +423,8 @@ final class CurriculumPageController extends Controller
             'curriculum:'.$result->curriculumId,
             ['from_idempotency' => $result->fromIdempotencyCache],
         );
+        // The class's enrolled students get the curriculum's required subjects (queued — never in the request).
+        $applyQueue->queueForCurriculum($schoolId, $result->curriculumId);
 
         // The new curriculum opens on its own page.
         return redirect()->route('curriculum.show', ['curriculum' => $result->curriculumId])
@@ -431,9 +436,11 @@ final class CurriculumPageController extends Controller
         int $curriculum,
         UpdateCurriculumPageRequest $request,
         UpdateCurriculumWithTeachersHandler $handler,
+        CurriculumApplicationQueue $applyQueue,
     ): RedirectResponse {
+        $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new UpdateCurriculumWithTeachersCommand(
-            schoolId: $this->schoolContext->requireId(),
+            schoolId: $schoolId,
             curriculumId: $curriculum,
             academicYearId: (int) $request->validated('academic_year_id'),
             gradeLevelId: (int) $request->validated('grade_level_id'),
@@ -465,6 +472,8 @@ final class CurriculumPageController extends Controller
             'curriculum:'.$curriculum,
             ['subjects' => count((array) ($request->validated('subject_ids') ?? []))],
         );
+        // New subjects (or a new class) reach the enrolled students automatically.
+        $applyQueue->queueForCurriculum($schoolId, $curriculum);
 
         return redirect()->back()->with('success', 'flash.curriculum.updated');
     }
@@ -571,9 +580,11 @@ final class CurriculumPageController extends Controller
         int $curriculum,
         ReactivateCurriculumRequest $request,
         ReactivateCurriculumHandler $handler,
+        CurriculumApplicationQueue $applyQueue,
     ): RedirectResponse {
+        $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new ReactivateCurriculumCommand(
-            schoolId: $this->schoolContext->requireId(),
+            schoolId: $schoolId,
             curriculumId: $curriculum,
             idempotencyKey: $this->idempotencyKey($request),
         ));
@@ -591,6 +602,7 @@ final class CurriculumPageController extends Controller
             $request->user(),
             'curriculum:'.$result->curriculumId,
         );
+        $applyQueue->queueForCurriculum($schoolId, $result->curriculumId);
 
         return redirect()->back()->with('success', 'flash.curriculum.reactivated');
     }
@@ -725,9 +737,11 @@ final class CurriculumPageController extends Controller
         int $curriculum,
         LinkCurriculumSubjectRequest $request,
         LinkCurriculumSubjectHandler $handler,
+        CurriculumApplicationQueue $applyQueue,
     ): RedirectResponse {
+        $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new LinkCurriculumSubjectCommand(
-            schoolId: $this->schoolContext->requireId(),
+            schoolId: $schoolId,
             curriculumId: $curriculum,
             subjectId: (int) $request->validated('subject_id'),
             weeklyHours: $request->validated('weekly_hours') !== null
@@ -753,6 +767,7 @@ final class CurriculumPageController extends Controller
             $request->user(),
             'curriculum_subject:'.$result->linkId,
         );
+        $applyQueue->queueForCurriculum($schoolId, $curriculum);
 
         return redirect()->back()->with('success', 'flash.curriculum.subjectLinked');
     }
@@ -993,6 +1008,7 @@ final class CurriculumPageController extends Controller
         ListCurriculumTeachersHandler $teachersHandler,
         ListCurriculumLineStatsHandler $statsHandler,
         ListCurriculaHandler $curriculaHandler,
+        ListEnrollmentsSubjectsHandler $studentsSubjectsHandler,
     ): Response {
         $user = $request->user();
         assert($user !== null);
@@ -1058,6 +1074,10 @@ final class CurriculumPageController extends Controller
             perPage: min(max(1, (int) $request->query('enrollment_per_page', 17)), 50),
             status: 1,
             q: trim((string) $request->query('enrollment_q', '')),
+            // The students this curriculum governs: its class (each specialization has its own), and the section
+            // chosen in the side column («الشعبة»).
+            classId: $dto->classId,
+            sectionId: max(0, (int) $request->query('section', 0)) ?: null,
             specializationId: $dto->specializationId,
             branchId: $plan['branch_id'] ?? null,
             departmentId: is_int($departmentId) ? $departmentId : null,
@@ -1093,6 +1113,25 @@ final class CurriculumPageController extends Controller
             }
         }
 
+        // «المواد المسندة» of the students chosen on «الطلاب» (`subjects_for=1,2,…`): asked by the form, in one read.
+        $studentSubjects = [];
+        $subjectsFor = array_map('intval', array_filter(explode(',', (string) $request->query('subjects_for', '')), 'is_numeric'));
+        if ($subjectsFor !== []) {
+            foreach ($studentsSubjectsHandler->handle(new ListEnrollmentsSubjectsQuery($schoolId, $subjectsFor)) as $enrollmentId => $rows) {
+                $studentSubjects[(string) $enrollmentId] = array_map(static function ($row) use ($subjectById): array {
+                    $subject = $subjectById[$row->subjectId] ?? null;
+
+                    return [
+                        'id' => $row->id,
+                        'subject_id' => $row->subjectId,
+                        'subject_code' => $subject['code'] ?? null,
+                        'subject_name' => $subject['name'] ?? null,
+                        'is_elective' => $row->isElective,
+                    ];
+                }, $rows);
+            }
+        }
+
         $this->securityAudit->record(
             SecurityEventType::CurriculumDataAccess,
             'curriculum.web.show',
@@ -1115,6 +1154,7 @@ final class CurriculumPageController extends Controller
             ],
             'selectedEnrollmentId' => $selectedEnrollmentId,
             'enrollmentSubjects' => $enrollmentSubjects,
+            'studentSubjects' => (object) $studentSubjects,
             'filterOptions' => [
                 'classes' => $filterOptions['classes'] ?? [],
                 'sections' => $filterOptions['sections'] ?? [],
@@ -1126,6 +1166,8 @@ final class CurriculumPageController extends Controller
                 'enrollment_q' => trim((string) $request->query('enrollment_q', '')),
                 'enrollment_page' => (int) $request->query('enrollment_page', 1),
                 'tab' => (string) $request->query('tab', 'subjects'),
+                // «الشعبة» of the side column: only that section's table (0 = every section).
+                'section' => max(0, (int) $request->query('section', 0)),
             ],
             'authorization' => [
                 'canView' => true,

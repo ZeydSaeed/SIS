@@ -104,6 +104,9 @@ final class CreateCurriculumGuard
             if ($classGrade !== $gradeLevelId) {
                 return 'curriculum.class_grade_mismatch';
             }
+            if (! $this->curricula->classFitsPlace($schoolId, $classId, $branchId, $departmentId)) {
+                return 'curriculum.class_not_in_department';
+            }
         }
         if ($sectionId !== null && $classId !== null
             && ($sectionId < 1 || ! $this->curricula->sectionActiveInClass($sectionId, $classId))) {

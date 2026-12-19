@@ -18,6 +18,8 @@ export const arIdCodes = {
         none: 'بلا رقم',
     } as Record<string, string>,
     stateFilter: 'حالة الرقم التعريفي',
+    /** Shown in a list instead of a code when the holder has none (PD-039). */
+    noCode: 'لا يوجد رقم تعريفي',
     columns: {
         name: 'الاسم',
         studentDetail: 'الحالة',

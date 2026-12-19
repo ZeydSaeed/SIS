@@ -32,10 +32,13 @@ export function lineHoursSource(row: LinkedSubjectRow) {
 export function CurriculumPlaceHeading({
     curriculum,
     select,
+    sectionText,
 }: {
     curriculum: CurriculumRow;
     /** «تحديد المنهج»: a box at the line's start. */
     select?: { checked: boolean; onChange: () => void; label: string };
+    /** «الشعبة» when the curriculum names none but its class has several (e.g. «A · B»). */
+    sectionText?: string;
 }) {
     const c = t().curriculum;
 
@@ -54,7 +57,7 @@ export function CurriculumPlaceHeading({
                 [c.branch, curriculum.branch_name ?? '—'],
                 [c.department, curriculum.department_name ?? '—'],
                 [c.gradeLevel, curriculum.grade_level_name ?? String(curriculum.grade_level_id)],
-                [c.section, curriculum.section_name ?? '—'],
+                [c.section, curriculum.section_name ?? sectionText ?? '—'],
             ].map(([label, value]) => (
                 <div key={label} className="flex items-baseline gap-1.5 whitespace-nowrap">
                     <dt className="font-semibold">{label} :</dt>
@@ -65,13 +68,13 @@ export function CurriculumPlaceHeading({
     );
 }
 
-/** اكتمال المنهج · المواد · الحالة — one per line. */
-export function CurriculumPlaceStatus({ curriculum }: { curriculum: CurriculumRow }) {
+/** اكتمال المنهج · المواد · الحالة — one per line, or side by side (`inline`, beside the place heading). */
+export function CurriculumPlaceStatus({ curriculum, inline = false }: { curriculum: CurriculumRow; inline?: boolean }) {
     const i18n = t();
     const c = i18n.curriculum;
 
     return (
-        <div className="flex flex-col gap-0.5 px-1 text-sm">
+        <div className={inline ? 'flex flex-wrap items-baseline gap-x-8 gap-y-1 px-1 text-sm' : 'flex flex-col gap-0.5 px-1 text-sm'}>
             <span>
                 {c.planCompleteness}: {curriculum.is_complete ? c.planComplete : c.planIncomplete} (
                 {c.planCompletenessDetail
@@ -105,8 +108,18 @@ export function CurriculumSheet({
     selection,
     color,
     select,
+    sections,
+    onlySectionId,
 }: {
     curriculum: CurriculumRow;
+    /**
+     * The sections (A / B / C) of the curriculum's class. With two or more (and no section named by the curriculum),
+     * the subjects table is drawn once per section, each with that section's teachers — a teacher of «كل الشعب»
+     * appears in every one.
+     */
+    sections?: Array<{ id: number; name: string }>;
+    /** «الشعبة» chosen in the side column: only that section's table. */
+    onlySectionId?: number;
     /** Every line of the curriculum (the totals count the active ones). */
     lines: LinkedSubjectRow[];
     /** The rows drawn (the «حالة» filter); every line by default. */
@@ -120,20 +133,12 @@ export function CurriculumSheet({
     const c = t().curriculum;
     const rows = shownLines ?? lines;
     const active = lines.filter((row) => row.status === 1);
-    const teachersOf = (row: LinkedSubjectRow, role: 1 | 2): CurriculumLineTeacher[] =>
-        (row.teachers ?? []).filter((teacher) => teacher.role === role);
-    const teacherText = (teacher: CurriculumLineTeacher): string =>
-        [teacher.name, teacher.subject_type ? subjectTypeLabel(teacher.subject_type, c) : null, teacher.section_name ?? null]
-            .filter(Boolean)
-            .join(' — ');
-    const teacherCell = (teachers: CurriculumLineTeacher[], none: string) =>
-        teachers.length === 0
-            ? none
-            : teachers.map((teacher) => (
-                  <span key={teacher.assignment_id} className="block">
-                      {teacherText(teacher)}
-                  </span>
-              ));
+    const allGroups = sectionGroups(curriculum, lines, sections);
+    const chosen = allGroups.filter((group) => group.id === onlySectionId);
+    const groups = chosen.length > 0 ? chosen : allGroups;
+    // A chosen section shows its own table even when the class has only that one.
+    const split = groups.length > 1 || chosen.length > 0;
+
 
     return (
         <section
@@ -150,87 +155,30 @@ export function CurriculumSheet({
             }
             aria-label={curriculum.name}
         >
-            <CurriculumPlaceHeading curriculum={curriculum} select={select} />
+            <CurriculumPlaceHeading
+                curriculum={curriculum}
+                select={select}
+                sectionText={split ? groups.map((group) => group.name).join(' · ') : undefined}
+            />
             {lines.length === 0 ? (
                 <p className="px-1 py-2 text-sm">
                     {c.linkedEmptyTitle} — {c.linkedEmptyDesc}
                 </p>
             ) : (
-                <div className={`sis-admission-periods-table sis-admission-drafts-table ${GRID_CLASS}`}>
+                <>
                     <style>{GRID_STYLE}</style>
-                    <div className="sis-admission-drafts-table__scroller sis-scroll-x-thin">
-                        <table>
-                            <caption className="sr-only">{c.linkedSubjectsCaption}</caption>
-                            <thead>
-                                <tr>
-                                    {selection ? (
-                                        <th className="sis-admission-drafts-table__select">
-                                            <input
-                                                type="checkbox"
-                                                checked={selection.allSelected}
-                                                onChange={selection.onToggleAll}
-                                                aria-label={c.selectAllVisible}
-                                            />
-                                        </th>
-                                    ) : null}
-                                    <th className="sis-admission-drafts-table__name-head">{c.subjectName}</th>
-                                    <th className="sis-admission-drafts-table__name-head">{c.subjectNameEn}</th>
-                                    <th>{c.subjectTypeWithHours}</th>
-                                    <th>{c.maxGrade}</th>
-                                    <th>{c.passGrade}</th>
-                                    <th>{c.mainTeacher}</th>
-                                    <th>{c.assistantTeacherColumn}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row) => {
-                                    const selected = selection?.selectedIds.includes(row.id) ?? false;
-                                    const name = row.subject_name ?? String(row.subject_id);
-
-                                    return (
-                                        <tr
-                                            key={row.id}
-                                            className={selected ? 'sis-admission-periods-table__row--selected' : undefined}
-                                            onClick={selection ? () => selection.onToggle(row.id) : undefined}
-                                        >
-                                            {selection ? (
-                                                <td className="sis-admission-drafts-table__select">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={selected}
-                                                        onChange={() => selection.onToggle(row.id)}
-                                                        onClick={(event) => event.stopPropagation()}
-                                                        aria-label={name}
-                                                    />
-                                                </td>
-                                            ) : null}
-                                            <td className="sis-admission-drafts-table__name">
-                                                {name}
-                                                {row.status !== 1 || (row.subject_status ?? 1) !== 1 ? ` ${c.inactiveSuffix}` : ''}
-                                            </td>
-                                            <td className="sis-admission-drafts-table__name" dir="ltr">
-                                                {row.subject_name_en?.trim() ? row.subject_name_en : '—'}
-                                            </td>
-                                            <td className="sis-admission-drafts-table__text">
-                                                {subjectTypesWithHoursLabel(lineHoursSource(row), c)}
-                                            </td>
-                                            <td className="sis-admission-drafts-table__text" dir="ltr">
-                                                {row.max_grade ?? '—'}
-                                            </td>
-                                            <td className="sis-admission-drafts-table__text" dir="ltr">
-                                                {row.pass_grade ?? '—'}
-                                            </td>
-                                            <td className="sis-admission-drafts-table__text">{teacherCell(teachersOf(row, 1), c.noTeacher)}</td>
-                                            <td className="sis-admission-drafts-table__text">
-                                                {teacherCell(teachersOf(row, 2), c.noAssistant)}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                    {split
+                        ? groups.map((group) => (
+                              <div key={group.id} className="flex flex-col gap-1" aria-label={`${c.section} ${group.name}`}>
+                                  <div className="flex items-baseline gap-1.5 px-1 pt-1 text-base">
+                                      <span className="font-semibold">{c.section} :</span>
+                                      <span className="font-bold">{group.name}</span>
+                                  </div>
+                                  <SubjectLinesTable rows={rows} selection={selection} sectionId={group.id} />
+                              </div>
+                          ))
+                        : <SubjectLinesTable rows={rows} selection={selection} sectionId={undefined} />}
+                </>
             )}
             <CurriculumPlaceStatus curriculum={curriculum} />
             {active.length > 0 ? (
@@ -240,5 +188,152 @@ export function CurriculumSheet({
                 />
             ) : null}
         </section>
+    );
+}
+
+/** A line's teachers of one role — of one section (with those of «كل الشعب») when `sectionId` is given. */
+function lineTeachers(row: LinkedSubjectRow, role: 1 | 2, sectionId: number | undefined): CurriculumLineTeacher[] {
+    return (row.teachers ?? []).filter(
+        (teacher) =>
+            teacher.role === role &&
+            (sectionId === undefined || teacher.section_id == null || teacher.section_id === sectionId),
+    );
+}
+
+/**
+ * The sections a curriculum is drawn by: none when it names its own section; else its class's sections (A, B, C …)
+ * plus any section a teacher is assigned to that is not among them, in letter order.
+ */
+function sectionGroups(
+    curriculum: CurriculumRow,
+    lines: LinkedSubjectRow[],
+    sections: Array<{ id: number; name: string }> | undefined,
+): Array<{ id: number; name: string }> {
+    if (curriculum.section_id) {
+        return [];
+    }
+
+    const byId = new Map<number, string>();
+    for (const section of sections ?? []) {
+        byId.set(section.id, section.name);
+    }
+    for (const line of lines) {
+        for (const teacher of line.teachers ?? []) {
+            if (teacher.section_id && !byId.has(teacher.section_id)) {
+                byId.set(teacher.section_id, teacher.section_name ?? String(teacher.section_id));
+            }
+        }
+    }
+
+    return [...byId.entries()]
+        .map(([id, name]) => ({ id, name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar') || a.id - b.id);
+}
+
+/** The subjects table (one curriculum, or one of its sections when `sectionId` is given). */
+function SubjectLinesTable({
+    rows,
+    selection,
+    sectionId,
+}: {
+    rows: LinkedSubjectRow[];
+    selection?: { selectedIds: number[]; onToggle: (id: number) => void; onToggleAll: () => void; allSelected: boolean };
+    sectionId: number | undefined;
+}) {
+    const c = t().curriculum;
+    // Within a section's table the section is its heading; in the single table it follows the teacher's name.
+    const teacherText = (teacher: CurriculumLineTeacher): string =>
+        [
+            teacher.name,
+            teacher.subject_type ? subjectTypeLabel(teacher.subject_type, c) : null,
+            sectionId === undefined ? (teacher.section_name ?? null) : null,
+        ]
+            .filter(Boolean)
+            .join(' — ');
+    const teacherCell = (teachers: CurriculumLineTeacher[], none: string) =>
+        teachers.length === 0
+            ? none
+            : teachers.map((teacher) => (
+                  <span key={teacher.assignment_id} className="block">
+                      {teacherText(teacher)}
+                  </span>
+              ));
+    const teachersOf = (row: LinkedSubjectRow, role: 1 | 2): CurriculumLineTeacher[] => lineTeachers(row, role, sectionId);
+
+    return (
+        <div className={`sis-admission-periods-table sis-admission-drafts-table ${GRID_CLASS}`}>
+            <div className="sis-admission-drafts-table__scroller sis-scroll-x-thin">
+                <table>
+                    <caption className="sr-only">{c.linkedSubjectsCaption}</caption>
+                    <thead>
+                        <tr>
+                            {selection ? (
+                                <th className="sis-admission-drafts-table__select">
+                                    <input
+                                        type="checkbox"
+                                        checked={selection.allSelected}
+                                        onChange={selection.onToggleAll}
+                                        aria-label={c.selectAllVisible}
+                                    />
+                                </th>
+                            ) : null}
+                            <th className="sis-admission-drafts-table__name-head">{c.subjectName}</th>
+                            <th className="sis-admission-drafts-table__name-head">{c.subjectNameEn}</th>
+                            <th>{c.subjectTypeWithHours}</th>
+                            <th>{c.maxGrade}</th>
+                            <th>{c.passGrade}</th>
+                            <th>{c.mainTeacher}</th>
+                            <th>{c.assistantTeacherColumn}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((row) => {
+                            const selected = selection?.selectedIds.includes(row.id) ?? false;
+                            const name = row.subject_name ?? String(row.subject_id);
+
+                            return (
+                                <tr
+                                    key={row.id}
+                                    className={selected ? 'sis-admission-periods-table__row--selected' : undefined}
+                                    onClick={selection ? () => selection.onToggle(row.id) : undefined}
+                                >
+                                    {selection ? (
+                                        <td className="sis-admission-drafts-table__select">
+                                            <input
+                                                type="checkbox"
+                                                checked={selected}
+                                                onChange={() => selection.onToggle(row.id)}
+                                                onClick={(event) => event.stopPropagation()}
+                                                aria-label={name}
+                                            />
+                                        </td>
+                                    ) : null}
+                                    <td className="sis-admission-drafts-table__name">
+                                        {name}
+                                        {row.status !== 1 || (row.subject_status ?? 1) !== 1 ? ` ${c.inactiveSuffix}` : ''}
+                                    </td>
+                                    <td className="sis-admission-drafts-table__name" dir="ltr">
+                                        {row.subject_name_en?.trim() ? row.subject_name_en : '—'}
+                                    </td>
+                                    <td className="sis-admission-drafts-table__text">
+                                        {subjectTypesWithHoursLabel(lineHoursSource(row), c)}
+                                    </td>
+                                    <td className="sis-admission-drafts-table__text" dir="ltr">
+                                        {row.max_grade ?? '—'}
+                                    </td>
+                                    <td className="sis-admission-drafts-table__text" dir="ltr">
+                                        {row.pass_grade ?? '—'}
+                                    </td>
+                                    <td className="sis-admission-drafts-table__text">{teacherCell(teachersOf(row, 1), c.noTeacher)}</td>
+                                    <td className="sis-admission-drafts-table__text">
+                                        {teacherCell(teachersOf(row, 2), c.noAssistant)}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        </div>
     );
 }

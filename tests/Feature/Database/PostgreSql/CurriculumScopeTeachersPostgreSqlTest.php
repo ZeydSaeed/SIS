@@ -49,6 +49,8 @@ final class CurriculumScopeTeachersPostgreSqlTest extends PostgreSqlIntegrationT
             [['department_id' => $ctx['otherDepartment']], 'curriculum.department_not_in_branch'],
             [['section_id' => $ctx['otherSection']], 'curriculum.section_invalid'],
             [['grade_level_id' => $ctx['otherGrade']], 'curriculum.class_grade_mismatch'],
+            // Each specialization has its own «الأول»: another specialization's class is refused.
+            [['class_id' => $ctx['secondDepartmentClass'], 'section_id' => null], 'curriculum.class_not_in_department'],
         ] as [$override, $code]) {
             $this->from('/curriculum/curricula')->withHeader('X-Idempotency-Key', 'cst-a-bad-'.$i++)
                 ->post('/curriculum/curricula', $this->curriculumPayload($ctx, 'B', $override))
@@ -514,6 +516,9 @@ final class CurriculumScopeTeachersPostgreSqlTest extends PostgreSqlIntegrationT
         $sectionA = (int) $this->createSectionForClass($class)->id;
         $sectionB = (int) $this->createSectionForClass($class)->id;
         $otherSection = (int) $this->createSectionForClass($otherClass)->id;
+        $secondDepartmentClass = (int) $this->createClassForSchool($schoolId, $yearId, $gradeId)->id;
+        DB::table(SchemaHelper::qualified('enrollment', 'classes'))->where('id', $secondDepartmentClass)
+            ->update(['branch_id' => $branch, 'department_id' => $secondDepartment]);
 
         $user = User::factory()->create();
         // Every role before the first request (permissions are cached per user).
@@ -533,6 +538,7 @@ final class CurriculumScopeTeachersPostgreSqlTest extends PostgreSqlIntegrationT
             'secondDepartment' => $secondDepartment,
             'otherDepartment' => $otherDepartment,
             'class' => $class,
+            'secondDepartmentClass' => $secondDepartmentClass,
             'sectionA' => $sectionA,
             'sectionB' => $sectionB,
             'otherSection' => $otherSection,

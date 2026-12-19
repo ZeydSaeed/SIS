@@ -311,6 +311,9 @@ function CurriculaAllBody({ sheets, pagination, subjectOptions, filterOptionsByY
                     key={sheet.curriculum.id}
                     curriculum={sheet.curriculum}
                     lines={sheet.linkedSubjects}
+                    sections={(filterOptionsByYear[String(sheet.curriculum.academic_year_id)]?.sections ?? []).filter(
+                        (section) => section.class_id === sheet.curriculum.class_id,
+                    )}
                     color={curriculumColor(sheet.curriculum)}
                     select={{
                         checked: sheet.curriculum.id === selectedId,

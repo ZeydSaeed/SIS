@@ -1,5 +1,36 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 4): «الطلاب» — تحديد + نافذة «المواد المسندة» + سطر العنوان، بلا commit
+
+- **منفّذ:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. 44/44، types نظيف. **NOT RUN:** build، المتصفح.
+- **build:** نُفّذ بموافقة المالك 2026-12-19 12:56 (نسخة السابق `build-before-student-subjects` في مجلد الجلسة).
+- **ينتظر المالك:** تجربة `/curriculum/curricula/3?tab=students` (تحديد، نقر مزدوج، «تحرير ← عرض المواد المسندة»، «تعيين المادة»؛ المتصفح NOT RUN).
+
+## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 3): مهمة المجدول + «الطلاب» في صفحة المنهج، بلا commit
+
+- **منفّذ:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. ملفات: `scripts/register-scheduler-task.ps1` (جديد)، `curriculum-students-table.tsx` (جديد)، `curriculum-detail.tsx`، `curriculum-detail-home-ribbon.tsx`، `CurriculumPageController.php`، `ar.ts`.
+- **المجدول دائم الآن:** مهمة Windows «SIS Laravel Scheduler» (Running). لإيقافها: `powershell -ExecutionPolicy Bypass -File .\scripts\register-scheduler-task.ps1 -Remove`. **لا تشغّل `schedule:work` يدوياً بجانبها.**
+- **الاختبارات:** 44/44؛ types نظيف. **NOT RUN:** build، المتصفح.
+- **build:** نُفّذ بموافقة المالك 2026-12-19 12:40 (نسخة السابق `build-before-curriculum-students` في مجلد الجلسة).
+- **ينتظر المالك:** تجربة `/curriculum/curricula/3?tab=students` (المتصفح NOT RUN).
+
+## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 2): «المناهج» — تطبيق تلقائي + شريط أيسر + تصفيات يمنى، بلا commit
+
+- **منفّذ:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. الملفات: `CurriculumPageController.php`، `curriculum-detail.tsx`، `curriculum-detail-home-ribbon.tsx`، `curriculum-sheet.tsx`، `PhaseWorkflowEnrollCurriculumAutomationPostgreSqlTest.php`.
+- **الاختبارات:** 84/85 (الفاشل سابق ومعروف). **NOT RUN:** build، المتصفح.
+- **نُفّذ بموافقة المالك (2026-12-19):** (1) build (نسخة السابق `build-before-curriculum-auto` في مجلد الجلسة). (2) نسخة احتياطية `D:\Projects\sis-db-backups\sis-before-scheduler-backlog-2026-12-19.dump` (1.76 MB، 3198 عنصراً؛ الاسترجاع `pg_restore --clean -d sis <الملف>`)، ثم `php artisan schedule:work` في الخلفية من هذه الجلسة: المهام الـ14 نُفّذت (0 فاشلة)، والـ outbox يُعالَج (كل مادة تُسند تضيف حدثاً، فالعدد ارتفع إلى ~4200 ثم ينزل). (3) المنهج 4 كان المالك قد نقله إلى الصف 6 من الواجهة (مدرسون لكل شعبة A=7، B=11)؛ المنهج 3 نُقل إلى الصف 3 عبر `UpdateCurriculumWithTeachersHandler` نفسه (12 مادة، 15 مدرساً نشطاً على الصف 3، القديمة الـ15 منتهية بالحالة 2).
+- **التحقق على `sis`:** كل طلاب صفوف المناهج الأربعة (241) لهم مواد منهجهم: الصف 1: 55×12، الصف 2: 73×11، الصف 3: 46×12، الصف 6: A 33 وB 34 ×12؛ 0 مادة خارج منهج الطالب. الباقون (541) في صفوف بلا منهج بعد.
+- **ينتظر المالك:** المجدول يتوقف بانتهاء هذه الجلسة — للتشغيل الدائم يلزم مهمة Windows (Task Scheduler) تشغّل `php artisan schedule:run` كل دقيقة أو `schedule:work` عند الإقلاع؛ مناهج بقية الاختصاصات والصفوف.
+- **لا تفعل:** لا تشغّل عامل الطابور/المجدول على `sis` دون موافقة المالك (آثار جانبية لأحداث متراكمة منذ 2026-12-13).
+
+## ▶ 2026-12-19 (جلسة `9b26ef90`): «المناهج» — جدول لكل شعبة + صف الاختصاص الصحيح، بلا commit
+
+- **منفّذ:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. الملفات: `curriculum-sheet.tsx`، `curriculum-detail.tsx`، `curricula-all.tsx`، `curriculum-create-sheet.tsx`، `curriculum-workspace.tsx` (نوع فقط)، `ar.ts`، `CurriculumRepositoryInterface.php`، `EloquentCurriculumRepository.php`، `CreateCurriculumGuard.php`، `CurriculumScopeTeachersPostgreSqlTest.php`، و`database-blueprint.md` (سطر القاعدة).
+- **الاختبارات:** 43/43 (`Curriculum` على قاعدة مؤقتة)، types نظيف، fitness كالسابق. **NOT RUN:** `npm run build`، المتصفح.
+- **build:** نُفّذ بموافقة المالك 2026-12-19 10:22 (نسخة السابق `build-before-curriculum-sections` في مجلد الجلسة المؤقت؛ يشمل تعديلات الجلسات الأخرى غير المحفوظة، منها `app.css`).
+- **ينتظر المالك:** فتح المنهجين 3 (الكهرباء — الأول) و4 (الميكانيك — الأول) › «تعديل منهج» › حفظ، لنقلهما من الصف 1 (الأمن السبراني) إلى صفّيهما 3 و6؛ ثم يظهر المنهج 4 بشعبتين A وB ويُسند لكل شعبة مدرسها من «إسناد مدرس» › «الشعبة».
+- **لا تفعل:** لا تعدّل `curriculum.curricula.class_id` مباشرة في `sis` (trigger الإسنادات يرفض، والمعالج ينهي الإسنادات القديمة بالحالة).
+
 ## ▶ 2026-12-18 (جلسة `8a80ae80`): «البوابات الأكاديمية» — المرحلة 2 منفّذة ومختبرة (PD-037 ثم PD-038)، بلا commit
 
 - **منفّذ:** البوابتان `/p/{رمز المدرسة}/student` و`/p/{رمز المدرسة}/teacher` تُفتحان **بالرقم التعريفي وحده** (PD-038 يعدّل PD-037 ب بطلب المالك)، «تذكّر هذا الجهاز» (الافتراضي 365 يوماً، جدول جديد `security.portal_devices`)، صفحة الموظفين `/portals` «البوابات الأكاديمية» (بطاقات ملوّنة، فتح، نسخ الرابط، الإعدادات في `organization.page_settings` بمفتاح `portals`)، صفحة البوابة تعرض الاسم والرقم والصف/المواد فقط. آلية cyber_security (مشروع المالك، قراءة فقط) منقولة إلى بنية SIS. الملفات: `app/{Domain,Application}/Portal/*`، `app/Infrastructure/Persistence/Portal/*`، `app/Http/{Controllers,Requests}/Portal/*`، `app/Http/Middleware/PortalGate.php`، `app/Http/Support/PortalSession.php`، `routes/portal.php`، `config/portals.php`، migration `2026_12_18_200000`، `resources/js/{layouts/portal-layout.tsx,pages/portal/*,pages/portals/index.tsx,i18n/ar-portal.ts}`، صلاحية جديدة `idcodes.portals` (لمديري الأرقام التعريفية ومديري المدارس فقط).

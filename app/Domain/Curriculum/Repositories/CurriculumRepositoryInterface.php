@@ -43,6 +43,12 @@ interface CurriculumRepositoryInterface
 
     public function sectionActiveInClass(int $sectionId, int $classId): bool;
 
+    /**
+     * The class may hold a curriculum of this branch / specialization: a class that names its own branch or
+     * specialization (each specialization has its own «الأول / الثاني …») takes only that one's curriculum.
+     */
+    public function classFitsPlace(int $schoolId, int $classId, ?int $branchId, ?int $departmentId): bool;
+
     /** An active curriculum already covers this branch / department / section in the year (optionally ignoring one). */
     public function activeScopeExists(
         int $schoolId,

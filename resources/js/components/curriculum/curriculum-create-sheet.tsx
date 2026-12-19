@@ -1,6 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import AppLogo from '@/components/app-logo';
 import {
     formatAcademicYearOptionLabel,
@@ -692,11 +692,33 @@ export function CurriculumCreateSheetDialog({
         [filterOptions.classes, gradeLevelId],
     );
 
-    // The year's class for the chosen level, and its sections.
-    const classId = useMemo(
-        () => filterOptions.classes.find((item) => String(item.grade_level_id) === gradeLevelId)?.id ?? null,
-        [filterOptions.classes, gradeLevelId],
-    );
+    // The year's class for the chosen level and specialization, and its sections. Each specialization has its own
+    // «الأول / الثاني / الثالث»: the class of the chosen department, else a branch-wide class of the branch, else
+    // (schools whose classes name no department) the level's only class.
+    const classId = useMemo(() => {
+        const ofLevel = filterOptions.classes.filter((item) => String(item.grade_level_id) === gradeLevelId);
+
+        return (
+            ofLevel.find((item) => departmentId !== '' && String(item.department_id ?? '') === departmentId)?.id ??
+            ofLevel.find((item) => item.department_id == null && branchId !== '' && String(item.branch_id ?? '') === branchId)?.id ??
+            ofLevel.find((item) => item.department_id == null && item.branch_id == null)?.id ??
+            (ofLevel.every((item) => item.department_id == null) ? ofLevel[0]?.id : undefined) ??
+            null
+        );
+    }, [branchId, departmentId, filterOptions.classes, gradeLevelId]);
+    // Sections chosen for another class (another level or specialization) no longer apply.
+    const classIdRef = useRef(classId);
+    useEffect(() => {
+        if (classIdRef.current === classId) {
+            return;
+        }
+        classIdRef.current = classId;
+        setSubjectTeachers((current) =>
+            Object.fromEntries(
+                Object.entries(current).map(([id, groups]) => [id, groups.map((group) => ({ ...group, sections: [] }))]),
+            ),
+        );
+    }, [classId]);
     const sectionOptions = useMemo(
         () =>
             (filterOptions.sections ?? [])

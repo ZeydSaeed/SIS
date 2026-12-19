@@ -290,7 +290,15 @@ export type CurriculumPagination = {
 };
 
 export type CurriculumFilterOptions = {
-    classes: Array<{ id: number; code: string; name: string; grade_level_id: number }>;
+    classes: Array<{
+        id: number;
+        code: string;
+        name: string;
+        grade_level_id: number;
+        /** The class's own branch / specialization (each specialization has its own الأول / الثاني …); null = shared. */
+        branch_id?: number | null;
+        department_id?: number | null;
+    }>;
     /** Sections (A / B / C) of the year's classes. */
     sections?: Array<{ id: number; class_id: number; code: string; name: string }>;
     branches: Array<{ id: number; code: string; name: string }>;

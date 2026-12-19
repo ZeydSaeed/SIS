@@ -1,8 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { Filter, FilterX } from 'lucide-react';
 import { useMemo } from 'react';
-import { catalogBranches, catalogDepartmentsForBranch } from '@/components/curriculum/curriculum-subject-catalog';
-import { ALL_CURRICULA_PATH, type CurriculumRow } from '@/components/curriculum/curriculum-workspace';
+import { ALL_CURRICULA_PATH, type CurriculumFilterOptions, type CurriculumRow } from '@/components/curriculum/curriculum-workspace';
 import { formatAcademicYearOptionLabel, type YearOption } from '@/components/sis/ops-year-filter';
 import { usePageError } from '@/components/sis/page-error-context';
 import type { PageRibbonGroup } from '@/components/sis/page-ribbon-context';
@@ -59,21 +58,27 @@ export function curriculumForFilter(
 }
 
 /**
- * «الصفحة الرئيسية» of the curriculum page: the curricula page's own «تصفية المناهج» (السنة · الصف · الفرع · الاختصاص,
- * «إلغاء الفلترة», «كل المناهج»), showing this curriculum's place. A filter works on this same page: it shows the
- * curriculum that has the chosen value. «كل المناهج» opens every curriculum's card.
+ * «الصفحة الرئيسية» of the curriculum page and its side column: السنة · الفرع · الاختصاص · الصف · الشعبة, from the
+ * school's own branches, specializations and sections (owner, 2026-12-19). Each shows this curriculum's place; choosing
+ * a value opens the curriculum of that place on this same page, and «الشعبة» shows only that section's table.
  */
-export function useCurriculumDetailFilterSpecs(curriculum: CurriculumRow, places: CurriculumPlace[]): FilterSpec[] {
+export function useCurriculumDetailFilterSpecs(
+    curriculum: CurriculumRow,
+    places: CurriculumPlace[],
+    filterOptions: CurriculumFilterOptions,
+    sectionId: number,
+): FilterSpec[] {
     const c = t().curriculum;
     const { academicYears } = usePage().props as { academicYears?: YearOption[] };
     const { showWarning } = usePageError();
 
     return useMemo((): FilterSpec[] => {
         const shown: CurriculumPlace = places.find((place) => place.id === curriculum.id) ?? curriculum;
-        const choose = (dimension: Dimension, values: string[]): void => {
-            // The field shows this curriculum's value: a value ticked beside it is the one asked for.
-            const added = values.filter((value) => value !== valueOf(shown, dimension));
-            const next = curriculumForFilter(places, shown, dimension, added.length > 0 ? added : values);
+        const choose = (dimension: Dimension, value: string): void => {
+            if (value === '' || value === valueOf(shown, dimension)) {
+                return;
+            }
+            const next = curriculumForFilter(places, shown, dimension, [value]);
             if (next === null) {
                 showWarning(c.noCurriculumForFilter);
 
@@ -83,9 +88,15 @@ export function useCurriculumDetailFilterSpecs(curriculum: CurriculumRow, places
                 router.get(`/curriculum/curricula/${next.id}`);
             }
         };
-        const shownClassKey = sisClassSelectOptions().find((option) => option.label === shown.grade_level_name)?.value ?? '';
+        const unique = (names: string[]): string[] => names.filter((name, index, all) => name !== '' && all.indexOf(name) === index);
         const branch = valueOf(shown, 'branch');
+        const branchId = filterOptions.branches.find((item) => item.name === branch)?.id ?? curriculum.branch_id ?? null;
         const specialization = valueOf(shown, 'specialization');
+        const shownClassKey = sisClassSelectOptions().find((option) => option.label === shown.grade_level_name)?.value ?? '';
+        const sections = (filterOptions.sections ?? [])
+            .filter((section) => section.class_id === curriculum.class_id)
+            .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+        const named = (names: string[]) => names.map((name) => ({ value: name, label: name }));
 
         return [
             {
@@ -97,49 +108,77 @@ export function useCurriculumDetailFilterSpecs(curriculum: CurriculumRow, places
                     value: String(item.id),
                     label: formatAcademicYearOptionLabel(item.name, item.code),
                 })),
-                onChange: (year) => choose('year', year === '' ? [] : [year]),
-            },
-            {
-                key: 'class',
-                type: 'multi',
-                label: c.gradeLevel,
-                allLabel: c.gradeLevel,
-                values: shownClassKey === '' ? [] : [shownClassKey],
-                options: sisClassSelectOptions(),
-                onChange: (keys) => choose('class', keys.map((key) => sisClassLabel(key)).filter(Boolean)),
+                onChange: (year) => choose('year', year),
             },
             {
                 key: 'branch',
-                type: 'multi',
+                type: 'single',
                 label: c.branch,
-                allLabel: c.branch,
-                values: branch === '' ? [] : [branch],
-                options: catalogBranches().map((name) => ({ value: name, label: name })),
-                onChange: (values) => choose('branch', values),
+                value: branch,
+                options: named(unique([...filterOptions.branches.map((item) => item.name), ...places.map((place) => valueOf(place, 'branch'))])),
+                onChange: (value) => choose('branch', value),
             },
             {
                 key: 'specialization',
-                type: 'multi',
+                type: 'single',
                 label: c.specialization,
-                allLabel: c.specialization,
-                values: specialization === '' ? [] : [specialization],
-                options: (branch === '' ? catalogBranches() : [branch])
-                    .flatMap((name) => catalogDepartmentsForBranch(name))
-                    .filter((name, index, all) => all.indexOf(name) === index)
-                    .map((name) => ({ value: name, label: name })),
-                onChange: (values) => choose('specialization', values),
+                value: specialization,
+                options: named(
+                    unique([
+                        ...filterOptions.departments
+                            .filter((item) => branchId === null || item.branch_id === branchId)
+                            .map((item) => item.name),
+                        ...places.filter((place) => valueOf(place, 'branch') === branch).map((place) => valueOf(place, 'specialization')),
+                    ]),
+                ),
+                onChange: (value) => choose('specialization', value),
+            },
+            {
+                key: 'class',
+                type: 'single',
+                label: c.gradeLevel,
+                value: shownClassKey,
+                options: sisClassSelectOptions(),
+                onChange: (key) => choose('class', sisClassLabel(key) ?? ''),
+            },
+            {
+                key: 'section',
+                type: 'single',
+                label: c.section,
+                value: sections.some((section) => section.id === sectionId) ? String(sectionId) : '',
+                options: [
+                    { value: '', label: c.allSections },
+                    ...sections.map((section) => ({ value: String(section.id), label: section.name })),
+                ],
+                onChange: (value) => {
+                    // The open view (المواد / الطلاب) stays; the students list starts again at page 1.
+                    const params: Record<string, string> = Object.fromEntries(new URLSearchParams(window.location.search));
+                    delete params.enrollment_page;
+                    delete params.enrollment_id;
+                    if (value === '') {
+                        delete params.section;
+                    } else {
+                        params.section = value;
+                    }
+                    router.get(`/curriculum/curricula/${curriculum.id}`, params, { preserveState: true, preserveScroll: true });
+                },
             },
         ];
-    }, [academicYears, c, curriculum, places, showWarning]);
+    }, [academicYears, c, curriculum, filterOptions, places, sectionId, showWarning]);
 }
 
 /**
  * «الصفحة الرئيسية» of the curriculum page: the filters above (the side column shows the same list), «إلغاء الفلترة»
  * and «كل المناهج».
  */
-export function useCurriculumDetailHomeRibbon(curriculum: CurriculumRow, places: CurriculumPlace[]): PageRibbonGroup[] {
+export function useCurriculumDetailHomeRibbon(
+    curriculum: CurriculumRow,
+    places: CurriculumPlace[],
+    filterOptions: CurriculumFilterOptions,
+    sectionId: number,
+): PageRibbonGroup[] {
     const c = t().curriculum;
-    const specs = useCurriculumDetailFilterSpecs(curriculum, places);
+    const specs = useCurriculumDetailFilterSpecs(curriculum, places, filterOptions, sectionId);
 
     return useMemo((): PageRibbonGroup[] => {
         return [

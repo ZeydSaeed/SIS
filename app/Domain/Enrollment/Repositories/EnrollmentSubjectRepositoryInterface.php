@@ -23,6 +23,14 @@ interface EnrollmentSubjectRepositoryInterface
     /** @return list<EnrollmentSubjectSnapshot> */
     public function listActive(int $schoolId, int $enrollmentId): array;
 
+    /**
+     * The active subjects of several enrollments of the school in one read (enrollments of another school are left out).
+     *
+     * @param  list<int>  $enrollmentIds
+     * @return list<EnrollmentSubjectSnapshot>
+     */
+    public function listActiveForEnrollments(int $schoolId, array $enrollmentIds): array;
+
     /** @return list<int> Subjects ever linked to the enrollment (any status). */
     public function linkedSubjectIds(int $schoolId, int $enrollmentId): array;
 
