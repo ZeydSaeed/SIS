@@ -137,7 +137,8 @@ const CHROME_BY_CONTENT: Record<CurriculumShowTab, ChromeTabId | null> = {
     plan: null,
     subjects: null,
     prerequisites: 'tools',
-    students: 'reports',
+    // «الطلاب» opens with the ribbon folded (owner, 2026-12-19); «تقارير» still leads to it.
+    students: null,
 };
 
 const CONTENT_BY_CHROME: Partial<Record<ChromeTabId, CurriculumShowTab>> = {
@@ -941,6 +942,18 @@ export function CurriculumDetail(props: CurriculumShowProps) {
                                     <li key={message}>{message}</li>
                                 ))}
                             </ul>
+                        </div>
+                    ) : null}
+                    {checkedStudentIds.length > 0 ? (
+                        // The ticked students' «المواد المسندة» (also: double click on a student, «تحرير»).
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button type="button" variant="outline" size="sm" onClick={() => setOpenStudentIds(checkedStudentIds)}>
+                                <BookOpen className="size-4" aria-hidden />
+                                {c.showStudentSubjects} ({checkedStudentIds.length})
+                            </Button>
+                            <Button type="button" variant="outline" size="sm" onClick={() => setCheckedStudentIds([])}>
+                                {c.clearSelection}
+                            </Button>
                         </div>
                     ) : null}
                     <CurriculumStudentsTable

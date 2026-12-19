@@ -283,7 +283,10 @@ export function CurriculumStudentSubjectsDialog({
                         <div
                             ref={scrollRef}
                             tabIndex={0}
-                            className="sis-scroll-y-thin min-h-0 flex-1 overflow-y-auto outline-none"
+                            className="sis-scroll-y-thin min-h-0 overflow-y-auto outline-none"
+                            // The shared thin scroller fills a page (flex 1 1 0); in a window sized by its content it must
+                            // take its content's height (shrinking only at the window's limit), or it collapses to nothing.
+                            style={{ flex: '1 1 auto' }}
                             aria-label={title}
                         >
                             {students.map((student) => {
