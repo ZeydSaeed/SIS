@@ -20,6 +20,8 @@ export type OverviewCard = {
     href?: string;
     /** Lines drawn instead of the label, one under the other (e.g. a curriculum's branch, specialization, class …). */
     lines?: string[];
+    /** A text colour per line of `lines` (same index); absent = the card's own text colour. */
+    lineColors?: Array<string | undefined>;
     /** The icon alone, in the card's colour — no filled circle behind it. */
     bareIcon?: boolean;
     /** Its own colour (e.g. one per curriculum), instead of its tone's: card, icon, and its bar part. */
@@ -269,7 +271,12 @@ export function ModuleOverview({
                                             {card.lines !== undefined ? (
                                                 <span className="sis-follow-up-card__label" style={{ flexDirection: 'column', gap: '0.15rem' }}>
                                                     {card.lines.map((line, index) => (
-                                                        <span key={`${index}-${line}`}>{line}</span>
+                                                        <span
+                                                            key={`${index}-${line}`}
+                                                            style={card.lineColors?.[index] ? { color: card.lineColors[index] } : undefined}
+                                                        >
+                                                            {line}
+                                                        </span>
                                                     ))}
                                                 </span>
                                             ) : (

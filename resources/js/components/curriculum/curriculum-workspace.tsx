@@ -229,9 +229,15 @@ export function curriculumFilterRow(
     return { status: row.status, subject_type: types[0] ?? 0, subject_types: types };
 }
 
+/** The class and section lines of an overview card: one text colour per class (الأول, الثاني, …) so they tell apart. */
+const GRADE_LINE_COLORS = ['#1d4ed8', '#b45309', '#047857', '#be123c', '#6d28d9', '#0e7490'];
+
 function curriculaOverviewCards(rows: CurriculumRow[]): OverviewCard[] {
+    const gradeRank = new Map([...new Set(rows.map((row) => row.grade_level_id))].sort((a, b) => a - b).map((id, i) => [id, i]));
+
     return orderedCurricula(rows).map(({ row, tone }) => {
             const c = t().curriculum;
+            const gradeColor = GRADE_LINE_COLORS[(gradeRank.get(row.grade_level_id) ?? 0) % GRADE_LINE_COLORS.length];
             // «مكتمل» once it has its subjects and every subject has its main teacher.
             const completeness = `${row.is_complete ? c.planComplete : c.planIncomplete} (${curriculumCompletion(row)}%)`;
 
@@ -246,6 +252,7 @@ function curriculaOverviewCards(rows: CurriculumRow[]): OverviewCard[] {
                     row.section_name ?? c.allSections,
                     completeness,
                 ],
+                lineColors: [undefined, undefined, gradeColor, gradeColor, undefined],
                 icon: specializationIcon(row.department_name ?? row.specialization_name),
                 bareIcon: true,
                 tone,
