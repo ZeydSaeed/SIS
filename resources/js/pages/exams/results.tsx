@@ -248,7 +248,6 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
             listPeriods.forEach((_, k) => {
                 out[`subject-${id}-p${k}`] = name;
             });
-            out[`subject-${id}`] = name;
         });
 
         return out;
@@ -257,8 +256,8 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
         { id: 'student', header: g.common.student, kind: 'name', cell: (row) => row.student_name },
         { id: 'code', header: f.code, kind: 'text', cell: (row) => <span dir="ltr">{row.student_code ?? '—'}</span>, text: (row) => row.student_code ?? '' },
         { id: 'place', header: f.place, kind: 'text', cell: (row) => classSectionText(row.class_name, row.section_name, { sectionId: row.section_id, separator: ' — ' }) },
-        // Each subject: with periods chosen, its periods' marks then «النهائية» under the subject's name (as «سجل
-        // الدرجات» groups its columns); none chosen, one column — the final mark.
+        // Each subject: with periods chosen, only its periods' marks under the subject's name (as «سجل الدرجات» groups
+        // its columns; no «النهائية» column — owner's request, 2026-12-19); none chosen, one column — the final mark.
         ...subjectColumns.flatMap(([id, name]): AttendanceColumn<FinalStudent>[] => [
             ...listPeriods.map(
                 (p, k): AttendanceColumn<FinalStudent> => ({
@@ -274,15 +273,19 @@ function ResultsContent({ yearId, sheet, filters, final, results, preview, previ
                     sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.periods?.[p.key] ?? -1),
                 }),
             ),
-            {
-                id: `subject-${id}`,
-                header: listPeriods.length > 0 ? f.finalColumn : name,
-                kind: 'plain',
-                className: 'sis-decision-mark-col',
-                cell: (row) => <SubjectMark row={row.subjects.find((x) => x.subject_id === id)} />,
-                text: (row) => subjectMarkText(row.subjects.find((x) => x.subject_id === id)),
-                sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.final_score ?? -1),
-            },
+            ...(listPeriods.length > 0
+                ? []
+                : [
+                      {
+                          id: `subject-${id}`,
+                          header: name,
+                          kind: 'plain',
+                          className: 'sis-decision-mark-col',
+                          cell: (row) => <SubjectMark row={row.subjects.find((x) => x.subject_id === id)} />,
+                          text: (row) => subjectMarkText(row.subjects.find((x) => x.subject_id === id)),
+                          sort: (row) => Number(row.subjects.find((x) => x.subject_id === id)?.final_score ?? -1),
+                      } satisfies AttendanceColumn<FinalStudent>,
+                  ]),
         ]),
         // «المجموع» and «المعدل» (owner's request, 2026-12-08).
         { id: 'total', header: f.total, kind: 'num', cell: (row) => <span dir="ltr">{row.total === null ? '—' : `${markText(row.total)} / ${markText(row.max_total)}`}</span>, text: (row) => markText(row.total), sort: (row) => Number(row.total ?? -1) },
