@@ -1972,6 +1972,9 @@ export function CurriculumWorkspace(props: CurriculumPageProps & { view: Curricu
 
         return (
             <ModuleOverview
+                // Five cards to a row and a very smooth scroll up and down (owner, 2026-12-19).
+                launch
+                smoothScroll
                 title={overviewText.curriculaTitle}
                 listPath="/curriculum/curricula"
                 allLabel={overviewText.allCurricula}

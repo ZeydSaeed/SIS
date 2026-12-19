@@ -4,6 +4,7 @@ import { useMemo, type CSSProperties } from 'react';
 import { sisListPageClass } from '@/components/sis/page-theme';
 import { useRegisterPageTitlebarHome } from '@/components/sis/page-titlebar-home-context';
 import { useRegisterPageTitlebarSearch } from '@/components/sis/page-titlebar-search-context';
+import { useDragScroll } from '@/hooks/use-drag-scroll';
 import { t } from '@/i18n';
 
 /** One card of a module's overview: the page's own category (icon, name, count) and where pressing it goes. */
@@ -72,6 +73,7 @@ export function ModuleOverview({
     segments,
     openLabel,
     launch = false,
+    smoothScroll = false,
 }: {
     title: string;
     /** The module's list page: «all» and the search open it. */
@@ -92,8 +94,15 @@ export function ModuleOverview({
      * five cards to a row, and the page scrolls with a hidden scrollbar.
      */
     launch?: boolean;
+    /**
+     * A very smooth page (owner's request for «المناهج», 2026-12-19): the wheel glides softly and long, the content can be
+     * dragged with a glide, and the keyboard scrolls it. Other overviews keep the plain scroll.
+     */
+    smoothScroll?: boolean;
 }) {
     const text = t().overview;
+    // The page itself is the scroller (`sis-scroll-hidden`): a soft wheel glide (8% of the way a frame), drag and keys.
+    const scrollRef = useDragScroll<HTMLDivElement>(smoothScroll, undefined, 0.08);
     const all = cards.find((card) => card.key === 'all');
     const drawn = cards.filter((card) => card.key !== 'all').map((card) => (launch ? { ...card, bareIcon: true } : card));
     const parts = (
@@ -131,9 +140,11 @@ export function ModuleOverview({
         <>
             <Head title={title} />
             <div
+                ref={smoothScroll ? scrollRef : undefined}
+                tabIndex={smoothScroll ? 0 : undefined}
                 className={sisListPageClass({
                     extra: launch ? 'sis-follow-up-page sis-dashboard-overview' : 'sis-follow-up-page',
-                    hiddenScroll: launch,
+                    hiddenScroll: launch || smoothScroll,
                 })}
                 dir="rtl"
                 lang="ar"

@@ -10,10 +10,12 @@ const DEFAULT_IGNORE = 'input, textarea, select, button, a, [role="combobox"], [
  * are smooth (`scroll-behavior: smooth`).
  *
  * Returns a callback ref for the scrolling element (it may mount later, e.g. inside a dialog or a popup menu).
+ * `wheelEase` is the share of the remaining distance the wheel glide covers each frame: lower is softer and longer.
  */
 export function useDragScroll<T extends HTMLElement>(
     enabled = true,
     ignore: string = DEFAULT_IGNORE,
+    wheelEase = 0.16,
 ): (node: T | null) => void {
     const [el, setEl] = useState<T | null>(null);
 
@@ -83,7 +85,7 @@ export function useDragScroll<T extends HTMLElement>(
 
                     return;
                 }
-                el.scrollTop += gap * 0.16;
+                el.scrollTop += gap * wheelEase;
                 glide = requestAnimationFrame(step);
             };
             if (glide === 0) {
@@ -199,7 +201,7 @@ export function useDragScroll<T extends HTMLElement>(
             el.removeEventListener('wheel', onWheel);
             el.style.scrollBehavior = '';
         };
-    }, [el, enabled, ignore]);
+    }, [el, enabled, ignore, wheelEase]);
 
     return setEl;
 }
