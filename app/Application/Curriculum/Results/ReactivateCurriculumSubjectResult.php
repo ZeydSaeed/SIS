@@ -11,13 +11,15 @@ final readonly class ReactivateCurriculumSubjectResult extends ApplicationResult
         public ?int $linkId = null,
         array $errors = [],
         bool $fromIdempotencyCache = false,
+        /** The curriculum of the line (its students get the subject again); null on an idempotent replay. */
+        public ?int $curriculumId = null,
     ) {
         parent::__construct($success, $errors, [], $fromIdempotencyCache);
     }
 
-    public static function success(int $linkId): self
+    public static function success(int $linkId, ?int $curriculumId = null): self
     {
-        return new self(true, $linkId);
+        return new self(true, $linkId, curriculumId: $curriculumId);
     }
 
     public static function fromIdempotency(int $linkId): self

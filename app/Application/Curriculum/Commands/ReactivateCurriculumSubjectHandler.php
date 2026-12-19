@@ -53,6 +53,6 @@ final class ReactivateCurriculumSubjectHandler implements CommandHandler
             $this->idempotency->store($key, self::COMMAND_NAME, ['link_id' => $command->linkId]);
         });
 
-        return ReactivateCurriculumSubjectResult::success($command->linkId);
+        return ReactivateCurriculumSubjectResult::success($command->linkId, $link->curriculumId);
     }
 }

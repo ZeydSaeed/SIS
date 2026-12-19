@@ -184,6 +184,44 @@ final class PhaseWorkflowEnrollCurriculumAutomationPostgreSqlTest extends Postgr
     }
 
     #[Test]
+    public function reactivating_a_curriculum_subject_gives_it_to_the_enrolled_students(): void
+    {
+        $schoolId = $this->createSchool('SCH-WFA5', 'WFA5 School');
+        $yearId = $this->createAcademicYear('AY-WFA5');
+        $enrollment = $this->createActiveEnrollmentForSchool($schoolId, $yearId, $this->createStudentForSchool($schoolId));
+        $gradeLevelId = (int) DB::table(SchemaHelper::qualified('enrollment', 'classes'))
+            ->where('id', $enrollment->class_id)
+            ->value('grade_level_id');
+        $kept = $this->createSubject('KEPT-WFA5');
+        $returned = $this->createSubject('BACK-WFA5');
+        $curriculumId = $this->createCurriculumWithSubjects($schoolId, $yearId, $gradeLevelId, [$kept, $returned]);
+        DB::statement("SELECT set_config('app.current_school_id', ?, true)", [(string) $schoolId]);
+        $lineId = (int) DB::table(SchemaHelper::qualified('curriculum', 'curriculum_subjects'))
+            ->where('curriculum_id', $curriculumId)->where('subject_id', $returned)->value('id');
+        // The line was inactive while the student got the curriculum: only the other subject reached the student.
+        DB::table(SchemaHelper::qualified('curriculum', 'curriculum_subjects'))->where('id', $lineId)->update(['status' => 2]);
+        (new ApplyCurriculumToEnrollmentsJob($schoolId, $curriculumId))->handle(
+            app(SchoolContextScope::class),
+            app(EnrollmentCurriculumPort::class),
+            app(ApplyCurriculumToEnrollmentHandler::class),
+        );
+        $this->assertDatabaseMissing(SchemaHelper::qualified('enrollment', 'enrollment_subjects'), [
+            'enrollment_id' => $enrollment->id, 'subject_id' => $returned,
+        ]);
+
+        $manager = User::factory()->create();
+        app(SecurityPermissionSeeder::class)->grantCurriculumManager($manager, $schoolId);
+        $this->actingAs($manager)->withSession(['current_school_id' => $schoolId])
+            ->from('/curriculum/curricula/'.$curriculumId)->withHeader('X-Idempotency-Key', 'wfa5-reactivate')
+            ->post('/curriculum/curriculum-subjects/'.$lineId.'/reactivate')
+            ->assertSessionHas('success', 'flash.curriculum.subjectLinkReactivated');
+
+        $this->assertDatabaseHas(SchemaHelper::qualified('enrollment', 'enrollment_subjects'), [
+            'enrollment_id' => $enrollment->id, 'subject_id' => $returned, 'status' => 1,
+        ]);
+    }
+
+    #[Test]
     public function enrollment_viewer_cannot_apply_curriculum(): void
     {
         $schoolId = $this->createSchool('SCH-WFA3', 'WFA3 School');

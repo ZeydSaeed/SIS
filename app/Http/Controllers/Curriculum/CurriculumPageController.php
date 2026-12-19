@@ -975,9 +975,11 @@ final class CurriculumPageController extends Controller
         int $link,
         ReactivateCurriculumSubjectRequest $request,
         ReactivateCurriculumSubjectHandler $handler,
+        CurriculumApplicationQueue $applyQueue,
     ): RedirectResponse {
+        $schoolId = $this->schoolContext->requireId();
         $result = $handler->handle(new ReactivateCurriculumSubjectCommand(
-            schoolId: $this->schoolContext->requireId(),
+            schoolId: $schoolId,
             linkId: $link,
             idempotencyKey: $this->idempotencyKey($request),
         ));
@@ -995,6 +997,10 @@ final class CurriculumPageController extends Controller
             $request->user(),
             'curriculum_subject:'.$result->linkId,
         );
+        // The subject returns to the curriculum's students too (queued, like adding it).
+        if ($result->curriculumId !== null) {
+            $applyQueue->queueForCurriculum($schoolId, $result->curriculumId);
+        }
 
         return redirect()->back()->with('success', 'flash.curriculum.subjectLinkReactivated');
     }

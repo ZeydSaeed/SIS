@@ -1,5 +1,17 @@
 # SIS — نقطة الاستئناف (عامة)
 
+## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 11): «الثالث» في «إنشاء منهج دراسي» — أُصلح، بلا commit
+
+- **منفّذ ومفحوص في المتصفح:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. الملفات: `sis-class-section-options.ts` و`.test.ts`. build 16:00؛ حفظ حقيقي على نسخة مؤقتة أنشأ منهج الميكانيك الثالث على الصف الصحيح.
+- **TECHNICAL DEBT:** مشغّل اختبارات JS معطّل لكل الملفات (`reading 'config'`) — قائم قبل هذه الوحدة.
+- **ينتظر المالك:** commit/push للوحدتين 10 و11.
+
+## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 10): إعادة تفعيل مادة المنهج تصل إلى الطلاب، بلا commit
+
+- **قبلها:** `9a68f185` مرفوع إلى `origin/V2`.
+- **منفّذ:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. 45/45. الملفات: `ReactivateCurriculumSubjectResult.php`، `ReactivateCurriculumSubjectHandler.php`، `CurriculumPageController.php`، `PhaseWorkflowEnrollCurriculumAutomationPostgreSqlTest.php`.
+- **ينتظر المالك:** commit/push. لا build (خادم فقط).
+
 ## ▶ 2026-12-19 (جلسة `9b26ef90`، الوحدة 9): أسماء المدرسين كاملة + نظرة المناهج مجمّعة وملوّنة بالاختصاص، بلا commit
 
 - **منفّذ ومفحوص في المتصفح:** التفاصيل في `PROJECT-CHANGELOG.md` بنفس العنوان. الملفات: `curriculum-sheet.tsx`، `curriculum-workspace.tsx`. build منفّذ.

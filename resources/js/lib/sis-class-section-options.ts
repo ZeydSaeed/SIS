@@ -109,14 +109,18 @@ export function resolveSisClassId(classKey: string, classes: SisClassRef[]): num
         return null;
     }
 
-    const byName = classes.find(
-        (item) =>
-            item.name.trim() === label
-            || item.name.includes(label)
-            || item.code.trim() === classKey
-            || item.code.trim().toUpperCase() === `G${classKey}`
-            || item.code.trim().toUpperCase() === `CLS-${classKey}`,
-    );
+    // The class's name decides first («الثالث»), then a name containing it; codes only when no name matches. One pass
+    // over name OR code picked a class whose *code* happened to be `CLS-3` — with a class per specialization, codes
+    // follow the classes, not the grades (CLS-3 was «الأول» of الكهرباء), so «الثالث» turned back into «الأول».
+    const byName =
+        classes.find((item) => item.name.trim() === label)
+        ?? classes.find((item) => item.name.includes(label))
+        ?? classes.find(
+            (item) =>
+                item.code.trim() === classKey
+                || item.code.trim().toUpperCase() === `G${classKey}`
+                || item.code.trim().toUpperCase() === `CLS-${classKey}`,
+        );
     if (byName !== undefined) {
         return byName.id;
     }
@@ -185,6 +189,15 @@ export function resolveSisClassKey(
 ): string {
     if (classId === null || classId === undefined || classId <= 0) {
         return '';
+    }
+
+    // A class names its grade («الثالث»): its key comes from its own name, whatever other classes share it.
+    const name = classes.find((item) => item.id === classId)?.name.trim();
+    if (name) {
+        const byLabel = SIS_CLASS_OPTIONS.find((option) => name === option.label) ?? SIS_CLASS_OPTIONS.find((option) => name.includes(option.label));
+        if (byLabel !== undefined) {
+            return byLabel.value;
+        }
     }
 
     for (const option of SIS_CLASS_OPTIONS) {
